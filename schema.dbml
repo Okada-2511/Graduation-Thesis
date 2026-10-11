@@ -1,0 +1,59 @@
+Table customer [headercolor: #175e7a] {
+	customer_id char(6) [ pk, not null ]
+}
+
+Table insurance_policy [headercolor: #175e7a] {
+	PolicyID char(6) [ pk, not null ]
+	customer_id char(6) [ not null ]
+}
+
+Table Benefit [headercolor: #175e7a] {
+	BenefitID char(6) [ pk, not null ]
+	PolicyID char(6) [ not null ]
+}
+
+Table Claim [headercolor: #175e7a] {
+	ClaimID char(6) [ pk, not null ]
+	PolicyID char(1) [ not null ]
+}
+
+Table MedicalRecord [headercolor: #175e7a] {
+	RecordID char(6) [ pk, not null ]
+	ClaimID char(6) [ not null ]
+	ProviderID char(6) [ not null ]
+}
+
+Table ClaimDocument [headercolor: #175e7a] {
+	DocumentID char(6) [ pk, not null ]
+	ClaimID char(6) [ not null, default: '6' ]
+}
+
+Table ClaimExpense [headercolor: #175e7a] {
+	ExpenseID char(6) [ pk, not null ]
+	ClaimID char(6) [ not null ]
+}
+
+Table ClaimAssessment [headercolor: #175e7a] {
+	AssessmentID char(6) [ pk, not null ]
+	ClaimID char(6) [ not null ]
+	AssessorID char(6) [ not null ]
+}
+
+Table ClaimPayment [headercolor: #175e7a] {
+	PaymentID char(6) [ pk, not null ]
+	PayeeID char(6)
+}
+
+Table ClaimHistory [headercolor: #175e7a] {
+	HistoryID char(6) [ pk, not null ]
+	ClaimID char(6)
+	UserID char(6)
+}
+
+Table Employee [headercolor: #175e7a] {
+	EmployeeID char(6) [ pk, not null ]
+}
+
+Table Role [headercolor: #175e7a] {
+	RoleID char(6) [ pk, not null ]
+}
