@@ -52,8 +52,46 @@ Table ClaimHistory [headercolor: #175e7a] {
 
 Table Employee [headercolor: #175e7a] {
 	EmployeeID char(6) [ pk, not null ]
+	RoleID char(6)
 }
 
 Table Role [headercolor: #175e7a] {
 	RoleID char(6) [ pk, not null ]
+	RoleName varchar(255) [ not null ]
+}
+
+Table InsurancePackage [headercolor: #175e7a] {
+	PackageID char(6) [ pk, not null ]
+}
+
+Ref fk_insurance_policy_customer_id_customer {
+	insurance_policy.customer_id > customer.customer_id [ delete: no action, update: no action ]
+}
+
+Ref fk_insurance_policy_PolicyID_Benefit {
+	insurance_policy.PolicyID < Benefit.PolicyID [ delete: no action, update: no action ]
+}
+
+Ref fk_Claim_ClaimID_MedicalRecord {
+	Claim.ClaimID < MedicalRecord.ClaimID [ delete: no action, update: no action ]
+}
+
+Ref fk_Claim_ClaimID_ClaimDocument {
+	Claim.ClaimID < ClaimDocument.ClaimID [ delete: no action, update: no action ]
+}
+
+Ref fk_Claim_PolicyID_insurance_policy {
+	Claim.PolicyID > insurance_policy.PolicyID [ delete: no action, update: no action ]
+}
+
+Ref fk_ClaimHistory_ClaimID_Claim {
+	ClaimHistory.ClaimID > Claim.ClaimID [ delete: no action, update: no action ]
+}
+
+Ref fk_ClaimExpense_ClaimID_Claim {
+	ClaimExpense.ClaimID > Claim.ClaimID [ delete: no action, update: no action ]
+}
+
+Ref fk_ClaimAssessment_ClaimID_Claim {
+	ClaimAssessment.ClaimID - Claim.PolicyID [ delete: no action, update: no action ]
 }
