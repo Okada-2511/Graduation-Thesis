@@ -1,10 +1,22 @@
 Table customer [headercolor: #175e7a] {
 	customer_id char(6) [ pk, not null ]
+	Fullname varchar(255) [ not null ]
+	DateOfBirth date [ not null ]
+	Phone char(11) [ not null ]
+	Email char(50) [ not null ]
+	Address varchar(255) [ not null ]
+	IndentityNumber char(30) [ not null ]
 }
 
-Table insurance_policy [headercolor: #175e7a] {
+Table InsurancePolicy [headercolor: #175e7a] {
 	PolicyID char(6) [ pk, not null ]
 	customer_id char(6) [ not null ]
+	PolicyNumber char(50) [ not null ]
+	StartDate date [ not null ]
+	EndDate date [ not null ]
+	PremiumAmount decimal(16,2) [ not null ]
+	PolicyStatus char(50) [ not null ]
+	CreateAt date [ not null ]
 }
 
 Table Benefit [headercolor: #175e7a] {
@@ -65,11 +77,11 @@ Table InsurancePackage [headercolor: #175e7a] {
 }
 
 Ref fk_insurance_policy_customer_id_customer {
-	insurance_policy.customer_id > customer.customer_id [ delete: no action, update: no action ]
+	InsurancePolicy.customer_id > customer.customer_id [ delete: no action, update: no action ]
 }
 
 Ref fk_insurance_policy_PolicyID_Benefit {
-	insurance_policy.PolicyID < Benefit.PolicyID [ delete: no action, update: no action ]
+	InsurancePolicy.PolicyID < Benefit.PolicyID [ delete: no action, update: no action ]
 }
 
 Ref fk_Claim_ClaimID_MedicalRecord {
@@ -81,7 +93,7 @@ Ref fk_Claim_ClaimID_ClaimDocument {
 }
 
 Ref fk_Claim_PolicyID_insurance_policy {
-	Claim.PolicyID > insurance_policy.PolicyID [ delete: no action, update: no action ]
+	Claim.PolicyID > InsurancePolicy.PolicyID [ delete: no action, update: no action ]
 }
 
 Ref fk_ClaimHistory_ClaimID_Claim {
