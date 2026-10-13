@@ -53,7 +53,7 @@ Mô hình ban đầu tham chiếu `ProviderID`, `AssessorID`, `PayeeID`, `UserID
 | Runtime | .NET 8 (LTS), C# 12 |
 | Web framework | ASP.NET Core Web API (Controllers) |
 | ORM | Entity Framework Core 8 |
-| CSDL | SQL Server (có thể đổi sang PostgreSQL) |
+| CSDL | PostgreSQL |
 | Validation | FluentValidation |
 | Mapping | Mapster hoặc ánh xạ thủ công |
 | Xác thực | JWT Bearer |
