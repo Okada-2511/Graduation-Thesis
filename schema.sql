@@ -1,11 +1,23 @@
 CREATE TABLE IF NOT EXISTS "customer" (
 	"customer_id" CHAR(6) NOT NULL,
+	"Fullname" VARCHAR(255) NOT NULL,
+	"DateOfBirth" DATE NOT NULL,
+	"Phone" CHAR(11) NOT NULL,
+	"Email" CHAR(50) NOT NULL,
+	"Address" VARCHAR(255) NOT NULL,
+	"IndentityNumber" CHAR(30) NOT NULL,
 	PRIMARY KEY("customer_id")
 );
 
-CREATE TABLE IF NOT EXISTS "insurance_policy" (
+CREATE TABLE IF NOT EXISTS "InsurancePolicy" (
 	"PolicyID" CHAR(6) NOT NULL,
 	"customer_id" CHAR(6) NOT NULL,
+	"PolicyNumber" CHAR(50) NOT NULL,
+	"StartDate" DATE NOT NULL,
+	"EndDate" DATE NOT NULL,
+	"PremiumAmount" DECIMAL(16,2) NOT NULL,
+	"PolicyStatus" CHAR(50) NOT NULL,
+	"CreateAt" DATE NOT NULL,
 	PRIMARY KEY("PolicyID")
 );
 
@@ -77,10 +89,10 @@ CREATE TABLE IF NOT EXISTS "InsurancePackage" (
 	PRIMARY KEY("PackageID")
 );
 
-ALTER TABLE "insurance_policy"
+ALTER TABLE "InsurancePolicy"
 ADD FOREIGN KEY("customer_id") REFERENCES "customer"("customer_id")
 ON UPDATE NO ACTION ON DELETE NO ACTION;
-ALTER TABLE "insurance_policy"
+ALTER TABLE "InsurancePolicy"
 ADD FOREIGN KEY("PolicyID") REFERENCES "Benefit"("PolicyID")
 ON UPDATE NO ACTION ON DELETE NO ACTION;
 ALTER TABLE "Claim"
@@ -90,7 +102,7 @@ ALTER TABLE "Claim"
 ADD FOREIGN KEY("ClaimID") REFERENCES "ClaimDocument"("ClaimID")
 ON UPDATE NO ACTION ON DELETE NO ACTION;
 ALTER TABLE "Claim"
-ADD FOREIGN KEY("PolicyID") REFERENCES "insurance_policy"("PolicyID")
+ADD FOREIGN KEY("PolicyID") REFERENCES "InsurancePolicy"("PolicyID")
 ON UPDATE NO ACTION ON DELETE NO ACTION;
 ALTER TABLE "ClaimHistory"
 ADD FOREIGN KEY("ClaimID") REFERENCES "Claim"("ClaimID")
