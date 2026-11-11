@@ -1,0 +1,17 @@
+{
+  "name": "insurance-claims-portal-backend",
+  "version": "1.0.0",
+  "description": "Backend API hệ thống trung gian quản lý bồi thường bảo hiểm (Affina Reimbursement Portal)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test:validation": "node src/test-validation.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.11.5"
+  }
+}

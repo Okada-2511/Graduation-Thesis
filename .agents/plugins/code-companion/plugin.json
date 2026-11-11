@@ -1,0 +1,12 @@
+{
+  "name": "code-companion",
+  "displayName": "Code Companion",
+  "description": "Trợ lý hỗ trợ review mã nguồn và chuẩn hóa phong cách code cho dự án.",
+  "version": "1.0.0",
+  "suggestedPrompts": [
+    "Review đoạn mã này theo chuẩn dự án",
+    "Kiểm tra các lỗ hổng bảo mật tiềm ẩn",
+    "Tối ưu hiệu năng cho hàm xử lý dữ liệu"
+  ]
+}
+

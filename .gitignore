@@ -1,0 +1,20 @@
+# Quản lý thư viện phụ thuộc
+node_modules/
+package-lock.json
+
+# Biến môi trường và mật khẩu bảo mật (TUYỆT ĐỐI KHÔNG PUSH)
+.env
+.env.local
+.env.*.local
+
+# Thư mục tải lên tệp đính kèm và file tạm
+uploads/
+*.log
+npm-debug.log*
+
+# Các tệp cấu hình IDE và hệ điều hành
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
