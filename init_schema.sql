@@ -22,6 +22,7 @@ DROP TABLE IF EXISTS Claim CASCADE;
 DROP TABLE IF EXISTS InsurancePolicy CASCADE;
 DROP TABLE IF EXISTS Insurer CASCADE;
 DROP TABLE IF EXISTS HealthcareProvider CASCADE;
+DROP TABLE IF EXISTS Account CASCADE;
 DROP TABLE IF EXISTS Employee CASCADE;
 DROP TABLE IF EXISTS Role CASCADE;
 DROP TABLE IF EXISTS customer CASCADE;
@@ -48,10 +49,10 @@ CREATE TABLE customer (
 
 COMMENT ON TABLE customer IS 'Danh mục thông tin khách hàng yêu cầu bồi thường';
 COMMENT ON COLUMN customer.IdentityNumber IS 'Số định danh cá nhân (CCCD/CMND) - Bắt buộc mã hóa bảo mật';
-1
+
 -- 2. Bảng Vai trò nhân viên
 CREATE TABLE Role (
-    role_id CHAR(6) NOT NULL,
+    RoleID CHAR(6) NOT NULL,
     RoleName VARCHAR(255) NOT NULL,
     RoleDescription VARCHAR(255) NOT NULL,
     RoleStatus VARCHAR(50) NOT NULL,
@@ -75,6 +76,30 @@ CREATE TABLE Employee (
 );
 
 COMMENT ON TABLE Employee IS 'Danh mục nhân viên xử lý hồ sơ và quản trị';
+
+-- 3b. Bảng Tài khoản đăng nhập hệ thống (Account)
+CREATE TABLE Account (
+    AccountID CHAR(6) NOT NULL,
+    Username VARCHAR(50) NOT NULL,
+    Password VARCHAR(255) NOT NULL,
+    Email VARCHAR(100) NOT NULL,
+    RoleID CHAR(6) NOT NULL,
+    EmployeeID CHAR(6),
+    customer_id CHAR(6),
+    AccountStatus VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
+    CreatedAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    LastLogin TIMESTAMPTZ,
+    CONSTRAINT pk_account PRIMARY KEY (AccountID),
+    CONSTRAINT uq_account_username UNIQUE (Username),
+    CONSTRAINT fk_account_role FOREIGN KEY (RoleID) 
+        REFERENCES Role(RoleID) ON DELETE NO ACTION ON UPDATE NO ACTION,
+    CONSTRAINT fk_account_employee FOREIGN KEY (EmployeeID) 
+        REFERENCES Employee(EmployeeID) ON DELETE NO ACTION ON UPDATE NO ACTION,
+    CONSTRAINT fk_account_customer FOREIGN KEY (customer_id) 
+        REFERENCES customer(customer_id) ON DELETE NO ACTION ON UPDATE NO ACTION
+);
+
+COMMENT ON TABLE Account IS 'Danh mục tài khoản đăng nhập hệ thống dành cho nhân viên và khách hàng';
 
 -- 4. Bảng Cơ sở y tế
 CREATE TABLE HealthcareProvider (
