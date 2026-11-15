@@ -1,0 +1,1854 @@
+/**
+ * @file app.js
+ * @description Kịch bản điều khiển giao diện người dùng (Frontend Controller & State Management)
+ *              cho Hệ thống Trung gian Quản lý Bồi thường Bảo hiểm (Affina Reimbursement Portal).
+ *              Quản lý trạng thái ứng dụng, điều hướng Tab, Dashboard KPI, Thẩm định hồ sơ,
+ *              Pre-validation Engine, Đính kèm chứng từ SHA-256, Nộp hồ sơ mới và Quản trị Tài khoản (Account).
+ * @project Hệ thống trung gian bồi thường bảo hiểm (Affina Reimbursement Portal)
+ */
+
+(function (window, document) {
+    'use strict';
+
+    // ============================================================================
+    // 1. TRẠNG THÁI ỨNG DỤNG TRUNG TÂM (APPLICATION STATE)
+    // ============================================================================
+    const AppState = {
+        currentUser: null,
+        currentTab: 'tab-dashboard',
+        currentSubTab: 'subtab-providers',
+        isDemoMode: false,
+        dashboard: null,
+        claims: [],
+        selectedClaimId: null,
+        selectedClaimDetail: null,
+        providers: [],
+        insurers: [],
+        policies: [],
+        accounts: [],
+        roles: []
+    };
+
+    // Cấu hình tiêu đề cho từng phân hệ điều hướng
+    const TAB_META = {
+        'tab-dashboard': {
+            title: 'Tổng quan',
+            subtitle: ''
+        },
+        'tab-claims': {
+            title: 'Hồ sơ bồi thường',
+            subtitle: ''
+        },
+        'tab-new-claim': {
+            title: 'Nộp hồ sơ mới',
+            subtitle: ''
+        },
+        'tab-catalogs': {
+            title: 'Danh mục',
+            subtitle: ''
+        },
+        'tab-accounts': {
+            title: 'Tài khoản',
+            subtitle: ''
+        }
+    };
+
+    // ============================================================================
+    // 2. CÁC HÀM TIỆN ÍCH ĐỊNH DẠNG & HIỂN THỊ THÔNG BÁO (UI HELPERS)
+    // ============================================================================
+
+    /**
+     * Chống tấn công XSS khi chèn chuỗi văn bản vào HTML
+     * @param {*} value Giá trị đầu vào
+     * @returns {string} Chuỗi an toàn
+     */
+    function escapeHtml(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    /**
+     * Định dạng số tiền sang chuẩn tiền tệ Việt Nam (VNĐ)
+     * @param {number|string} amount Số tiền
+     * @returns {string} Chuỗi định dạng tiền tệ (VD: 2.500.000 ₫)
+     */
+    function formatCurrency(amount) {
+        const num = Number(amount || 0);
+        if (Number.isNaN(num)) return '0 ₫';
+        return `${num.toLocaleString('vi-VN')} ₫`;
+    }
+
+    /**
+     * Định dạng ngày tháng sang chuẩn tiếng Việt (DD/MM/YYYY)
+     * @param {string|Date} dateVal Giá trị ngày
+     * @param {boolean} [includeTime=false] Có hiển thị giờ phút hay không
+     * @returns {string}
+     */
+    function formatDate(dateVal, includeTime = false) {
+        if (!dateVal) return '-';
+        try {
+            const d = new Date(dateVal);
+            if (Number.isNaN(d.getTime())) return String(dateVal);
+            if (includeTime) {
+                return d.toLocaleString('vi-VN', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+            }
+            return d.toLocaleDateString('vi-VN', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric'
+            });
+        } catch (error) {
+            return String(dateVal);
+        }
+    }
+
+    /**
+     * Định dạng dung lượng tệp tin (Bytes -> KB/MB)
+     * @param {number} bytes Kích thước tính bằng byte
+     * @returns {string}
+     */
+    function formatFileSize(bytes) {
+        const num = Number(bytes || 0);
+        if (!num || Number.isNaN(num)) return '-';
+        if (num < 1024) return `${num} B`;
+        if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+        return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    /**
+     * Tạo mã HTML huy hiệu (Badge) cho trạng thái hồ sơ bồi thường
+     * @param {string} status Trạng thái hồ sơ
+     * @returns {string} Chuỗi HTML của badge
+     */
+    function renderClaimStatusBadge(status) {
+        const st = String(status || 'Received');
+        const map = {
+            Received: { cls: 'badge-received', label: 'Mới tiếp nhận' },
+            PreValidationOk: { cls: 'badge-preval-ok', label: 'Đạt tiền kiểm' },
+            'Ready to Submit': { cls: 'badge-preval-ok', label: 'Đạt tiền kiểm' },
+            NeedMoreInfo: { cls: 'badge-need-info', label: 'Cần bổ sung' },
+            'Pending Docs': { cls: 'badge-need-info', label: 'Cần bổ sung' },
+            SubmittedToInsurer: { cls: 'badge-submitted', label: 'Đã gửi DNBH' },
+            Approved: { cls: 'badge-approved', label: 'Đã duyệt' },
+            Rejected: { cls: 'badge-rejected', label: 'Từ chối' }
+        };
+        const info = map[st] || { cls: 'badge-neutral', label: escapeHtml(st) };
+        return `<span class="badge ${info.cls}">${info.label}</span>`;
+    }
+
+    /**
+     * Tạo mã HTML huy hiệu cho trạng thái tài khoản (ACTIVE / LOCKED / INACTIVE)
+     * @param {string} status Trạng thái tài khoản
+     * @returns {string}
+     */
+    function renderAccountStatusBadge(status) {
+        const st = String(status || 'ACTIVE').toUpperCase();
+        if (st === 'ACTIVE') {
+            return '<span class="badge badge-active">Hoạt động</span>';
+        }
+        if (st === 'LOCKED') {
+            return '<span class="badge badge-locked">Đã khóa</span>';
+        }
+        return `<span class="badge badge-neutral">${escapeHtml(st)}</span>`;
+    }
+
+    /**
+     * Hiển thị thông báo nổi (Toast Notification) góc dưới bên phải màn hình
+     * @param {string} message Nội dung thông báo thân thiện
+     * @param {'info'|'success'|'warning'|'error'} [type='info'] Loại thông báo
+     */
+    function showToast(message, type = 'info') {
+        try {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            window.setTimeout(() => {
+                try {
+                    toast.style.opacity = '0';
+                    toast.style.transition = 'opacity 0.25s ease';
+                    window.setTimeout(() => {
+                        if (toast.parentNode) toast.parentNode.removeChild(toast);
+                    }, 260);
+                } catch (err) {
+                    // Bỏ qua lỗi xóa phần tử DOM
+                }
+            }, 3800);
+        } catch (error) {
+            console.warn('[PortalApp] Không thể hiển thị Toast:', error.message);
+        }
+    }
+
+    /**
+     * Mở cửa sổ Modal theo ID
+     * @param {string} modalId ID của phần tử modal
+     */
+    function openModal(modalId) {
+        try {
+            const modal = document.getElementById(modalId);
+            if (modal) {
+                modal.classList.remove('hidden');
+            }
+        } catch (error) {
+            console.error(`[PortalApp] Lỗi khi mở modal ${modalId}:`, error.message);
+        }
+    }
+
+    /**
+     * Đóng cửa sổ Modal theo ID
+     * @param {string} modalId ID của phần tử modal
+     */
+    function closeModal(modalId) {
+        try {
+            const modal = document.getElementById(modalId);
+            if (modal) {
+                modal.classList.add('hidden');
+            }
+        } catch (error) {
+            console.error(`[PortalApp] Lỗi khi đóng modal ${modalId}:`, error.message);
+        }
+    }
+
+    // ============================================================================
+    // 3. QUẢN LÝ PHIÊN ĐĂNG NHẬP, HEADER & ĐIỀU HƯỚNG TAB
+    // ============================================================================
+
+    /**
+     * Cập nhật giao diện Header hiển thị thông tin người dùng hiện tại
+     * @param {Object} user Đối tượng tài khoản đang đăng nhập
+     */
+    function updateHeaderUserUI(user) {
+        try {
+            if (!user) return;
+            AppState.currentUser = user;
+
+            const nameEl = document.getElementById('current-user-name');
+            const roleEl = document.getElementById('current-user-role');
+            const avatarEl = document.getElementById('current-user-avatar');
+            const switcherEl = document.getElementById('quick-account-switcher');
+
+            const fullName = user.FullName || user.Username || 'Người dùng';
+            const roleName = user.RoleName || 'Nhân viên';
+            const roleId = user.RoleID || 'ROL003';
+            const username = user.Username || 'admin';
+
+            if (nameEl) nameEl.textContent = fullName;
+            if (roleEl) roleEl.textContent = `${roleName} (${roleId})`;
+
+            if (avatarEl) {
+                const parts = String(fullName).trim().split(/\s+/);
+                const initials =
+                    parts.length >= 2
+                        ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+                        : String(username).slice(0, 2).toUpperCase();
+                avatarEl.textContent = initials;
+            }
+
+            if (switcherEl && username) {
+                const hasOpt = Array.from(switcherEl.options).some((opt) => opt.value === username);
+                if (hasOpt) {
+                    switcherEl.value = username;
+                }
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi cập nhật thông tin người dùng trên Header:', error.message);
+        }
+    }
+
+    /**
+     * Kiểm tra kết nối Server / PostgreSQL và cập nhật huy hiệu trạng thái trên Header
+     */
+    async function checkAndRenderServerStatus() {
+        try {
+            const badge = document.getElementById('db-status-badge');
+            const textEl = document.getElementById('db-status-text');
+            const health = await window.PortalAPI.checkHealth();
+
+            AppState.isDemoMode = Boolean(health.isDemoMode);
+
+            if (!badge || !textEl) return;
+            badge.classList.remove('status-checking', 'status-online', 'status-demo', 'status-warning');
+
+            if (health.database && health.database.connected) {
+                badge.classList.add('status-online');
+                textEl.textContent = 'PostgreSQL: Đã kết nối';
+            } else {
+                badge.classList.add('status-demo');
+                textEl.textContent = 'Chế độ Demo (In-Memory)';
+            }
+        } catch (error) {
+            console.warn('[PortalApp] Lỗi kiểm tra trạng thái máy chủ:', error.message);
+        }
+    }
+
+    /**
+     * Chuyển đổi giữa 5 phân hệ nghiệp vụ chính (Tab Navigation)
+     * @param {string} tabId Mã tab cần chuyển tới (VD: 'tab-dashboard', 'tab-claims', ...)
+     */
+    async function switchTab(tabId) {
+        try {
+            if (!tabId) return;
+            AppState.currentTab = tabId;
+
+            // Cập nhật trạng thái active cho nút điều hướng trên Sidebar
+            const navButtons = document.querySelectorAll('.nav-item[data-tab]');
+            navButtons.forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+            });
+
+            // Hiển thị vùng nội dung của tab tương ứng
+            const panes = document.querySelectorAll('.tab-pane');
+            panes.forEach((pane) => {
+                pane.classList.toggle('active', pane.id === tabId);
+            });
+
+            // Cập nhật tiêu đề trên Header
+            const meta = TAB_META[tabId];
+            if (meta) {
+                const titleEl = document.getElementById('current-page-title');
+                const subEl = document.getElementById('current-page-subtitle');
+                if (titleEl) titleEl.textContent = meta.title;
+                if (subEl) subEl.textContent = meta.subtitle;
+            }
+
+            // Đóng sidebar trên thiết bị di động nếu đang mở
+            const sidebar = document.getElementById('app-sidebar');
+            if (sidebar) sidebar.classList.remove('open');
+
+            // Tải dữ liệu tươi mới cho phân hệ vừa chọn
+            if (tabId === 'tab-dashboard') {
+                await loadDashboard();
+            } else if (tabId === 'tab-claims') {
+                await loadClaimsList();
+            } else if (tabId === 'tab-new-claim') {
+                await prepareNewClaimForm();
+            } else if (tabId === 'tab-catalogs') {
+                await loadAllCatalogs();
+            } else if (tabId === 'tab-accounts') {
+                await loadAccountsList();
+            }
+        } catch (error) {
+            console.error(`[PortalApp] Lỗi khi chuyển sang phân hệ ${tabId}:`, error.message);
+            showToast(`Không thể tải phân hệ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Chuyển đổi giữa các Sub-tab trong phân hệ Danh mục Hệ thống
+     * @param {string} subTabId Mã sub-tab ('subtab-providers' | 'subtab-insurers' | 'subtab-policies')
+     */
+    function switchCatalogSubTab(subTabId) {
+        try {
+            AppState.currentSubTab = subTabId;
+            document.querySelectorAll('.subtab-btn[data-subtab]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-subtab') === subTabId);
+            });
+            document.querySelectorAll('#tab-catalogs .subtab-pane').forEach((pane) => {
+                pane.classList.toggle('active', pane.id === subTabId);
+            });
+        } catch (error) {
+            console.error('[PortalApp] Lỗi chuyển sub-tab danh mục:', error.message);
+        }
+    }
+
+    // ============================================================================
+    // 4. PHÂN HỆ 1: TỔNG QUAN DASHBOARD KPI & BIỂU ĐỒ
+    // ============================================================================
+
+    /**
+     * Tải và hiển thị dữ liệu Dashboard KPI, biểu đồ trạng thái, thống kê DNBH và hồ sơ mới nhất
+     */
+    async function loadDashboard() {
+        try {
+            const res = await window.PortalAPI.getDashboard();
+            const data = res.data || {};
+            AppState.dashboard = data;
+
+            const summary = data.summary || {};
+            const byStatus = data.byStatus || {};
+
+            // 1. Cập nhật 4 thẻ KPI
+            const totalClaims = Number(summary.totalClaims ?? data.totalClaims ?? 0);
+            const totalReqAmt = Number(summary.totalRequestedAmount ?? data.totalRequestedAmount ?? 0);
+            const prevalOk = Number(summary.preValidationOkCount ?? byStatus.PreValidationOk ?? 0);
+            const needInfo = Number(summary.needMoreInfoCount ?? byStatus.NeedMoreInfo ?? 0);
+            const approved = Number(summary.approvedCount ?? byStatus.Approved ?? 0);
+            const approvedAmt = Number(summary.totalApprovedAmount ?? data.totalApprovedAmount ?? 0);
+
+            const elTotalClaims = document.getElementById('kpi-total-claims');
+            const elTotalAmt = document.getElementById('kpi-total-amount');
+            const elPrevalOk = document.getElementById('kpi-preval-ok');
+            const elNeedInfo = document.getElementById('kpi-need-more-info');
+            const elApproved = document.getElementById('kpi-approved');
+            const elApprovedAmt = document.getElementById('kpi-approved-amount');
+
+            if (elTotalClaims) elTotalClaims.textContent = totalClaims.toLocaleString('vi-VN');
+            if (elTotalAmt) elTotalAmt.textContent = formatCurrency(totalReqAmt);
+            if (elPrevalOk) elPrevalOk.textContent = prevalOk.toLocaleString('vi-VN');
+            if (elNeedInfo) elNeedInfo.textContent = needInfo.toLocaleString('vi-VN');
+            if (elApproved) elApproved.textContent = approved.toLocaleString('vi-VN');
+            if (elApprovedAmt) elApprovedAmt.textContent = formatCurrency(approvedAmt);
+
+            // 2. Render Biểu đồ thanh phân bổ trạng thái
+            renderDashboardStatusChart(byStatus, totalClaims);
+
+            // 3. Render Thống kê theo Doanh nghiệp Bảo hiểm (DNBH)
+            renderDashboardInsurerChart(data.byInsurer || []);
+
+            // 4. Render Bảng hồ sơ bồi thường mới nhất
+            renderDashboardRecentClaims(data.recentClaims || []);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi tải Dashboard:', error.message);
+            showToast('Không thể tải dữ liệu tổng quan Dashboard.', 'error');
+        }
+    }
+
+    /**
+     * Render biểu đồ thanh phân bổ trạng thái hồ sơ trên Dashboard
+     * @param {Object} byStatus Số lượng hồ sơ theo từng trạng thái
+     * @param {number} total Tổng số hồ sơ
+     */
+    function renderDashboardStatusChart(byStatus, total) {
+        const container = document.getElementById('dashboard-status-chart');
+        if (!container) return;
+
+        const statusItems = [
+            { key: 'Received', label: '📥 Mới tiếp nhận (Received)', color: '#0284c7' },
+            { key: 'PreValidationOk', label: '✅ Đạt tiền kiểm (PreValidationOk)', color: '#0d9488' },
+            { key: 'NeedMoreInfo', label: '⚠️ Cần bổ sung (NeedMoreInfo)', color: '#d97706' },
+            { key: 'SubmittedToInsurer', label: '📤 Đã gửi DNBH (SubmittedToInsurer)', color: '#7c3aed' },
+            { key: 'Approved', label: '💎 Đã duyệt bồi thường (Approved)', color: '#16a34a' },
+            { key: 'Rejected', label: '⛔ Từ chối (Rejected)', color: '#dc2626' }
+        ];
+
+        const safeTotal = total > 0 ? total : 1;
+        container.innerHTML = statusItems
+            .map((item) => {
+                const count = Number(byStatus[item.key] || 0);
+                const pct = Math.min(100, Math.round((count / safeTotal) * 100));
+                return `
+                    <div class="stat-row">
+                        <div class="stat-row-header">
+                            <span>${item.label}</span>
+                            <span><strong>${count}</strong> hồ sơ (${pct}%)</span>
+                        </div>
+                        <div class="stat-bar-track">
+                            <div class="stat-bar-fill" style="width: ${pct}%; background: ${item.color};"></div>
+                        </div>
+                    </div>
+                `;
+            })
+            .join('');
+    }
+
+    /**
+     * Render thống kê theo Doanh nghiệp Bảo hiểm đối tác trên Dashboard
+     * @param {Array} insurersList Danh sách thống kê DNBH
+     */
+    function renderDashboardInsurerChart(insurersList) {
+        const container = document.getElementById('dashboard-insurer-chart');
+        if (!container) return;
+
+        if (!insurersList || insurersList.length === 0) {
+            container.innerHTML = '<div class="empty-hint text-muted">Chưa có dữ liệu thống kê theo DNBH.</div>';
+            return;
+        }
+
+        container.innerHTML = insurersList
+            .map((ins) => {
+                const name = escapeHtml(ins.InsurerName || ins.insurerName || 'DNBH Đối tác');
+                const code = escapeHtml(ins.InsurerCode || ins.insurerCode || 'INS');
+                const count = Number(ins.claimCount ?? ins.totalClaims ?? 0);
+                const totalAmt = formatCurrency(ins.totalAmount ?? ins.requestedAmount ?? 0);
+                const approvedAmt = formatCurrency(ins.approvedAmount ?? 0);
+
+                return `
+                    <div class="insurer-stat-item">
+                        <div>
+                            <div style="font-weight: 700; color: var(--navy-900);">
+                                🏢 ${name} <span class="code-pill">${code}</span>
+                            </div>
+                            <div class="text-muted" style="font-size: 12px; margin-top: 3px;">
+                                Đã duyệt: <strong style="color: var(--success-text);">${approvedAmt}</strong>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="badge badge-info">${count} hồ sơ</div>
+                            <div class="highlight-amount" style="font-size: 13px; margin-top: 4px;">
+                                ${totalAmt}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            })
+            .join('');
+    }
+
+    /**
+     * Render bảng danh sách hồ sơ bồi thường mới nhất trên Dashboard
+     * @param {Array} recentClaims Danh sách hồ sơ gần đây
+     */
+    function renderDashboardRecentClaims(recentClaims) {
+        const tbody = document.getElementById('dashboard-recent-claims-tbody');
+        if (!tbody) return;
+
+        if (!recentClaims || recentClaims.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="6" class="text-center text-muted">Chưa có hồ sơ bồi thường nào.</td>
+                </tr>
+            `;
+            return;
+        }
+
+        // Chỉ hiển thị tối đa 5 hồ sơ mới nhất để giữ giao diện gọn nhẹ
+        tbody.innerHTML = recentClaims
+            .slice(0, 5)
+            .map((c) => {
+                const claimId = escapeHtml(c.ClaimID);
+                return `
+                    <tr>
+                        <td><strong>${escapeHtml(c.ClaimNumber || c.ClaimID)}</strong></td>
+                        <td>${escapeHtml(c.CustomerName || '-')}</td>
+                        <td>${formatDate(c.ClaimDate)}</td>
+                        <td class="text-right highlight-amount">${formatCurrency(c.ClaimAmount)}</td>
+                        <td>${renderClaimStatusBadge(c.ClaimStatus)}</td>
+                        <td class="text-right">
+                            <button type="button" class="btn btn-outline btn-sm" data-action="view-claim" data-claim-id="${claimId}">
+                                Chi tiết
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            })
+            .join('');
+    }
+
+    // ============================================================================
+    // 5. PHÂN HỆ 2: DANH SÁCH HỒ SƠ, MODAL CHI TIẾT, PRE-VALIDATION & DNBH
+    // ============================================================================
+
+    /**
+     * Tải và hiển thị danh sách hồ sơ bồi thường có áp dụng bộ lọc trạng thái và từ khóa
+     */
+    async function loadClaimsList() {
+        try {
+            const statusEl = document.getElementById('filter-claim-status');
+            const searchEl = document.getElementById('filter-claim-search');
+
+            const filters = {
+                status: statusEl ? statusEl.value : '',
+                keyword: searchEl ? searchEl.value.trim() : ''
+            };
+
+            const res = await window.PortalAPI.getClaims(filters);
+            const claims = res.data || [];
+            AppState.claims = claims;
+
+            const badgeEl = document.getElementById('claims-count-badge');
+            if (badgeEl) badgeEl.textContent = String(claims.length);
+
+            const tbody = document.getElementById('claims-table-tbody');
+            if (!tbody) return;
+
+            if (claims.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="text-center text-muted">
+                            Không tìm thấy hồ sơ bồi thường nào.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = claims
+                .map((c) => {
+                    const claimId = escapeHtml(c.ClaimID);
+                    const status = String(c.ClaimStatus || 'Received');
+                    const canSubmitInsurer =
+                        status === 'PreValidationOk' || status === 'Ready to Submit';
+
+                    return `
+                        <tr>
+                            <td><strong>${escapeHtml(c.ClaimNumber || c.ClaimID)}</strong></td>
+                            <td>${escapeHtml(c.CustomerName || '-')}</td>
+                            <td>${escapeHtml(c.InsurerName || '-')}</td>
+                            <td>${formatDate(c.ClaimDate)}</td>
+                            <td class="text-right highlight-amount">${formatCurrency(c.ClaimAmount)}</td>
+                            <td>${renderClaimStatusBadge(status)}</td>
+                            <td class="text-right">
+                                <div class="action-btn-group">
+                                    <button type="button" class="btn btn-outline btn-sm" data-action="view-claim" data-claim-id="${claimId}">
+                                        Chi tiết
+                                    </button>
+                                    <button type="button" class="btn btn-teal btn-sm" data-action="validate-claim" data-claim-id="${claimId}">
+                                        Tiền kiểm
+                                    </button>
+                                    ${
+                                        canSubmitInsurer
+                                            ? `<button type="button" class="btn btn-primary btn-sm" data-action="submit-insurer" data-claim-id="${claimId}">
+                                                   Gửi DNBH
+                                               </button>`
+                                            : ''
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                })
+                .join('');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi tải danh sách hồ sơ:', error.message);
+            showToast(`Lỗi tải danh sách hồ sơ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Mở Modal chi tiết hồ sơ bồi thường và nạp toàn bộ dữ liệu liên quan
+     * @param {string} claimId Mã định danh hồ sơ
+     * @param {Object} [validationBanner] Kết quả tiền kiểm tra vừa chạy (nếu có) để hiển thị ngay
+     */
+    async function openClaimDetailModal(claimId, validationBanner = null) {
+        try {
+            if (!claimId) return;
+            AppState.selectedClaimId = claimId;
+
+            const res = await window.PortalAPI.getClaimById(claimId);
+            const detail = res.data;
+            AppState.selectedClaimDetail = detail;
+
+            const { claim, policy, customer, insurer, medicalRecord, expenses, documents, history } = detail;
+
+            // 1. Tiêu đề Modal & Huy hiệu trạng thái
+            const numEl = document.getElementById('detail-claim-number');
+            const idEl = document.getElementById('detail-claim-id');
+            const statusContainer = document.getElementById('detail-claim-status-badge');
+
+            if (numEl) numEl.textContent = claim.ClaimNumber || claim.ClaimID;
+            if (idEl) idEl.textContent = claim.ClaimID;
+            if (statusContainer) {
+                statusContainer.outerHTML = `<span id="detail-claim-status-badge">${renderClaimStatusBadge(claim.ClaimStatus)}</span>`;
+            }
+
+            // 2. Thông tin hành chính & hợp đồng
+            const setField = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val !== undefined && val !== null && val !== '' ? String(val) : '-';
+            };
+
+            setField('detail-customer-name', `${customer.FullName || claim.CustomerName || '-'} (${customer.IdentityNumber || 'Đã xác thực Consent'})`);
+            setField('detail-policy-number', `${policy.PolicyNumber || claim.PolicyNumber || '-'} (${policy.PolicyStatus || 'EFFECTIVE'})`);
+            setField('detail-insurer-name', insurer.InsurerName || claim.InsurerName || '-');
+            setField('detail-insurer-ref', claim.InsurerClaimRef || 'Chưa phát sinh');
+            setField('detail-claim-type', claim.ClaimType || 'OUTPATIENT');
+            setField('detail-incident-date', formatDate(claim.IncidentDate));
+            setField('detail-claim-date', formatDate(claim.ClaimDate));
+            setField('detail-claim-amount', formatCurrency(claim.ClaimAmount));
+            setField('detail-description', claim.Description || '-');
+
+            // 3. Thông tin Y tế (MedicalRecord)
+            if (medicalRecord) {
+                const prov =
+                    AppState.providers.find((p) => p.ProviderID === medicalRecord.ProviderID) || {};
+                setField(
+                    'detail-provider-name',
+                    medicalRecord.ProviderName || prov.ProviderName || medicalRecord.ProviderID || '-'
+                );
+                setField('detail-diagnosis-code', medicalRecord.DiagnosisCode || '-');
+                setField('detail-diagnosis-desc', medicalRecord.DiagnosisDescription || '-');
+                setField('detail-treatment-type', medicalRecord.TreatmentType || claim.ClaimType || '-');
+                setField('detail-admission-date', formatDate(medicalRecord.AdmissionDate));
+                setField('detail-discharge-date', formatDate(medicalRecord.DischargeDate));
+            } else {
+                setField('detail-provider-name', 'Chưa khai báo');
+                setField('detail-diagnosis-code', '-');
+                setField('detail-diagnosis-desc', '-');
+                setField('detail-treatment-type', '-');
+                setField('detail-admission-date', '-');
+                setField('detail-discharge-date', '-');
+            }
+
+            // Đặt giá trị mặc định cho ô số tiền duyệt trong khung Phán quyết DNBH
+            const decisionAmtInput = document.getElementById('decision-approved-amount');
+            if (decisionAmtInput) {
+                decisionAmtInput.value = Number(claim.ApprovedAmount || claim.ClaimAmount || 0);
+            }
+
+            // 4. Bảng kê chi phí (ClaimExpense)
+            const expTbody = document.getElementById('detail-expenses-tbody');
+            const expTotalEl = document.getElementById('detail-expenses-total');
+            let totalReq = 0;
+
+            if (expTbody) {
+                if (!expenses || expenses.length === 0) {
+                    expTbody.innerHTML = `
+                        <tr>
+                            <td colspan="6" class="text-center text-muted">Chưa có khoản mục chi phí nào.</td>
+                        </tr>
+                    `;
+                } else {
+                    expTbody.innerHTML = expenses
+                        .map((ex) => {
+                            const req = Number(ex.RequestedAmount || 0);
+                            totalReq += req;
+                            const app =
+                                ex.ApprovedAmount !== null && ex.ApprovedAmount !== undefined
+                                    ? formatCurrency(ex.ApprovedAmount)
+                                    : '<span class="text-muted">Chờ duyệt</span>';
+                            return `
+                                <tr>
+                                    <td>${escapeHtml(ex.ExpenseType || '-')}</td>
+                                    <td class="text-right highlight-amount">${formatCurrency(req)}</td>
+                                    <td class="text-right">${app}</td>
+                                    <td>${escapeHtml(ex.Reason || '-')}</td>
+                                </tr>
+                            `;
+                        })
+                        .join('');
+                }
+            }
+            if (expTotalEl) expTotalEl.textContent = formatCurrency(totalReq || claim.ClaimAmount);
+
+            // 5. Bảng chứng từ đính kèm (ClaimDocument)
+            const docTbody = document.getElementById('detail-documents-tbody');
+            if (docTbody) {
+                if (!documents || documents.length === 0) {
+                    docTbody.innerHTML = `
+                        <tr>
+                            <td colspan="4" class="text-center text-muted">
+                                Chưa có chứng từ đính kèm.
+                            </td>
+                        </tr>
+                    `;
+                } else {
+                    docTbody.innerHTML = documents
+                        .map((doc) => {
+                            const hash = doc.FileHash || '';
+                            const verStatus = doc.VerificationStatus || 'VERIFIED';
+                            const fileName = String(doc.FilePath || '-').split('/').pop();
+                            return `
+                                <tr>
+                                    <td><strong>${escapeHtml(doc.DocumentType || 'OTHER')}</strong></td>
+                                    <td title="${escapeHtml(doc.FilePath || '')}">${escapeHtml(fileName)}</td>
+                                    <td>${formatFileSize(doc.FileSize)}</td>
+                                    <td>
+                                        <span class="badge ${verStatus === 'VERIFIED' || hash.length === 64 ? 'badge-success' : 'badge-warning'}">
+                                            ${verStatus === 'VERIFIED' ? 'Đã xác thực' : escapeHtml(verStatus)}
+                                        </span>
+                                    </td>
+                                </tr>
+                            `;
+                        })
+                        .join('');
+                }
+            }
+
+            // 6. Lịch sử xử lý hồ sơ (ClaimHistory)
+            const historyList = document.getElementById('detail-history-list');
+            if (historyList) {
+                if (!history || history.length === 0) {
+                    historyList.innerHTML = '<div class="text-muted">Chưa có lịch sử xử lý.</div>';
+                } else {
+                    historyList.innerHTML = history
+                        .map((h) => {
+                            const oldSt = h.OldStatus ? `${escapeHtml(h.OldStatus)} → ` : '';
+                            const newSt = escapeHtml(h.NewStatus || '-');
+                            return `
+                                <div class="history-item">
+                                    <div>
+                                        <div>
+                                            <strong>${oldSt}${newSt}</strong>
+                                            <span class="badge badge-neutral" style="margin-left: 6px;">
+                                                ${escapeHtml(h.ActorType || 'System')}: ${escapeHtml(h.ActorID || 'System')}
+                                            </span>
+                                        </div>
+                                        <div style="margin-top: 4px; color: var(--text-secondary);">
+                                            ${escapeHtml(h.Note || '')}
+                                        </div>
+                                    </div>
+                                    <div class="text-muted" style="font-size: 11.5px; white-space: nowrap;">
+                                        ${formatDate(h.ChangedAt, true)}
+                                    </div>
+                                </div>
+                            `;
+                        })
+                        .join('');
+                }
+            }
+
+            // 7. Hiển thị hộp kết quả Pre-validation nếu có
+            renderPrevalidationBox(validationBanner);
+
+            openModal('claim-detail-modal');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi mở chi tiết hồ sơ:', error.message);
+            showToast(`Không thể mở chi tiết hồ sơ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Hiển thị kết quả chạy Pre-validation Engine bên trong Modal chi tiết
+     * @param {Object|null} validationResult Kết quả từ API validate
+     */
+    function renderPrevalidationBox(validationResult) {
+        const box = document.getElementById('detail-prevalidation-box');
+        const statusEl = document.getElementById('detail-prevalidation-status');
+        const listEl = document.getElementById('detail-prevalidation-messages');
+        if (!box || !statusEl || !listEl) return;
+
+        if (!validationResult) {
+            box.classList.add('hidden');
+            return;
+        }
+
+        box.classList.remove('hidden', 'valid', 'invalid');
+        const isValid = Boolean(validationResult.isValid);
+        box.classList.add(isValid ? 'valid' : 'invalid');
+
+        statusEl.textContent = isValid
+            ? '✅ KẾT QUẢ PRE-VALIDATION: HỒ SƠ HỢP LỆ (Sẵn sàng chuyển sang DNBH)'
+            : '⚠️ KẾT QUẢ PRE-VALIDATION: HỒ SƠ CẦN BỔ SUNG THÔNG TIN / CHỨNG TỪ';
+
+        const messages = [];
+        if (Array.isArray(validationResult.errors)) {
+            validationResult.errors.forEach((err) => messages.push(`❌ Lỗi: ${err}`));
+        }
+        if (Array.isArray(validationResult.warnings)) {
+            validationResult.warnings.forEach((w) => messages.push(`⚠️ Cảnh báo: ${w}`));
+        }
+        if (messages.length === 0 && isValid) {
+            messages.push(
+                'Đầy đủ chữ ký đồng thuận dữ liệu cá nhân (Consent), Hợp đồng còn hiệu lực, Mã ICD-10 hợp lệ, Tổng chi phí khớp 100% và Chứng từ đã xác thực SHA-256.'
+            );
+        }
+
+        listEl.innerHTML = messages.map((m) => `<li>${escapeHtml(m)}</li>`).join('');
+    }
+
+    /**
+     * Thực thi Pre-validation Engine cho một hồ sơ bồi thường
+     * @param {string} claimId Mã hồ sơ
+     */
+    async function handleRunPrevalidation(claimId) {
+        try {
+            const targetId = claimId || AppState.selectedClaimId;
+            if (!targetId) return;
+
+            const actorId =
+                (AppState.currentUser && (AppState.currentUser.EmployeeID || AppState.currentUser.AccountID)) ||
+                'EMP003';
+
+            const res = await window.PortalAPI.validateClaim(targetId, actorId);
+            const valResult =
+                (res.data && res.data.validationResult) ||
+                res.validationResult || {
+                    isValid: true,
+                    errors: [],
+                    warnings: []
+                };
+
+            showToast(res.message || 'Đã chạy Pre-validation Engine.', valResult.isValid ? 'success' : 'warning');
+
+            // Làm mới dữ liệu danh sách và mở/cập nhật Modal chi tiết
+            await loadClaimsList();
+            if (AppState.currentTab === 'tab-dashboard') {
+                await loadDashboard();
+            }
+            await openClaimDetailModal(targetId, valResult);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi chạy Pre-validation:', error.message);
+            showToast(`Lỗi tiền kiểm tra: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Gửi hồ sơ bồi thường sang Doanh nghiệp bảo hiểm (ClaimSubmission)
+     * @param {string} claimId Mã hồ sơ
+     */
+    async function handleSubmitToInsurer(claimId) {
+        try {
+            const targetId = claimId || AppState.selectedClaimId;
+            if (!targetId) return;
+
+            const actorId =
+                (AppState.currentUser && (AppState.currentUser.EmployeeID || AppState.currentUser.AccountID)) ||
+                'EMP003';
+
+            const res = await window.PortalAPI.submitToInsurer(targetId, {
+                employeeId: actorId,
+                actorId
+            });
+
+            showToast(res.message || 'Đã gửi hồ sơ sang Doanh nghiệp bảo hiểm thành công!', 'success');
+
+            await loadClaimsList();
+            if (AppState.currentTab === 'tab-dashboard') {
+                await loadDashboard();
+            }
+            const modal = document.getElementById('claim-detail-modal');
+            if (modal && !modal.classList.contains('hidden')) {
+                await openClaimDetailModal(targetId);
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi gửi hồ sơ sang DNBH:', error.message);
+            showToast(`Không thể gửi hồ sơ sang DNBH: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Ghi nhận phán quyết bồi thường từ Doanh nghiệp bảo hiểm (Approved / Rejected / NeedMoreInfo)
+     */
+    async function handleRecordInsurerDecision() {
+        try {
+            const claimId = AppState.selectedClaimId;
+            if (!claimId) return;
+
+            const decisionSelect = document.getElementById('decision-status-select');
+            const approvedAmtInput = document.getElementById('decision-approved-amount');
+            const noteInput = document.getElementById('decision-note-input');
+
+            const decision = decisionSelect ? decisionSelect.value : 'APPROVED';
+            const approvedAmount = approvedAmtInput ? Number(approvedAmtInput.value || 0) : 0;
+            const note = noteInput ? noteInput.value.trim() : '';
+
+            const res = await window.PortalAPI.recordInsurerDecision(claimId, {
+                decision,
+                approvedAmount,
+                reason: note,
+                note
+            });
+
+            showToast(res.message || 'Đã lưu phán quyết từ DNBH thành công!', 'success');
+            if (noteInput) noteInput.value = '';
+
+            await openClaimDetailModal(claimId);
+            await loadClaimsList();
+            await loadDashboard();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi ghi nhận phán quyết DNBH:', error.message);
+            showToast(`Lỗi lưu phán quyết DNBH: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Xử lý tải lên chứng từ bổ sung và tính mã băm SHA-256 trong Modal chi tiết hồ sơ
+     * @param {Event} event Sự kiện submit form
+     */
+    async function handleUploadClaimDocument(event) {
+        event.preventDefault();
+        try {
+            const claimId = AppState.selectedClaimId;
+            if (!claimId) return;
+
+            const docTypeEl = document.getElementById('upload-doc-type');
+            const sourceEl = document.getElementById('upload-doc-source');
+            const fileEl = document.getElementById('upload-doc-file');
+
+            if (!fileEl || !fileEl.files || fileEl.files.length === 0) {
+                showToast('Vui lòng chọn một tệp chứng từ (PDF, JPG, PNG) để tải lên.', 'warning');
+                return;
+            }
+
+            const file = fileEl.files[0];
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('documentType', docTypeEl ? docTypeEl.value : 'FINANCIAL_INVOICE');
+            formData.append('source', sourceEl ? sourceEl.value : 'customer');
+
+            const res = await window.PortalAPI.uploadClaimDocument(claimId, formData);
+            showToast(res.message || 'Đã tải lên và xác thực SHA-256 thành công!', 'success');
+            if (res.warning) {
+                showToast(res.warning, 'warning');
+            }
+
+            fileEl.value = '';
+            await openClaimDetailModal(claimId);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tải lên chứng từ:', error.message);
+            showToast(`Không thể tải lên chứng từ: ${error.message}`, 'error');
+        }
+    }
+
+    // ============================================================================
+    // 6. PHÂN HỆ 3: BIỂU MẪU NỘP HỒ SƠ BỒI THƯỜNG MỚI (NEW CLAIM FORM)
+    // ============================================================================
+
+    /**
+     * Chuẩn bị dữ liệu danh mục Hợp đồng, Cơ sở y tế và ngày mặc định cho Form nộp hồ sơ mới
+     */
+    async function prepareNewClaimForm() {
+        try {
+            const [polRes, provRes] = await Promise.all([
+                window.PortalAPI.getPolicies(),
+                window.PortalAPI.getProviders()
+            ]);
+
+            AppState.policies = polRes.data || [];
+            AppState.providers = provRes.data || [];
+
+            const policySelect = document.getElementById('claim-policy-id');
+            if (policySelect && AppState.policies.length > 0) {
+                policySelect.innerHTML = AppState.policies
+                    .map(
+                        (p) => `
+                        <option value="${escapeHtml(p.PolicyID)}">
+                            ${escapeHtml(p.PolicyNumber)} - ${escapeHtml(p.CustomerName)} (${escapeHtml(p.InsurerName)})
+                        </option>
+                    `
+                    )
+                    .join('');
+            }
+
+            const providerSelect = document.getElementById('claim-provider-id');
+            if (providerSelect && AppState.providers.length > 0) {
+                providerSelect.innerHTML = AppState.providers
+                    .map(
+                        (pr) => `
+                        <option value="${escapeHtml(pr.ProviderID)}">
+                            ${escapeHtml(pr.ProviderName)} ${pr.IsCashlessNetwork ? '(Bảo lãnh viện phí)' : '(Thanh toán trả sau)'}
+                        </option>
+                    `
+                    )
+                    .join('');
+            }
+
+            // Đặt ngày mặc định là hôm nay nếu chưa có
+            const today = new Date().toISOString().slice(0, 10);
+            const incidentDateInput = document.getElementById('claim-incident-date');
+            const admissionDateInput = document.getElementById('claim-admission-date');
+            if (incidentDateInput && !incidentDateInput.value) incidentDateInput.value = today;
+            if (admissionDateInput && !admissionDateInput.value) admissionDateInput.value = today;
+
+            recalculateNewClaimTotal();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi chuẩn bị form nộp hồ sơ mới:', error.message);
+        }
+    }
+
+    /**
+     * Thêm một dòng khoản mục chi phí mới vào bảng kê chi phí động
+     */
+    function addExpenseRow() {
+        try {
+            const tbody = document.getElementById('expense-rows-tbody');
+            if (!tbody) return;
+
+            const tr = document.createElement('tr');
+            tr.className = 'expense-row';
+            tr.innerHTML = `
+                <td>
+                    <input
+                        type="text"
+                        class="form-input expense-type-input"
+                        placeholder="VD: Xét nghiệm sinh hóa máu / Chụp X-Quang"
+                        required
+                    />
+                </td>
+                <td>
+                    <select class="form-select expense-benefit-input">
+                        <option value="OUT_EXAM">OUT_EXAM - Khám ngoại trú</option>
+                        <option value="OUT_DRUG">OUT_DRUG - Thuốc theo toa</option>
+                        <option value="OUT_TEST" selected>OUT_TEST - Xét nghiệm / Chẩn đoán hình ảnh</option>
+                        <option value="IN_HOSP">IN_HOSP - Viện phí nội trú</option>
+                        <option value="SURGERY">SURGERY - Phẫu thuật</option>
+                    </select>
+                </td>
+                <td>
+                    <input
+                        type="number"
+                        class="form-input text-right expense-amount-input"
+                        min="0"
+                        step="10000"
+                        value="350000"
+                        required
+                    />
+                </td>
+                <td class="text-center">
+                    <button type="button" class="btn btn-danger-ghost btn-sm btn-remove-expense" title="Xóa dòng">✕</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+            recalculateNewClaimTotal();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi thêm dòng chi phí:', error.message);
+        }
+    }
+
+    /**
+     * Tính lại tổng số tiền yêu cầu bồi thường tự động từ các dòng chi phí
+     * @returns {number} Tổng số tiền
+     */
+    function recalculateNewClaimTotal() {
+        try {
+            const amountInputs = document.querySelectorAll('#expense-rows-tbody .expense-amount-input');
+            let sum = 0;
+            amountInputs.forEach((input) => {
+                const val = Number(input.value || 0);
+                if (!Number.isNaN(val) && val > 0) {
+                    sum += val;
+                }
+            });
+
+            const totalEl = document.getElementById('new-claim-total-amount');
+            if (totalEl) {
+                totalEl.textContent = formatCurrency(sum);
+            }
+            return sum;
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tính tổng chi phí:', error.message);
+            return 0;
+        }
+    }
+
+    /**
+     * Xử lý sự kiện gửi Form nộp hồ sơ bồi thường mới
+     * @param {Event} event Sự kiện submit form
+     */
+    async function handleCreateNewClaim(event) {
+        event.preventDefault();
+        try {
+            const policyId = document.getElementById('claim-policy-id')?.value || 'POL001';
+            const providerId = document.getElementById('claim-provider-id')?.value || 'HCP001';
+            const claimType = document.getElementById('claim-type')?.value || 'OUTPATIENT';
+            const diagnosisCode = document.getElementById('claim-diagnosis-code')?.value.trim() || '';
+            const diagnosisDescription = document.getElementById('claim-diagnosis-desc')?.value.trim() || '';
+            const incidentDate = document.getElementById('claim-incident-date')?.value || '';
+            const admissionDate = document.getElementById('claim-admission-date')?.value || incidentDate;
+            const dischargeDate = document.getElementById('claim-discharge-date')?.value || '';
+            const description = document.getElementById('claim-description')?.value.trim() || '';
+
+            if (!diagnosisCode || !incidentDate) {
+                showToast('Vui lòng nhập đầy đủ Mã bệnh ICD-10 và Ngày khám/sự kiện.', 'warning');
+                return;
+            }
+
+            // Thu thập danh sách khoản mục chi phí
+            const expenseRows = document.querySelectorAll('#expense-rows-tbody .expense-row');
+            const expenses = [];
+            expenseRows.forEach((row) => {
+                const expType = row.querySelector('.expense-type-input')?.value.trim() || '';
+                const benefitCode = row.querySelector('.expense-benefit-input')?.value || 'OUT_EXAM';
+                const reqAmt = Number(row.querySelector('.expense-amount-input')?.value || 0);
+                if (expType && reqAmt > 0) {
+                    expenses.push({
+                        expenseType: expType,
+                        ExpenseType: expType,
+                        benefitCode,
+                        BenefitCode: benefitCode,
+                        requestedAmount: reqAmt,
+                        RequestedAmount: reqAmt
+                    });
+                }
+            });
+
+            if (expenses.length === 0) {
+                showToast('Vui lòng thêm ít nhất một khoản mục chi phí hợp lệ lớn hơn 0 đ.', 'warning');
+                return;
+            }
+
+            const totalClaimAmount = expenses.reduce((s, item) => s + item.requestedAmount, 0);
+            const createdBy =
+                (AppState.currentUser && (AppState.currentUser.EmployeeID || AppState.currentUser.AccountID)) ||
+                'EMP003';
+
+            const payload = {
+                policyId,
+                providerId,
+                claimType,
+                treatmentType: claimType,
+                diagnosisCode,
+                diagnosisDescription,
+                incidentDate,
+                admissionDate,
+                dischargeDate: dischargeDate || null,
+                description,
+                claimAmount: totalClaimAmount,
+                createdBy,
+                expenses
+            };
+
+            const res = await window.PortalAPI.createClaim(payload);
+            const createdClaim = res.data || {};
+            const newClaimId = createdClaim.ClaimID || createdClaim.claimId;
+
+            // Nếu người dùng có chọn tệp đính kèm ban đầu thì tải lên ngay
+            const fileInput = document.getElementById('new-claim-file');
+            const docTypeInput = document.getElementById('new-claim-doc-type');
+            if (newClaimId && fileInput && fileInput.files && fileInput.files.length > 0) {
+                const fd = new FormData();
+                fd.append('file', fileInput.files[0]);
+                fd.append('documentType', docTypeInput ? docTypeInput.value : 'FINANCIAL_INVOICE');
+                fd.append('source', 'customer');
+                await window.PortalAPI.uploadClaimDocument(newClaimId, fd);
+                fileInput.value = '';
+            }
+
+            showToast(res.message || 'Nộp hồ sơ bồi thường mới thành công!', 'success');
+
+            // Chuyển sang phân hệ Quản lý Hồ sơ và mở ngay Modal chi tiết hồ sơ vừa tạo
+            await switchTab('tab-claims');
+            if (newClaimId) {
+                await openClaimDetailModal(newClaimId);
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi nộp hồ sơ bồi thường mới:', error.message);
+            showToast(`Không thể nộp hồ sơ: ${error.message}`, 'error');
+        }
+    }
+
+    // ============================================================================
+    // 7. PHÂN HỆ 4: DANH MỤC HỆ THỐNG (CSYT, DNBH, HỢP ĐỒNG)
+    // ============================================================================
+
+    /**
+     * Tải đồng thời cả 3 danh mục hệ thống (Providers, Insurers, Policies)
+     */
+    async function loadAllCatalogs() {
+        try {
+            await Promise.all([loadCatalogProviders(), loadCatalogInsurers(), loadCatalogPolicies()]);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi tải danh mục hệ thống:', error.message);
+        }
+    }
+
+    /**
+     * Tải và hiển thị danh mục Cơ sở Y tế (HealthcareProvider)
+     */
+    async function loadCatalogProviders() {
+        try {
+            const cashlessEl = document.getElementById('filter-provider-cashless');
+            const kwEl = document.getElementById('filter-provider-keyword');
+
+            const res = await window.PortalAPI.getProviders({
+                isCashless: cashlessEl ? cashlessEl.value : '',
+                keyword: kwEl ? kwEl.value.trim() : ''
+            });
+            const providers = res.data || [];
+            AppState.providers = providers;
+
+            const tbody = document.getElementById('catalog-providers-tbody');
+            if (!tbody) return;
+
+            if (providers.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="text-center text-muted">Không tìm thấy cơ sở y tế phù hợp.</td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = providers
+                .map((p) => {
+                    const isCashless = Boolean(p.IsCashlessNetwork);
+                    return `
+                        <tr>
+                            <td><strong>${escapeHtml(p.ProviderName)}</strong></td>
+                            <td>${escapeHtml(p.ProviderType || '-')}</td>
+                            <td>${escapeHtml(p.Phone || '-')}</td>
+                            <td>
+                                ${
+                                    isCashless
+                                        ? '<span class="badge badge-teal">Có bảo lãnh</span>'
+                                        : '<span class="badge badge-neutral">Trả sau</span>'
+                                }
+                            </td>
+                            <td><span class="badge badge-active">${p.ProviderStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(p.ProviderStatus || 'Hoạt động')}</span></td>
+                        </tr>
+                    `;
+                })
+                .join('');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tải danh mục CSYT:', error.message);
+        }
+    }
+
+    /**
+     * Tải và hiển thị danh mục Doanh nghiệp Bảo hiểm đối tác (Insurer)
+     */
+    async function loadCatalogInsurers() {
+        try {
+            const res = await window.PortalAPI.getInsurers();
+            const insurers = res.data || [];
+            AppState.insurers = insurers;
+
+            const tbody = document.getElementById('catalog-insurers-tbody');
+            if (!tbody) return;
+
+            if (insurers.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="4" class="text-center text-muted">Chưa có doanh nghiệp bảo hiểm đối tác.</td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = insurers
+                .map(
+                    (ins) => `
+                    <tr>
+                        <td><strong>${escapeHtml(ins.InsurerCode)}</strong></td>
+                        <td><strong>${escapeHtml(ins.InsurerName)}</strong></td>
+                        <td>${escapeHtml(ins.ContactEmail || '-')}</td>
+                        <td><span class="badge badge-active">${ins.InsurerStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(ins.InsurerStatus || 'Hoạt động')}</span></td>
+                    </tr>
+                `
+                )
+                .join('');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tải danh mục DNBH:', error.message);
+        }
+    }
+
+    /**
+     * Tải và hiển thị danh mục Hợp đồng Bảo hiểm tham chiếu (InsurancePolicy)
+     */
+    async function loadCatalogPolicies() {
+        try {
+            const kwEl = document.getElementById('filter-policy-keyword');
+            const res = await window.PortalAPI.getPolicies({
+                keyword: kwEl ? kwEl.value.trim() : ''
+            });
+            const policies = res.data || [];
+            AppState.policies = policies;
+
+            const tbody = document.getElementById('catalog-policies-tbody');
+            if (!tbody) return;
+
+            if (policies.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="text-center text-muted">Không tìm thấy hợp đồng bảo hiểm phù hợp.</td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = policies
+                .map(
+                    (pol) => `
+                    <tr>
+                        <td><strong>${escapeHtml(pol.PolicyNumber)}</strong></td>
+                        <td>${escapeHtml(pol.CustomerName || '-')}</td>
+                        <td>${escapeHtml(pol.InsurerName || '-')}</td>
+                        <td>${formatDate(pol.StartDate)} - ${formatDate(pol.EndDate)}</td>
+                        <td>
+                            <span class="badge ${pol.PolicyStatus === 'EFFECTIVE' ? 'badge-active' : 'badge-warning'}">
+                                ${pol.PolicyStatus === 'EFFECTIVE' ? 'Còn hiệu lực' : escapeHtml(pol.PolicyStatus || 'Hiệu lực')}
+                            </span>
+                        </td>
+                    </tr>
+                `
+                )
+                .join('');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tải danh mục hợp đồng:', error.message);
+        }
+    }
+
+    // ============================================================================
+    // 8. PHÂN HỆ 5: QUẢN TRỊ TÀI KHOẢN & ĐĂNG NHẬP (ACCOUNT MANAGEMENT)
+    // ============================================================================
+
+    /**
+     * Tải và hiển thị danh sách tài khoản trong bảng Account
+     */
+    async function loadAccountsList() {
+        try {
+            const roleEl = document.getElementById('filter-account-role');
+            const statusEl = document.getElementById('filter-account-status');
+            const searchEl = document.getElementById('filter-account-search');
+
+            const res = await window.PortalAPI.getAccounts({
+                roleId: roleEl ? roleEl.value : '',
+                status: statusEl ? statusEl.value : '',
+                keyword: searchEl ? searchEl.value.trim() : ''
+            });
+
+            const accounts = res.data || [];
+            AppState.accounts = accounts;
+
+            const tbody = document.getElementById('accounts-table-tbody');
+            if (!tbody) return;
+
+            if (accounts.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            Không tìm thấy tài khoản nào.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = accounts
+                .map((acc) => {
+                    const accId = escapeHtml(acc.AccountID);
+                    const username = escapeHtml(acc.Username);
+                    const isLocked = String(acc.AccountStatus || '').toUpperCase() === 'LOCKED';
+                    const nextStatus = isLocked ? 'ACTIVE' : 'LOCKED';
+
+                    return `
+                        <tr>
+                            <td><strong>${username}</strong></td>
+                            <td>${escapeHtml(acc.FullName || acc.Username)}</td>
+                            <td>${escapeHtml(acc.Email || '-')}</td>
+                            <td><span class="badge badge-purple">${escapeHtml(acc.RoleName || acc.RoleID)}</span></td>
+                            <td>${renderAccountStatusBadge(acc.AccountStatus)}</td>
+                            <td class="text-right">
+                                <div class="action-btn-group">
+                                    <button
+                                        type="button"
+                                        class="btn ${isLocked ? 'btn-teal' : 'btn-danger-ghost'} btn-sm"
+                                        data-action="toggle-account-status"
+                                        data-account-id="${accId}"
+                                        data-next-status="${nextStatus}"
+                                    >
+                                        ${isLocked ? 'Mở khóa' : 'Khóa'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="btn btn-outline btn-sm"
+                                        data-action="switch-to-account"
+                                        data-username="${username}"
+                                    >
+                                        Đăng nhập
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                })
+                .join('');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi tải danh sách tài khoản:', error.message);
+            showToast(`Không thể tải danh sách tài khoản: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Xử lý tạo tài khoản mới từ Modal Tạo tài khoản (#account-modal)
+     * @param {Event} event Sự kiện submit form
+     */
+    async function handleCreateAccount(event) {
+        event.preventDefault();
+        try {
+            const username = document.getElementById('account-username')?.value.trim() || '';
+            const password = document.getElementById('account-password')?.value || '123456';
+            const email = document.getElementById('account-email')?.value.trim() || '';
+            const roleId = document.getElementById('account-role-id')?.value || 'ROL003';
+            const accountStatus = document.getElementById('account-status')?.value || 'ACTIVE';
+            const employeeId = document.getElementById('account-employee-id')?.value || null;
+            const customerId = document.getElementById('account-customer-id')?.value || null;
+
+            if (!username || !email) {
+                showToast('Vui lòng nhập đầy đủ Tên đăng nhập (Username) và Email.', 'warning');
+                return;
+            }
+
+            const res = await window.PortalAPI.createAccount({
+                username,
+                password,
+                email,
+                roleId,
+                accountStatus,
+                status: accountStatus,
+                employeeId: employeeId || null,
+                customerId: customerId || null
+            });
+
+            showToast(res.message || `Đã tạo tài khoản ${username} thành công!`, 'success');
+            closeModal('account-modal');
+
+            const form = document.getElementById('create-account-form');
+            if (form) form.reset();
+
+            await loadAccountsList();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi tạo tài khoản mới:', error.message);
+            showToast(`Không thể tạo tài khoản: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Đổi trạng thái tài khoản (ACTIVE <-> LOCKED)
+     * @param {string} accountId Mã tài khoản
+     * @param {string} nextStatus Trạng thái mới
+     */
+    async function handleToggleAccountStatus(accountId, nextStatus) {
+        try {
+            if (!accountId) return;
+            const res = await window.PortalAPI.updateAccountStatus(accountId, nextStatus);
+            showToast(res.message || `Đã cập nhật trạng thái tài khoản ${accountId}.`, 'success');
+            await loadAccountsList();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi cập nhật trạng thái tài khoản:', error.message);
+            showToast(`Không thể cập nhật trạng thái: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Hiển thị màn hình đăng nhập toàn trang và ẩn giao diện Portal chính
+     */
+    function showAuthScreen() {
+        const authEl = document.getElementById('auth-screen');
+        const layoutEl = document.getElementById('app-layout');
+        if (authEl) authEl.classList.remove('hidden');
+        if (layoutEl) layoutEl.classList.add('hidden');
+    }
+
+    /**
+     * Ẩn màn hình đăng nhập và hiển thị giao diện Portal chính
+     */
+    function showPortalLayout() {
+        const authEl = document.getElementById('auth-screen');
+        const layoutEl = document.getElementById('app-layout');
+        if (authEl) authEl.classList.add('hidden');
+        if (layoutEl) layoutEl.classList.remove('hidden');
+    }
+
+    /**
+     * Thực hiện đăng nhập hoặc chuyển nhanh giữa các tài khoản Demo
+     * @param {string} username Tên đăng nhập
+     * @param {string} [password='123456'] Mật khẩu
+     */
+    async function performLogin(username, password = '123456') {
+        try {
+            const modalErrBox = document.getElementById('login-error-msg');
+            const authErrBox = document.getElementById('auth-error-msg');
+            if (modalErrBox) modalErrBox.classList.add('hidden');
+            if (authErrBox) authErrBox.classList.add('hidden');
+
+            const res = await window.PortalAPI.login(username, password);
+            const acc = res.account || window.PortalAPI.getCurrentUser();
+            updateHeaderUserUI(acc);
+            closeModal('login-modal');
+            showPortalLayout();
+
+            showToast(
+                `Xin chào ${acc.FullName || acc.Username} (${acc.RoleName || acc.RoleID})!`,
+                'success'
+            );
+
+            // Kiểm tra trạng thái Server/DB và làm mới dữ liệu phân hệ hiện tại
+            await Promise.all([
+                checkAndRenderServerStatus(),
+                prepareNewClaimForm(),
+                switchTab(AppState.currentTab)
+            ]);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi đăng nhập:', error.message);
+            const modalErrBox = document.getElementById('login-error-msg');
+            const authErrBox = document.getElementById('auth-error-msg');
+            if (modalErrBox) {
+                modalErrBox.textContent = error.message;
+                modalErrBox.classList.remove('hidden');
+            }
+            if (authErrBox) {
+                authErrBox.textContent = error.message;
+                authErrBox.classList.remove('hidden');
+            }
+            showToast(`Đăng nhập thất bại: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Đăng xuất khỏi phiên hiện tại và quay về màn hình đăng nhập
+     */
+    function performLogout() {
+        try {
+            window.PortalAPI.logout();
+            AppState.currentUser = null;
+            showAuthScreen();
+            showToast('Đã đăng xuất khỏi hệ thống.', 'info');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi đăng xuất:', error.message);
+        }
+    }
+
+    // ============================================================================
+    // 9. ĐĂNG KÝ SỰ KIỆN GIAO DIỆN & KHỞI CHẠY ỨNG DỤNG (EVENT BINDINGS & INIT)
+    // ============================================================================
+
+    /**
+     * Gắn kết toàn bộ sự kiện tương tác của người dùng trên DOM
+     */
+    function bindEvents() {
+        try {
+            // 1. Điều hướng Sidebar (5 phân hệ chính)
+            document.querySelectorAll('.nav-item[data-tab]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const targetTab = btn.getAttribute('data-tab');
+                    switchTab(targetTab);
+                });
+            });
+
+            // Nút chuyển nhanh tab thông qua thuộc tính data-goto-tab
+            document.querySelectorAll('[data-goto-tab]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const targetTab = btn.getAttribute('data-goto-tab');
+                    switchTab(targetTab);
+                });
+            });
+
+            // Nút đóng/mở Sidebar trên thiết bị di động
+            const toggleSidebarBtn = document.getElementById('btn-toggle-sidebar');
+            if (toggleSidebarBtn) {
+                toggleSidebarBtn.addEventListener('click', () => {
+                    const sb = document.getElementById('app-sidebar');
+                    if (sb) sb.classList.toggle('open');
+                });
+            }
+
+            // 2. Nút Làm mới dữ liệu & Chuyển nhanh tài khoản trên Header
+            const refreshBtn = document.getElementById('btn-refresh-data');
+            if (refreshBtn) {
+                refreshBtn.addEventListener('click', async () => {
+                    await checkAndRenderServerStatus();
+                    await switchTab(AppState.currentTab);
+                    showToast('Đã đồng bộ và làm mới dữ liệu hệ thống.', 'info');
+                });
+            }
+
+            const quickSwitcher = document.getElementById('quick-account-switcher');
+            if (quickSwitcher) {
+                quickSwitcher.addEventListener('change', (e) => {
+                    const selectedUser = e.target.value;
+                    if (selectedUser) {
+                        performLogin(selectedUser, '123456');
+                    }
+                });
+            }
+
+            const profileTrigger = document.getElementById('user-profile-trigger');
+            if (profileTrigger) {
+                profileTrigger.addEventListener('click', () => {
+                    openModal('login-modal');
+                });
+            }
+
+            // 3. Sự kiện đóng Modal (nút [data-close-modal] và click vào nền overlay)
+            document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const modalId = btn.getAttribute('data-close-modal');
+                    closeModal(modalId);
+                });
+            });
+
+            document.querySelectorAll('.modal-overlay').forEach((overlay) => {
+                overlay.addEventListener('click', (e) => {
+                    if (e.target === overlay) {
+                        overlay.classList.add('hidden');
+                    }
+                });
+            });
+
+            // 4. Bộ lọc phân hệ Hồ sơ Bồi thường (tab-claims)
+            document.getElementById('btn-filter-claims')?.addEventListener('click', () => loadClaimsList());
+            document.getElementById('filter-claim-status')?.addEventListener('change', () => loadClaimsList());
+            document.getElementById('filter-claim-search')?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    loadClaimsList();
+                }
+            });
+            document.getElementById('btn-reset-claims-filter')?.addEventListener('click', () => {
+                const st = document.getElementById('filter-claim-status');
+                const kw = document.getElementById('filter-claim-search');
+                if (st) st.value = '';
+                if (kw) kw.value = '';
+                loadClaimsList();
+            });
+
+            // 5. Ủy quyền sự kiện (Event Delegation) cho các nút hành động trong bảng
+            document.body.addEventListener('click', (e) => {
+                const actionBtn = e.target.closest('[data-action]');
+                if (!actionBtn) return;
+
+                const action = actionBtn.getAttribute('data-action');
+                const claimId = actionBtn.getAttribute('data-claim-id');
+
+                if (action === 'view-claim' && claimId) {
+                    openClaimDetailModal(claimId);
+                } else if (action === 'validate-claim' && claimId) {
+                    handleRunPrevalidation(claimId);
+                } else if (action === 'submit-insurer' && claimId) {
+                    handleSubmitToInsurer(claimId);
+                } else if (action === 'toggle-account-status') {
+                    const accId = actionBtn.getAttribute('data-account-id');
+                    const nextSt = actionBtn.getAttribute('data-next-status');
+                    handleToggleAccountStatus(accId, nextSt);
+                } else if (action === 'switch-to-account') {
+                    const uname = actionBtn.getAttribute('data-username');
+                    if (uname) performLogin(uname, '123456');
+                }
+            });
+
+            // 6. Các nút nghiệp vụ bên trong Modal Chi tiết Hồ sơ (#claim-detail-modal)
+            document.getElementById('btn-run-prevalidation')?.addEventListener('click', () => {
+                handleRunPrevalidation(AppState.selectedClaimId);
+            });
+            document.getElementById('btn-submit-to-insurer')?.addEventListener('click', () => {
+                handleSubmitToInsurer(AppState.selectedClaimId);
+            });
+            document.getElementById('btn-record-insurer-decision')?.addEventListener('click', () => {
+                handleRecordInsurerDecision();
+            });
+            document
+                .getElementById('claim-document-upload-form')
+                ?.addEventListener('submit', handleUploadClaimDocument);
+
+            // 7. Biểu mẫu Nộp Hồ sơ Bồi thường Mới (tab-new-claim)
+            document.getElementById('btn-add-expense-row')?.addEventListener('click', () => {
+                addExpenseRow();
+            });
+
+            const expenseTbody = document.getElementById('expense-rows-tbody');
+            if (expenseTbody) {
+                expenseTbody.addEventListener('input', (e) => {
+                    if (e.target.classList.contains('expense-amount-input')) {
+                        recalculateNewClaimTotal();
+                    }
+                });
+                expenseTbody.addEventListener('click', (e) => {
+                    const removeBtn = e.target.closest('.btn-remove-expense');
+                    if (!removeBtn) return;
+                    const rows = expenseTbody.querySelectorAll('.expense-row');
+                    if (rows.length <= 1) {
+                        showToast('Hồ sơ phải có ít nhất 1 dòng chi phí yêu cầu bồi thường.', 'warning');
+                        return;
+                    }
+                    const row = removeBtn.closest('.expense-row');
+                    if (row) row.remove();
+                    recalculateNewClaimTotal();
+                });
+            }
+
+            document.getElementById('new-claim-form')?.addEventListener('submit', handleCreateNewClaim);
+            document.getElementById('btn-reset-new-claim')?.addEventListener('click', () => {
+                window.setTimeout(() => recalculateNewClaimTotal(), 50);
+            });
+
+            // 8. Phân hệ Danh mục Hệ thống (Sub-tabs & Bộ lọc)
+            document.querySelectorAll('.subtab-btn[data-subtab]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    switchCatalogSubTab(btn.getAttribute('data-subtab'));
+                });
+            });
+            document.getElementById('btn-filter-providers')?.addEventListener('click', () => loadCatalogProviders());
+            document.getElementById('filter-provider-cashless')?.addEventListener('change', () => loadCatalogProviders());
+            document.getElementById('btn-filter-policies')?.addEventListener('click', () => loadCatalogPolicies());
+
+            // 9. Phân hệ Quản trị Tài khoản & Modal Đăng nhập / Tạo Tài khoản
+            document.getElementById('btn-open-create-account')?.addEventListener('click', () => {
+                openModal('account-modal');
+            });
+            document.getElementById('btn-filter-accounts')?.addEventListener('click', () => loadAccountsList());
+            document.getElementById('filter-account-role')?.addEventListener('change', () => loadAccountsList());
+            document.getElementById('filter-account-status')?.addEventListener('change', () => loadAccountsList());
+            document.getElementById('create-account-form')?.addEventListener('submit', handleCreateAccount);
+
+            document.getElementById('login-form')?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const uname = document.getElementById('login-username')?.value.trim() || 'admin';
+                const pwd = document.getElementById('login-password')?.value || '123456';
+                performLogin(uname, pwd);
+            });
+
+            document.querySelectorAll('.demo-account-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const uname = btn.getAttribute('data-username');
+                    const pwd = btn.getAttribute('data-password') || '123456';
+                    if (uname) performLogin(uname, pwd);
+                });
+            });
+
+            // 10. Màn hình đăng nhập toàn trang & nút Đăng xuất
+            document.getElementById('auth-login-form')?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const uname = document.getElementById('auth-username')?.value.trim() || '';
+                const pwd = document.getElementById('auth-password')?.value || '';
+                if (uname) {
+                    performLogin(uname, pwd);
+                }
+            });
+
+            document.querySelectorAll('.auth-demo-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const uname = btn.getAttribute('data-username');
+                    const pwd = btn.getAttribute('data-password') || '123456';
+                    const userInput = document.getElementById('auth-username');
+                    const passInput = document.getElementById('auth-password');
+                    if (userInput && uname) userInput.value = uname;
+                    if (passInput) passInput.value = pwd;
+                    if (uname) performLogin(uname, pwd);
+                });
+            });
+
+            document.getElementById('btn-logout')?.addEventListener('click', performLogout);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi đăng ký sự kiện DOM:', error.message);
+        }
+    }
+
+    /**
+     * Hàm khởi tạo ứng dụng khi trang HTML đã tải xong
+     */
+    async function initPortalApp() {
+        try {
+            bindEvents();
+
+            // Nếu chưa có phiên đăng nhập thì hiển thị màn hình đăng nhập
+            if (!window.PortalAPI.hasSession()) {
+                showAuthScreen();
+                return;
+            }
+
+            showPortalLayout();
+
+            // Hiển thị phiên người dùng hiện tại
+            const initialUser = window.PortalAPI.getCurrentUser();
+            updateHeaderUserUI(initialUser);
+
+            // Kiểm tra kết nối Server/DB và tải dữ liệu Dashboard ban đầu
+            await Promise.all([
+                checkAndRenderServerStatus(),
+                loadDashboard(),
+                prepareNewClaimForm()
+            ]);
+
+            // Đồng bộ thông tin tài khoản từ /api/auth/me nếu có
+            const meRes = await window.PortalAPI.getMe();
+            if (meRes && meRes.data) {
+                updateHeaderUserUI(meRes.data);
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khởi tạo ứng dụng:', error.message);
+        }
+    }
+
+    // Khởi chạy khi DOM đã sẵn sàng
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initPortalApp);
+    } else {
+        initPortalApp();
+    }
+})(window, document);

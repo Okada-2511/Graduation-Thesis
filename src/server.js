@@ -6,9 +6,12 @@
 
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 require('dotenv').config();
 
 const db = require('./config/database');
+const authRoutes = require('./routes/authRoutes');
+const portalRoutes = require('./routes/portalRoutes');
 const claimRoutes = require('./routes/claimRoutes');
 const catalogRoutes = require('./routes/catalogRoutes');
 const { errorHandler, notFoundHandler } = require('./middlewares/errorHandler');
@@ -22,6 +25,9 @@ const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
+
+// Phục vụ thư mục tĩnh chứa giao diện Portal (HTML, CSS, JS)
+app.use(express.static(path.join(__dirname, '../public')));
 
 // ============================================================================
 // 2. HEALTHCHECK VÀ THÔNG TIN MÁY CHỦ
@@ -50,8 +56,23 @@ app.get('/health', async (req, res) => {
 // ============================================================================
 // 3. ĐĂNG KÝ CÁC ROUTE NGHIỆP VỤ
 // ============================================================================
+app.use('/api/auth', authRoutes);
+app.use('/api/portal', portalRoutes);
 app.use('/api/claims', claimRoutes);
 app.use('/api/catalogs', catalogRoutes);
+
+// Đảm bảo route gốc '/' trả về giao diện chính của Portal
+app.get('/', (req, res, next) => {
+    try {
+        res.sendFile(path.join(__dirname, '../public/index.html'), (err) => {
+            if (err) {
+                next(err);
+            }
+        });
+    } catch (error) {
+        next(error);
+    }
+});
 
 // ============================================================================
 // 4. BẮT LỖI TẬP TRUNG

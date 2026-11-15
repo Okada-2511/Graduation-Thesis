@@ -122,6 +122,19 @@ Table Role [headercolor: #175e7a] {
 	RoleStatus varchar(50) [ not null ]
 }
 
+Table Account [headercolor: #175e7a] {
+	AccountID char(6) [ pk, not null ]
+	Username varchar(50) [ not null, unique ]
+	Password varchar(255) [ not null ]
+	Email varchar(100) [ not null ]
+	RoleID char(6) [ not null ]
+	EmployeeID char(6)
+	customer_id char(6)
+	AccountStatus varchar(50) [ not null ]
+	CreatedAt date [ not null ]
+	LastLogin date
+}
+
 Table InsurancePackage [headercolor: #175e7a] {
 	PackageID char(6) [ pk, not null ]
 	PackageName varchar(255) [ not null ]
@@ -205,4 +218,16 @@ Ref fk_HealcareProvider_ProviderID_MedicalRecord {
 
 Ref fk_InsuranceBenefit_BenefitCatalogID_BenefitCatalog {
 	InsuranceBenefit.BenefitCatalogID > BenefitCatalog.BenefitCatalogID [ delete: no action, update: no action ]
+}
+
+Ref fk_Account_RoleID_Role {
+	Account.RoleID > Role.RoleID [ delete: no action, update: no action ]
+}
+
+Ref fk_Account_EmployeeID_Employee {
+	Account.EmployeeID > Employee.EmployeeID [ delete: no action, update: no action ]
+}
+
+Ref fk_Account_customer_id_customer {
+	Account.customer_id > customer.customer_id [ delete: no action, update: no action ]
 }

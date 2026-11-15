@@ -5,7 +5,7 @@
  */
 
 const db = require('../config/database');
-const { validateClaimBeforeDispatch } = require('./preValidationService');
+const { validateClaimBeforeDispatch } = require('../preValidationService');
 
 /**
  * Lấy toàn bộ thông tin chi tiết của một hồ sơ bồi thường (UC26)

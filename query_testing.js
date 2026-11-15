@@ -14,7 +14,7 @@ async function main() {
 async function customer_query() {
     try {
         const result = await query('select * from customer')
-        console.log(result)
+        console.log(result.rows)
     }
     catch (error) {
         console.error('Lỗi:', error.message);
@@ -24,6 +24,9 @@ async function customer_query() {
     }
 }
 
-customer_query()
+customer_query();
+
+
+
 
 
