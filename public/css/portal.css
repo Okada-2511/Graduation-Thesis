@@ -8,31 +8,32 @@
    1. BIẾN MÀU SẮC & CẤU HÌNH THIẾT KẾ (DESIGN TOKENS)
    ========================================================================== */
 :root {
-    /* Tông màu chủ đạo Enterprise FinTech / InsurTech */
-    --navy-950: #090e1a;
-    --navy-900: #0f172a;
-    --navy-800: #1e293b;
-    --navy-700: #334155;
+    /* Tông màu chủ đạo Pastel Rose theo hsl(330, 64%, 80%) */
+    --navy-950: hsl(330, 35%, 16%);
+    --navy-900: hsl(330, 35%, 22%);
+    --navy-800: hsl(330, 28%, 32%);
+    --navy-700: hsl(330, 22%, 44%);
 
-    --brand-primary: #0284c7;
-    --brand-primary-hover: #0369a1;
-    --brand-primary-light: #e0f2fe;
+    --brand-pastel: hsl(330, 64%, 80%);
+    --brand-primary: hsl(330, 56%, 54%);
+    --brand-primary-hover: hsl(330, 60%, 45%);
+    --brand-primary-light: hsl(330, 64%, 92%);
 
-    --brand-teal: #0d9488;
-    --brand-teal-hover: #0f766e;
-    --brand-teal-light: #ccfbf1;
+    --brand-teal: hsl(330, 48%, 48%);
+    --brand-teal-hover: hsl(330, 40%, 72%);
+    --brand-teal-light: hsl(330, 64%, 90%);
 
     /* Màu nền & Viền */
-    --bg-canvas: #f1f5f9;
+    --bg-canvas: hsl(330, 50%, 97%);
     --bg-surface: #ffffff;
-    --bg-subtle: #f8fafc;
-    --border-color: #e2e8f0;
-    --border-strong: #cbd5e1;
+    --bg-subtle: hsl(330, 55%, 98%);
+    --border-color: hsl(330, 40%, 89%);
+    --border-strong: hsl(336, 10%, 90%);
 
     /* Màu chữ */
-    --text-main: #0f172a;
-    --text-secondary: #475569;
-    --text-muted: #64748b;
+    --text-main: hsl(330, 30%, 16%);
+    --text-secondary: hsl(330, 18%, 36%);
+    --text-muted: hsl(330, 14%, 50%);
 
     /* Màu ngữ nghĩa (Trạng thái hồ sơ & Tài khoản) */
     --success-bg: #dcfce7;
@@ -153,37 +154,84 @@ textarea {
 /* Thanh điều hướng bên trái (Sidebar) */
 .sidebar {
     width: var(--sidebar-width);
-    background: linear-gradient(180deg, var(--navy-900) 0%, var(--navy-950) 100%);
-    color: #f8fafc;
+    background: linear-gradient(180deg, hsl(330, 64%, 95%) 0%, hsl(330, 64%, 90%) 100%);
+    color: var(--navy-900);
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    border-right: 1px solid hsl(330, 64%, 80%);
     position: sticky;
     top: 0;
     height: 100vh;
     z-index: 40;
-    transition: transform 0.25s ease;
+    transition: width 0.22s ease, transform 0.25s ease, opacity 0.18s ease;
+    overflow: hidden;
+}
+
+.sidebar.collapsed {
+    width: 0;
+    min-width: 0;
+    border-right: none;
+    opacity: 0;
+    pointer-events: none;
 }
 
 .sidebar-brand {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 20px 18px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 20px 16px;
+    border-bottom: 1px solid hsl(330, 64%, 84%);
+}
+
+.sidebar-collapse-btn {
+    margin-left: auto;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    border: 1px solid hsl(330, 50%, 82%);
+    background: rgba(255, 255, 255, 0.7);
+    color: var(--navy-900);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.sidebar-collapse-btn:hover {
+    background: hsl(330, 64%, 80%);
+}
+
+.sidebar-toggle-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background: #ffffff;
+    color: var(--navy-900);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sidebar-toggle-btn:hover {
+    background: hsl(330, 64%, 94%);
+    border-color: hsl(330, 64%, 80%);
 }
 
 .brand-logo {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
-    background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-teal) 100%);
+    background: hsl(330, 64%, 80%);
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #ffffff;
-    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
+    color: var(--navy-900);
+    box-shadow: 0 3px 10px hsla(330, 64%, 60%, 0.25);
 }
 
 .brand-text {
@@ -192,15 +240,15 @@ textarea {
 }
 
 .brand-title {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 800;
-    letter-spacing: 0.04em;
-    color: #ffffff;
+    letter-spacing: 0.02em;
+    color: var(--navy-900);
 }
 
 .brand-subtitle {
     font-size: 11.5px;
-    color: #94a3b8;
+    color: var(--text-muted);
     font-weight: 500;
 }
 
@@ -217,7 +265,7 @@ textarea {
     font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.08em;
-    color: #64748b;
+    color: var(--text-muted);
     padding: 10px 10px 4px;
     text-transform: uppercase;
 }
@@ -231,22 +279,22 @@ textarea {
     border: 1px solid transparent;
     border-radius: var(--radius-md);
     background: transparent;
-    color: #cbd5e1;
+    color: var(--text-secondary);
     text-align: left;
     cursor: pointer;
     transition: all 0.18s ease;
 }
 
 .nav-item:hover {
-    background: rgba(255, 255, 255, 0.06);
-    color: #ffffff;
+    background: hsla(330, 64%, 80%, 0.45);
+    color: var(--navy-900);
 }
 
 .nav-item.active {
-    background: linear-gradient(90deg, rgba(2, 132, 199, 0.24) 0%, rgba(13, 148, 136, 0.16) 100%);
-    border-color: rgba(56, 189, 248, 0.35);
-    color: #ffffff;
-    box-shadow: inset 3px 0 0 #38bdf8;
+    background: hsl(330, 64%, 80%);
+    border-color: hsl(330, 56%, 68%);
+    color: var(--navy-950);
+    box-shadow: inset 3px 0 0 hsl(330, 58%, 48%);
 }
 
 .nav-icon {
@@ -1408,7 +1456,7 @@ textarea {
     align-items: center;
     justify-content: center;
     padding: 24px 16px;
-    background: linear-gradient(135deg, #cdadbd 0%, #c5bdc4 100%);
+    background: linear-gradient(135deg, hsl(330, 64%, 80%) 0%, #c5bdc4 100%);
 }
 
 .auth-screen.hidden,
@@ -1436,8 +1484,8 @@ textarea {
     height: 44px;
     margin: 0 auto 12px;
     border-radius: 10px;
-    background: var(--navy-900);
-    color: #ffffff;
+    background: hsl(330, 64%, 80%);
+    color: var(--navy-950);
     display: inline-flex;
     align-items: center;
     justify-content: center;

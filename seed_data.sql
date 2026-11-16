@@ -67,9 +67,6 @@ INSERT INTO ClaimHistory (HistoryID, ClaimID, ActorType, ActorID, OldStatus, New
 INSERT INTO Account (AccountID, Username, Password, Email, RoleID, EmployeeID, customer_id, AccountStatus, CreatedAt, LastLogin) VALUES
 ('ACC001', 'admin', 'admin123', 'admin@affina.com.vn', 'ROL001', 'EMP001', NULL, 'ACTIVE', '2026-01-01 08:00:00+07', '2026-03-10 08:30:00+07'),
 ('ACC002', 'catalog', 'catalog123', 'catalog@affina.com.vn', 'ROL002', 'EMP002', NULL, 'ACTIVE', '2026-01-01 08:00:00+07', '2026-03-10 09:00:00+07'),
-('ACC003', 'claims', 'claims123', 'claims@affina.com.vn', 'ROL003', 'EMP003', NULL, 'ACTIVE', '2026-01-01 08:00:00+07', '2026-03-10 10:00:00+07'),
-('ACC004', 'an.nguyen', '123456', 'an.nguyen@email.com', 'ROL004', NULL, 'CUS001', 'ACTIVE', '2026-01-10 08:35:00+07', '2026-03-10 10:15:00+07'),
-('ACC005', 'bich.pham', '123456', 'bich.pham@email.com', 'ROL004', NULL, 'CUS002', 'ACTIVE', '2026-02-01 09:20:00+07', NULL);
-
+('ACC003', 'claims', 'claims123', 'claims@affina.com.vn', 'ROL003', 'EMP003', NULL, 'ACTIVE', '2026-01-01 08:00:00+07', '2026-03-10 10:00:00+07')
 
 

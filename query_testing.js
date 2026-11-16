@@ -24,7 +24,34 @@ async function customer_query() {
     }
 }
 
-customer_query();
+
+async function login() {
+    try {
+        const result = await query(`
+                select 
+                    a.account_id,a.Username, a.Password, a.Email, a.role_id,
+                    a.employee_id,a.AccountStatus, a.CreatedAt, a.LastLogin, 
+                    r.RoleName, r.RoleDescription,
+                    coalesce(e.FullName,a.UserName) as FullName,
+                    e.Phone
+                from
+                account a 
+                    left join role r on a.role_id = r.role_id
+                left join employee e on a.employee_id = e.employee_id
+                `)
+        console.log(result.rows)
+    }
+    catch (error) {
+        console.log('Lỗi:', error.message);
+    }
+    finally {
+        await pool.end();
+    }
+
+}
+
+login()
+
 
 
 
