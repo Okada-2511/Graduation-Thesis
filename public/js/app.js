@@ -1543,6 +1543,15 @@
             closeModal('login-modal');
             showPortalLayout();
 
+            // Khôi phục trạng thái thu gọn menu bên trái nếu người dùng đã chọn trước đó
+            try {
+                if (window.innerWidth > 768 && localStorage.getItem('affina_portal_sidebar_collapsed') === '1') {
+                    document.getElementById('app-sidebar')?.classList.add('collapsed');
+                }
+            } catch (storageErr) {
+                console.warn('[PortalApp] Không thể đọc trạng thái sidebar:', storageErr.message);
+            }
+
             showToast(
                 `Xin chào ${acc.FullName || acc.Username} (${acc.RoleName || acc.RoleID})!`,
                 'success'
@@ -1609,14 +1618,24 @@
                 });
             });
 
-            // Nút đóng/mở Sidebar trên thiết bị di động
-            const toggleSidebarBtn = document.getElementById('btn-toggle-sidebar');
-            if (toggleSidebarBtn) {
-                toggleSidebarBtn.addEventListener('click', () => {
+            // Nút thu gọn / mở rộng Sidebar (góc trái Header & trong Sidebar)
+            const toggleSidebar = () => {
+                try {
                     const sb = document.getElementById('app-sidebar');
-                    if (sb) sb.classList.toggle('open');
-                });
-            }
+                    if (!sb) return;
+                    if (window.innerWidth <= 768) {
+                        sb.classList.toggle('open');
+                    } else {
+                        const isCollapsed = sb.classList.toggle('collapsed');
+                        localStorage.setItem('affina_portal_sidebar_collapsed', isCollapsed ? '1' : '0');
+                    }
+                } catch (err) {
+                    console.error('[PortalApp] Lỗi khi đóng/mở menu:', err.message);
+                }
+            };
+
+            document.getElementById('btn-toggle-sidebar')?.addEventListener('click', toggleSidebar);
+            document.getElementById('btn-collapse-sidebar')?.addEventListener('click', toggleSidebar);
 
             // 2. Nút Làm mới dữ liệu & Chuyển nhanh tài khoản trên Header
             const refreshBtn = document.getElementById('btn-refresh-data');
@@ -1823,6 +1842,15 @@
             }
 
             showPortalLayout();
+
+            // Khôi phục trạng thái thu gọn menu bên trái nếu người dùng đã chọn trước đó
+            try {
+                if (window.innerWidth > 768 && localStorage.getItem('affina_portal_sidebar_collapsed') === '1') {
+                    document.getElementById('app-sidebar')?.classList.add('collapsed');
+                }
+            } catch (storageErr) {
+                console.warn('[PortalApp] Không thể đọc trạng thái sidebar:', storageErr.message);
+            }
 
             // Hiển thị phiên người dùng hiện tại
             const initialUser = window.PortalAPI.getCurrentUser();
