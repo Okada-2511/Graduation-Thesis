@@ -101,22 +101,22 @@ function normalizeAccountRecord(row) {
 
     const employeeObj = employeeId
         ? {
-              EmployeeID: employeeId,
-              FullName: fullName,
-              Email: email,
-              Phone: phone,
-              Department: department,
-              RoleID: roleId
-          }
+            EmployeeID: employeeId,
+            FullName: fullName,
+            Email: email,
+            Phone: phone,
+            Department: department,
+            RoleID: roleId
+        }
         : null;
 
     const customerObj = customerId
         ? {
-              customer_id: customerId,
-              FullName: fullName,
-              Email: email,
-              Phone: phone
-          }
+            customer_id: customerId,
+            FullName: fullName,
+            Email: email,
+            Phone: phone
+        }
         : null;
 
     return {
@@ -220,15 +220,14 @@ async function login(username, password) {
         const sql = `
             SELECT
                 a.account_id, a.username, a.password, a.email, a.role_id,
-                a.employee_id, a.customer_id, a.accountstatus, a.createdat, a.lastlogin,
+                a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
                 r.rolename, r.roledescription,
-                COALESCE(e.fullname, c.fullname, a.username) AS fullname,
-                COALESCE(e.phone, c.phone) AS phone,
+                COALESCE(e.fullname,a.username) AS fullname,
+                e.phone AS phone,
                 e.department
             FROM account a
             LEFT JOIN role r ON a.role_id = r.role_id
             LEFT JOIN employee e ON a.employee_id = e.employee_id
-            LEFT JOIN customer c ON a.customer_id = c.customer_id
             WHERE LOWER(a.username) = LOWER($1) OR LOWER(a.account_id) = LOWER($1)
             LIMIT 1;
         `;
@@ -283,15 +282,14 @@ async function getAccountById(accountId) {
         const sql = `
             SELECT
                 a.account_id, a.username, a.email, a.role_id,
-                a.employee_id, a.customer_id, a.accountstatus, a.createdat, a.lastlogin,
+                a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
                 r.rolename, r.roledescription,
-                COALESCE(e.fullname, c.fullname, a.username) AS fullname,
-                COALESCE(e.phone, c.phone) AS phone,
+                COALESCE(e.fullname,a.username) AS fullname,
+                e.phone AS phone,
                 e.department
             FROM account a
             LEFT JOIN role r ON a.role_id = r.role_id
             LEFT JOIN employee e ON a.employee_id = e.employee_id
-            LEFT JOIN customer c ON a.customer_id = c.customer_id
             WHERE a.account_id = $1 OR LOWER(a.username) = LOWER($1)
             LIMIT 1;
         `;
@@ -317,15 +315,14 @@ async function listAccounts(filters = {}) {
         let sql = `
             SELECT
                 a.account_id, a.username, a.email, a.role_id,
-                a.employee_id, a.customer_id, a.accountstatus, a.createdat, a.lastlogin,
+                a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
                 r.rolename, r.roledescription,
-                COALESCE(e.fullname, c.fullname, a.username) AS fullname,
-                COALESCE(e.phone, c.phone) AS phone,
+                COALESCE(e.fullname, a.username) AS fullname,
+                e.phone AS phone,
                 e.department
             FROM account a
             LEFT JOIN role r ON a.role_id = r.role_id
             LEFT JOIN employee e ON a.employee_id = e.employee_id
-            LEFT JOIN customer c ON a.customer_id = c.customer_id
             WHERE 1=1
         `;
         const params = [];
@@ -344,7 +341,7 @@ async function listAccounts(filters = {}) {
                 a.username ILIKE $${params.length}
                 OR a.email ILIKE $${params.length}
                 OR a.account_id ILIKE $${params.length}
-                OR COALESCE(e.fullname, c.fullname, '') ILIKE $${params.length}
+                OR COALESCE(e.fullname, '') ILIKE $${params.length}
             )`;
         }
 
@@ -408,7 +405,7 @@ async function createAccount(payload = {}) {
         const insertSql = `
             INSERT INTO account (
                 account_id, username, password, email, role_id,
-                employee_id, customer_id, accountstatus, createdat
+                employee_id, accountstatus, createdat
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
             RETURNING account_id;
         `;
