@@ -28,13 +28,13 @@ router.get('/', async (req, res, next) => {
 
         let sql = `
             SELECT 
-                c.ClaimID, c.ClaimNumber, c.ClaimDate, c.IncidentDate, 
+                c.claim_id, c.ClaimNumber, c.ClaimDate, c.IncidentDate, 
                 c.ClaimAmount, c.ClaimStatus, c.InsurerClaimRef,
                 p.PolicyNumber, cust.FullName AS CustomerName, ins.InsurerName
             FROM Claim c
-            JOIN InsurancePolicy p ON c.PolicyID = p.PolicyID
+            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
             JOIN customer cust ON p.customer_id = cust.customer_id
-            JOIN Insurer ins ON c.InsurerID = ins.InsurerID
+            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
             WHERE 1=1
         `;
         const params = [];
@@ -101,8 +101,8 @@ router.post('/:id/validate', async (req, res, next) => {
 
         res.json({
             success: true,
-            message: updateResult.validationResult.isValid 
-                ? 'Tiền kiểm tra hoàn tất: Hồ sơ hợp lệ và sẵn sàng gửi sang DNBH.' 
+            message: updateResult.validationResult.isValid
+                ? 'Tiền kiểm tra hoàn tất: Hồ sơ hợp lệ và sẵn sàng gửi sang DNBH.'
                 : 'Tiền kiểm tra hoàn tất: Hồ sơ cần bổ sung chứng từ/thông tin.',
             data: updateResult
         });
