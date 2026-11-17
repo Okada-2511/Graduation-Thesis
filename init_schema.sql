@@ -26,6 +26,7 @@ DROP TABLE IF EXISTS Account CASCADE;
 DROP TABLE IF EXISTS Employee CASCADE;
 DROP TABLE IF EXISTS Role CASCADE;
 DROP TABLE IF EXISTS customer CASCADE;
+drop table if exists account casade;
 
 
 -- ============================================================================
