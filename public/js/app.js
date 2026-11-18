@@ -13,6 +13,8 @@
     // ============================================================================
     // 1. TRẠNG THÁI ỨNG DỤNG TRUNG TÂM (APPLICATION STATE)
     // ============================================================================
+    const PAGE_SIZE = 20;
+
     const AppState = {
         currentUser: null,
         currentTab: 'tab-dashboard',
@@ -26,7 +28,14 @@
         insurers: [],
         policies: [],
         accounts: [],
-        roles: []
+        roles: [],
+        pagination: {
+            claims: 1,
+            providers: 1,
+            insurers: 1,
+            policies: 1,
+            accounts: 1
+        }
     };
 
     // Cấu hình tiêu đề cho từng phân hệ điều hướng
@@ -544,6 +553,85 @@
     // ============================================================================
 
     /**
+     * Cắt dữ liệu theo trang hiện tại (mặc định tối đa PAGE_SIZE = 20 dòng/trang)
+     * @param {Array} items Danh sách đầy đủ
+     * @param {string} pageKey Khóa phân trang trong AppState.pagination
+     * @returns {{ pageItems: Array, currentPage: number, totalPages: number, totalItems: number, startIndex: number, endIndex: number }}
+     */
+    function getPaginatedSlice(items, pageKey) {
+        const list = Array.isArray(items) ? items : [];
+        const totalItems = list.length;
+        const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+        const requested = Number(AppState.pagination[pageKey]) || 1;
+        const currentPage = Math.min(Math.max(1, requested), totalPages);
+        AppState.pagination[pageKey] = currentPage;
+
+        const offset = (currentPage - 1) * PAGE_SIZE;
+        const pageItems = list.slice(offset, offset + PAGE_SIZE);
+        const startIndex = totalItems === 0 ? 0 : offset + 1;
+        const endIndex = Math.min(offset + PAGE_SIZE, totalItems);
+
+        return { pageItems, currentPage, totalPages, totalItems, startIndex, endIndex };
+    }
+
+    /**
+     * Render thanh điều hướng phân trang (Trước / Tiếp theo) dùng chung cho các bảng danh sách
+     * @param {string} containerId ID phần tử .pagination-bar
+     * @param {string} pageKey Khóa phân trang trong AppState.pagination
+     * @param {{ currentPage: number, totalPages: number, totalItems: number, startIndex: number, endIndex: number }} meta
+     * @param {Function} onPageChange Callback render lại bảng khi đổi trang
+     */
+    function renderPaginationControls(containerId, pageKey, meta, onPageChange) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        if (!meta || meta.totalItems === 0) {
+            container.innerHTML = '';
+            container.classList.add('hidden');
+            return;
+        }
+
+        container.classList.remove('hidden');
+        container.innerHTML = `
+            <span class="pagination-info">
+                Hiển thị <strong>${meta.startIndex}–${meta.endIndex}</strong> / ${meta.totalItems} mục
+            </span>
+            <div class="pagination-controls">
+                <button type="button" class="btn btn-outline btn-sm" data-page-action="prev" ${
+                    meta.currentPage <= 1 ? 'disabled' : ''
+                }>
+                    ← Trước
+                </button>
+                <span class="pagination-page-label">
+                    Trang ${meta.currentPage} / ${meta.totalPages}
+                </span>
+                <button type="button" class="btn btn-outline btn-sm" data-page-action="next" ${
+                    meta.currentPage >= meta.totalPages ? 'disabled' : ''
+                }>
+                    Tiếp theo →
+                </button>
+            </div>
+        `;
+
+        const prevBtn = container.querySelector('[data-page-action="prev"]');
+        const nextBtn = container.querySelector('[data-page-action="next"]');
+
+        prevBtn?.addEventListener('click', () => {
+            if (meta.currentPage > 1) {
+                AppState.pagination[pageKey] = meta.currentPage - 1;
+                onPageChange();
+            }
+        });
+
+        nextBtn?.addEventListener('click', () => {
+            if (meta.currentPage < meta.totalPages) {
+                AppState.pagination[pageKey] = meta.currentPage + 1;
+                onPageChange();
+            }
+        });
+    }
+
+    /**
      * Tải và hiển thị danh sách hồ sơ bồi thường có áp dụng bộ lọc trạng thái và từ khóa
      */
     async function loadClaimsList() {
@@ -559,64 +647,78 @@
             const res = await window.PortalAPI.getClaims(filters);
             const claims = res.data || [];
             AppState.claims = claims;
+            AppState.pagination.claims = 1;
 
             const badgeEl = document.getElementById('claims-count-badge');
             if (badgeEl) badgeEl.textContent = String(claims.length);
 
-            const tbody = document.getElementById('claims-table-tbody');
-            if (!tbody) return;
-
-            if (claims.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="7" class="text-center text-muted">
-                            Không tìm thấy hồ sơ bồi thường nào.
-                        </td>
-                    </tr>
-                `;
-                return;
-            }
-
-            tbody.innerHTML = claims
-                .map((c) => {
-                    const claimId = escapeHtml(c.ClaimID);
-                    const status = String(c.ClaimStatus || 'Received');
-                    const canSubmitInsurer =
-                        status === 'PreValidationOk' || status === 'Ready to Submit';
-
-                    return `
-                        <tr>
-                            <td><strong>${escapeHtml(c.ClaimNumber || c.ClaimID)}</strong></td>
-                            <td>${escapeHtml(c.CustomerName || '-')}</td>
-                            <td>${escapeHtml(c.InsurerName || '-')}</td>
-                            <td>${formatDate(c.ClaimDate)}</td>
-                            <td class="text-right highlight-amount">${formatCurrency(c.ClaimAmount)}</td>
-                            <td>${renderClaimStatusBadge(status)}</td>
-                            <td class="text-right">
-                                <div class="action-btn-group">
-                                    <button type="button" class="btn btn-outline btn-sm" data-action="view-claim" data-claim-id="${claimId}">
-                                        Chi tiết
-                                    </button>
-                                    <button type="button" class="btn btn-teal btn-sm" data-action="validate-claim" data-claim-id="${claimId}">
-                                        Tiền kiểm
-                                    </button>
-                                    ${
-                                        canSubmitInsurer
-                                            ? `<button type="button" class="btn btn-primary btn-sm" data-action="submit-insurer" data-claim-id="${claimId}">
-                                                   Gửi DNBH
-                                               </button>`
-                                            : ''
-                                    }
-                                </div>
-                            </td>
-                        </tr>
-                    `;
-                })
-                .join('');
+            renderClaimsTable();
         } catch (error) {
             console.error('[PortalApp] Lỗi khi tải danh sách hồ sơ:', error.message);
             showToast(`Lỗi tải danh sách hồ sơ: ${error.message}`, 'error');
         }
+    }
+
+    /**
+     * Render bảng danh sách hồ sơ bồi thường theo trang hiện tại
+     */
+    function renderClaimsTable() {
+        const tbody = document.getElementById('claims-table-tbody');
+        if (!tbody) return;
+
+        const claims = AppState.claims || [];
+        if (claims.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="7" class="text-center text-muted">
+                        Không tìm thấy hồ sơ bồi thường nào.
+                    </td>
+                </tr>
+            `;
+            renderPaginationControls('claims-pagination', 'claims', { totalItems: 0 }, renderClaimsTable);
+            return;
+        }
+
+        const meta = getPaginatedSlice(claims, 'claims');
+
+        tbody.innerHTML = meta.pageItems
+            .map((c) => {
+                const claimId = escapeHtml(c.ClaimID);
+                const status = String(c.ClaimStatus || 'Received');
+                const canSubmitInsurer =
+                    status === 'PreValidationOk' || status === 'Ready to Submit';
+
+                return `
+                    <tr>
+                        <td><strong>${escapeHtml(c.ClaimNumber || c.ClaimID)}</strong></td>
+                        <td>${escapeHtml(c.CustomerName || '-')}</td>
+                        <td>${escapeHtml(c.InsurerName || '-')}</td>
+                        <td>${formatDate(c.ClaimDate)}</td>
+                        <td class="text-right highlight-amount">${formatCurrency(c.ClaimAmount)}</td>
+                        <td>${renderClaimStatusBadge(status)}</td>
+                        <td class="text-right">
+                            <div class="action-btn-group">
+                                <button type="button" class="btn btn-outline btn-sm" data-action="view-claim" data-claim-id="${claimId}">
+                                    Chi tiết
+                                </button>
+                                <button type="button" class="btn btn-teal btn-sm" data-action="validate-claim" data-claim-id="${claimId}">
+                                    Tiền kiểm
+                                </button>
+                                ${
+                                    canSubmitInsurer
+                                        ? `<button type="button" class="btn btn-primary btn-sm" data-action="submit-insurer" data-claim-id="${claimId}">
+                                               Gửi DNBH
+                                           </button>`
+                                        : ''
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            })
+            .join('');
+
+        renderPaginationControls('claims-pagination', 'claims', meta, renderClaimsTable);
     }
 
     /**
@@ -1239,44 +1341,56 @@
                 isCashless: cashlessEl ? cashlessEl.value : '',
                 keyword: kwEl ? kwEl.value.trim() : ''
             });
-            const providers = res.data || [];
-            AppState.providers = providers;
-
-            const tbody = document.getElementById('catalog-providers-tbody');
-            if (!tbody) return;
-
-            if (providers.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="5" class="text-center text-muted">Không tìm thấy cơ sở y tế phù hợp.</td>
-                    </tr>
-                `;
-                return;
-            }
-
-            tbody.innerHTML = providers
-                .map((p) => {
-                    const isCashless = Boolean(p.IsCashlessNetwork);
-                    return `
-                        <tr>
-                            <td><strong>${escapeHtml(p.ProviderName)}</strong></td>
-                            <td>${escapeHtml(p.ProviderType || '-')}</td>
-                            <td>${escapeHtml(p.Phone || '-')}</td>
-                            <td>
-                                ${
-                                    isCashless
-                                        ? '<span class="badge badge-teal">Có bảo lãnh</span>'
-                                        : '<span class="badge badge-neutral">Trả sau</span>'
-                                }
-                            </td>
-                            <td><span class="badge badge-active">${p.ProviderStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(p.ProviderStatus || 'Hoạt động')}</span></td>
-                        </tr>
-                    `;
-                })
-                .join('');
+            AppState.providers = res.data || [];
+            AppState.pagination.providers = 1;
+            renderProvidersTable();
         } catch (error) {
             console.error('[PortalApp] Lỗi tải danh mục CSYT:', error.message);
         }
+    }
+
+    /**
+     * Render bảng Cơ sở Y tế theo trang hiện tại
+     */
+    function renderProvidersTable() {
+        const tbody = document.getElementById('catalog-providers-tbody');
+        if (!tbody) return;
+
+        const providers = AppState.providers || [];
+        if (providers.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="5" class="text-center text-muted">Không tìm thấy cơ sở y tế phù hợp.</td>
+                </tr>
+            `;
+            renderPaginationControls('providers-pagination', 'providers', { totalItems: 0 }, renderProvidersTable);
+            return;
+        }
+
+        const meta = getPaginatedSlice(providers, 'providers');
+
+        tbody.innerHTML = meta.pageItems
+            .map((p) => {
+                const isCashless = Boolean(p.IsCashlessNetwork);
+                return `
+                    <tr>
+                        <td><strong>${escapeHtml(p.ProviderName)}</strong></td>
+                        <td>${escapeHtml(p.ProviderType || '-')}</td>
+                        <td>${escapeHtml(p.Phone || '-')}</td>
+                        <td>
+                            ${
+                                isCashless
+                                    ? '<span class="badge badge-teal">Có bảo lãnh</span>'
+                                    : '<span class="badge badge-neutral">Trả sau</span>'
+                            }
+                        </td>
+                        <td><span class="badge badge-active">${p.ProviderStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(p.ProviderStatus || 'Hoạt động')}</span></td>
+                    </tr>
+                `;
+            })
+            .join('');
+
+        renderPaginationControls('providers-pagination', 'providers', meta, renderProvidersTable);
     }
 
     /**
@@ -1285,36 +1399,48 @@
     async function loadCatalogInsurers() {
         try {
             const res = await window.PortalAPI.getInsurers();
-            const insurers = res.data || [];
-            AppState.insurers = insurers;
-
-            const tbody = document.getElementById('catalog-insurers-tbody');
-            if (!tbody) return;
-
-            if (insurers.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="4" class="text-center text-muted">Chưa có doanh nghiệp bảo hiểm đối tác.</td>
-                    </tr>
-                `;
-                return;
-            }
-
-            tbody.innerHTML = insurers
-                .map(
-                    (ins) => `
-                    <tr>
-                        <td><strong>${escapeHtml(ins.InsurerCode)}</strong></td>
-                        <td><strong>${escapeHtml(ins.InsurerName)}</strong></td>
-                        <td>${escapeHtml(ins.ContactEmail || '-')}</td>
-                        <td><span class="badge badge-active">${ins.InsurerStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(ins.InsurerStatus || 'Hoạt động')}</span></td>
-                    </tr>
-                `
-                )
-                .join('');
+            AppState.insurers = res.data || [];
+            AppState.pagination.insurers = 1;
+            renderInsurersTable();
         } catch (error) {
             console.error('[PortalApp] Lỗi tải danh mục DNBH:', error.message);
         }
+    }
+
+    /**
+     * Render bảng Doanh nghiệp Bảo hiểm theo trang hiện tại
+     */
+    function renderInsurersTable() {
+        const tbody = document.getElementById('catalog-insurers-tbody');
+        if (!tbody) return;
+
+        const insurers = AppState.insurers || [];
+        if (insurers.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="4" class="text-center text-muted">Chưa có doanh nghiệp bảo hiểm đối tác.</td>
+                </tr>
+            `;
+            renderPaginationControls('insurers-pagination', 'insurers', { totalItems: 0 }, renderInsurersTable);
+            return;
+        }
+
+        const meta = getPaginatedSlice(insurers, 'insurers');
+
+        tbody.innerHTML = meta.pageItems
+            .map(
+                (ins) => `
+                <tr>
+                    <td><strong>${escapeHtml(ins.InsurerCode)}</strong></td>
+                    <td><strong>${escapeHtml(ins.InsurerName)}</strong></td>
+                    <td>${escapeHtml(ins.ContactEmail || '-')}</td>
+                    <td><span class="badge badge-active">${ins.InsurerStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(ins.InsurerStatus || 'Hoạt động')}</span></td>
+                </tr>
+            `
+            )
+            .join('');
+
+        renderPaginationControls('insurers-pagination', 'insurers', meta, renderInsurersTable);
     }
 
     /**
@@ -1326,41 +1452,53 @@
             const res = await window.PortalAPI.getPolicies({
                 keyword: kwEl ? kwEl.value.trim() : ''
             });
-            const policies = res.data || [];
-            AppState.policies = policies;
-
-            const tbody = document.getElementById('catalog-policies-tbody');
-            if (!tbody) return;
-
-            if (policies.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="5" class="text-center text-muted">Không tìm thấy hợp đồng bảo hiểm phù hợp.</td>
-                    </tr>
-                `;
-                return;
-            }
-
-            tbody.innerHTML = policies
-                .map(
-                    (pol) => `
-                    <tr>
-                        <td><strong>${escapeHtml(pol.PolicyNumber)}</strong></td>
-                        <td>${escapeHtml(pol.CustomerName || '-')}</td>
-                        <td>${escapeHtml(pol.InsurerName || '-')}</td>
-                        <td>${formatDate(pol.StartDate)} - ${formatDate(pol.EndDate)}</td>
-                        <td>
-                            <span class="badge ${pol.PolicyStatus === 'EFFECTIVE' ? 'badge-active' : 'badge-warning'}">
-                                ${pol.PolicyStatus === 'EFFECTIVE' ? 'Còn hiệu lực' : escapeHtml(pol.PolicyStatus || 'Hiệu lực')}
-                            </span>
-                        </td>
-                    </tr>
-                `
-                )
-                .join('');
+            AppState.policies = res.data || [];
+            AppState.pagination.policies = 1;
+            renderPoliciesTable();
         } catch (error) {
             console.error('[PortalApp] Lỗi tải danh mục hợp đồng:', error.message);
         }
+    }
+
+    /**
+     * Render bảng Hợp đồng Bảo hiểm theo trang hiện tại
+     */
+    function renderPoliciesTable() {
+        const tbody = document.getElementById('catalog-policies-tbody');
+        if (!tbody) return;
+
+        const policies = AppState.policies || [];
+        if (policies.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="5" class="text-center text-muted">Không tìm thấy hợp đồng bảo hiểm phù hợp.</td>
+                </tr>
+            `;
+            renderPaginationControls('policies-pagination', 'policies', { totalItems: 0 }, renderPoliciesTable);
+            return;
+        }
+
+        const meta = getPaginatedSlice(policies, 'policies');
+
+        tbody.innerHTML = meta.pageItems
+            .map(
+                (pol) => `
+                <tr>
+                    <td><strong>${escapeHtml(pol.PolicyNumber)}</strong></td>
+                    <td>${escapeHtml(pol.CustomerName || '-')}</td>
+                    <td>${escapeHtml(pol.InsurerName || '-')}</td>
+                    <td>${formatDate(pol.StartDate)} - ${formatDate(pol.EndDate)}</td>
+                    <td>
+                        <span class="badge ${pol.PolicyStatus === 'EFFECTIVE' ? 'badge-active' : 'badge-warning'}">
+                            ${pol.PolicyStatus === 'EFFECTIVE' ? 'Còn hiệu lực' : escapeHtml(pol.PolicyStatus || 'Hiệu lực')}
+                        </span>
+                    </td>
+                </tr>
+            `
+            )
+            .join('');
+
+        renderPaginationControls('policies-pagination', 'policies', meta, renderPoliciesTable);
     }
 
     // ============================================================================
@@ -1382,66 +1520,78 @@
                 keyword: searchEl ? searchEl.value.trim() : ''
             });
 
-            const accounts = res.data || [];
-            AppState.accounts = accounts;
-
-            const tbody = document.getElementById('accounts-table-tbody');
-            if (!tbody) return;
-
-            if (accounts.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="6" class="text-center text-muted">
-                            Không tìm thấy tài khoản nào.
-                        </td>
-                    </tr>
-                `;
-                return;
-            }
-
-            tbody.innerHTML = accounts
-                .map((acc) => {
-                    const accId = escapeHtml(acc.AccountID);
-                    const username = escapeHtml(acc.Username);
-                    const isLocked = String(acc.AccountStatus || '').toUpperCase() === 'LOCKED';
-                    const nextStatus = isLocked ? 'ACTIVE' : 'LOCKED';
-
-                    return `
-                        <tr>
-                            <td><strong>${username}</strong></td>
-                            <td>${escapeHtml(acc.FullName || acc.Username)}</td>
-                            <td>${escapeHtml(acc.Email || '-')}</td>
-                            <td><span class="badge badge-purple">${escapeHtml(acc.RoleName || acc.RoleID)}</span></td>
-                            <td>${renderAccountStatusBadge(acc.AccountStatus)}</td>
-                            <td class="text-right">
-                                <div class="action-btn-group">
-                                    <button
-                                        type="button"
-                                        class="btn ${isLocked ? 'btn-teal' : 'btn-danger-ghost'} btn-sm"
-                                        data-action="toggle-account-status"
-                                        data-account-id="${accId}"
-                                        data-next-status="${nextStatus}"
-                                    >
-                                        ${isLocked ? 'Mở khóa' : 'Khóa'}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="btn btn-outline btn-sm"
-                                        data-action="switch-to-account"
-                                        data-username="${username}"
-                                    >
-                                        Đăng nhập
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    `;
-                })
-                .join('');
+            AppState.accounts = res.data || [];
+            AppState.pagination.accounts = 1;
+            renderAccountsTable();
         } catch (error) {
             console.error('[PortalApp] Lỗi khi tải danh sách tài khoản:', error.message);
             showToast(`Không thể tải danh sách tài khoản: ${error.message}`, 'error');
         }
+    }
+
+    /**
+     * Render bảng danh sách tài khoản theo trang hiện tại
+     */
+    function renderAccountsTable() {
+        const tbody = document.getElementById('accounts-table-tbody');
+        if (!tbody) return;
+
+        const accounts = AppState.accounts || [];
+        if (accounts.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="6" class="text-center text-muted">
+                        Không tìm thấy tài khoản nào.
+                    </td>
+                </tr>
+            `;
+            renderPaginationControls('accounts-pagination', 'accounts', { totalItems: 0 }, renderAccountsTable);
+            return;
+        }
+
+        const meta = getPaginatedSlice(accounts, 'accounts');
+
+        tbody.innerHTML = meta.pageItems
+            .map((acc) => {
+                const accId = escapeHtml(acc.AccountID);
+                const username = escapeHtml(acc.Username);
+                const isLocked = String(acc.AccountStatus || '').toUpperCase() === 'LOCKED';
+                const nextStatus = isLocked ? 'ACTIVE' : 'LOCKED';
+
+                return `
+                    <tr>
+                        <td><strong>${username}</strong></td>
+                        <td>${escapeHtml(acc.FullName || acc.Username)}</td>
+                        <td>${escapeHtml(acc.Email || '-')}</td>
+                        <td><span class="badge badge-purple">${escapeHtml(acc.RoleName || acc.RoleID)}</span></td>
+                        <td>${renderAccountStatusBadge(acc.AccountStatus)}</td>
+                        <td class="text-right">
+                            <div class="action-btn-group">
+                                <button
+                                    type="button"
+                                    class="btn ${isLocked ? 'btn-teal' : 'btn-danger-ghost'} btn-sm"
+                                    data-action="toggle-account-status"
+                                    data-account-id="${accId}"
+                                    data-next-status="${nextStatus}"
+                                >
+                                    ${isLocked ? 'Mở khóa' : 'Khóa'}
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-outline btn-sm"
+                                    data-action="switch-to-account"
+                                    data-username="${username}"
+                                >
+                                    Đăng nhập
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            })
+            .join('');
+
+        renderPaginationControls('accounts-pagination', 'accounts', meta, renderAccountsTable);
     }
 
     /**
