@@ -72,7 +72,7 @@ router.get('/claims', async (req, res, next) => {
         const result = await db.query(sql, params);
 
         const rows = result.rows.map(r => ({
-            ClaimID: (r.claimid || r.ClaimID || '').trim(),
+            ClaimID: (r.claim_id || r.claimid || r.ClaimID || '').trim(),
             ClaimNumber: r.claimnumber || r.ClaimNumber,
             ClaimType: r.claimtype || r.ClaimType,
             ClaimDate: r.claimdate || r.ClaimDate,
@@ -82,10 +82,10 @@ router.get('/claims', async (req, res, next) => {
             ClaimStatus: portalService.normalizeClaimStatus(r.claimstatus || r.ClaimStatus),
             InsurerClaimRef: r.insurerclaimref || r.InsurerClaimRef,
             Description: r.description || r.Description,
-            PolicyID: (r.policyid || r.PolicyID || '').trim(),
+            PolicyID: (r.policy_id || r.policyid || r.PolicyID || '').trim(),
             PolicyNumber: r.policynumber || r.PolicyNumber,
             CustomerName: r.customername || r.CustomerName,
-            InsurerID: (r.insurerid || r.InsurerID || '').trim(),
+            InsurerID: (r.insurer_id || r.insurerid || r.InsurerID || '').trim(),
             InsurerName: r.insurername || r.InsurerName,
             InsurerCode: r.insurercode || r.InsurerCode
         }));

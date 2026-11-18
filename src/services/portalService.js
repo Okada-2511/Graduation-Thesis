@@ -139,7 +139,7 @@ async function getDashboardStats() {
         const totalApprovedAmount = Number(approvedRes.rows[0]?.total_approved || 0);
 
         const recentClaims = recentRes.rows.map(r => ({
-            ClaimID: (r.claimid || r.ClaimID || '').trim(),
+            ClaimID: (r.claim_id || r.claimid || r.ClaimID || '').trim(),
             ClaimNumber: r.claimnumber || r.ClaimNumber,
             ClaimType: r.claimtype || r.ClaimType,
             ClaimDate: r.claimdate || r.ClaimDate,
@@ -149,16 +149,16 @@ async function getDashboardStats() {
             ClaimStatus: normalizeClaimStatus(r.claimstatus || r.ClaimStatus),
             InsurerClaimRef: r.insurerclaimref || r.InsurerClaimRef,
             Description: r.description || r.Description,
-            PolicyID: (r.policyid || r.PolicyID || '').trim(),
+            PolicyID: (r.policy_id || r.policyid || r.PolicyID || '').trim(),
             PolicyNumber: r.policynumber || r.PolicyNumber,
             CustomerName: r.customername || r.CustomerName,
-            InsurerID: (r.insurerid || r.InsurerID || '').trim(),
+            InsurerID: (r.insurer_id || r.insurerid || r.InsurerID || '').trim(),
             InsurerName: r.insurername || r.InsurerName,
             InsurerCode: r.insurercode || r.InsurerCode
         }));
 
         const insurerStats = insurerRes.rows.map(r => ({
-            InsurerID: (r.insurerid || r.InsurerID || '').trim(),
+            InsurerID: (r.insurer_id || r.insurerid || r.InsurerID || '').trim(),
             InsurerCode: r.insurercode || r.InsurerCode,
             InsurerName: r.insurername || r.InsurerName,
             totalClaims: Number(r.total_claims || 0),
