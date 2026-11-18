@@ -15,7 +15,7 @@ const { validateClaimBeforeDispatch } = require('../preValidationService');
 async function getClaimDetails(claimId) {
     try {
         // 1. Lấy thông tin Claim, Hợp đồng và Khách hàng
-        const claimSql = `
+        const claimSql = `  
             SELECT 
                 c.*,
                 p.PolicyNumber, p.InsurerPolicyNumber, p.StartDate AS PolicyStartDate, 
@@ -154,7 +154,7 @@ async function validateAndUpdateClaimStatus(claimId, actorId = 'System') {
 
             // 2. Ghi nhật ký vào ClaimHistory
             const nextHisId = `HIS${Date.now().toString().slice(-3)}`;
-            const note = validationResult.isValid 
+            const note = validationResult.isValid
                 ? 'Hồ sơ đã vượt qua tiền kiểm tra sơ bộ, sẵn sàng đóng gói gửi DNBH.'
                 : `Hồ sơ cần bổ sung: ${validationResult.errors.join('; ')}`;
 
