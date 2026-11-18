@@ -5,7 +5,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>Affina Portal | Quản lý Bồi thường Bảo hiểm</title>
+    <title>Keigo Portal | Quản lý Bồi thường Bảo hiểm</title>
     <!-- Tải phông chữ tối ưu cho tiếng Việt và số liệu tài chính -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -325,7 +325,8 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div id="claims-pagination" class="pagination-bar hidden" aria-label="Phân trang danh sách hồ sơ"></div>
+                        <div id="claims-pagination" class="pagination-bar hidden"
+                            aria-label="Phân trang danh sách hồ sơ"></div>
                     </div>
                 </section>
 
@@ -577,7 +578,8 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div id="providers-pagination" class="pagination-bar hidden" aria-label="Phân trang cơ sở y tế"></div>
+                        <div id="providers-pagination" class="pagination-bar hidden" aria-label="Phân trang cơ sở y tế">
+                        </div>
                     </div>
 
                     <!-- Đơn vị bảo hiểm -->
@@ -599,7 +601,8 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div id="insurers-pagination" class="pagination-bar hidden" aria-label="Phân trang đơn vị bảo hiểm"></div>
+                        <div id="insurers-pagination" class="pagination-bar hidden"
+                            aria-label="Phân trang đơn vị bảo hiểm"></div>
                     </div>
 
                     <!-- Hợp đồng bảo hiểm -->
@@ -633,7 +636,8 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div id="policies-pagination" class="pagination-bar hidden" aria-label="Phân trang hợp đồng"></div>
+                        <div id="policies-pagination" class="pagination-bar hidden" aria-label="Phân trang hợp đồng">
+                        </div>
                     </div>
                 </section>
 
@@ -641,7 +645,7 @@
                      5. QUẢN TRỊ TÀI KHOẢN (tab-accounts)
                      ============================================================ -->
                 <section id="tab-accounts" class="tab-pane" aria-labelledby="nav-tab-accounts">
-                    <div class="panel-card">
+                    <div id="accounts-list-view" class="panel-card">
                         <div class="panel-header">
                             <h2 class="panel-title">Danh sách tài khoản</h2>
                             <div class="panel-actions">
@@ -652,17 +656,16 @@
 
                         <div class="filter-bar">
                             <div class="filter-group">
-                                <select id="filter-account-role" class="form-select">
+                                <select id="filter-account-role" class="form-select" aria-label="Lọc theo vai trò">
                                     <option value="">Tất cả vai trò</option>
                                     <option value="ROL001">Quản trị viên</option>
                                     <option value="ROL002">Nhân viên danh mục</option>
                                     <option value="ROL003">Nhân viên thẩm định</option>
-                                    <option value="ROL004">Chua xac dinh</option>
                                 </select>
                             </div>
 
                             <div class="filter-group">
-                                <select id="filter-account-status" class="form-select">
+                                <select id="filter-account-status" class="form-select" aria-label="Lọc theo trạng thái">
                                     <option value="">Tất cả trạng thái</option>
                                     <option value="ACTIVE">Hoạt động</option>
                                     <option value="LOCKED">Đã khóa</option>
@@ -672,7 +675,7 @@
 
                             <div class="filter-group filter-group-grow">
                                 <input type="text" id="filter-account-search" class="form-input"
-                                    placeholder="Tìm theo tên đăng nhập, email..." />
+                                    placeholder="Tìm theo tên đăng nhập, email..." aria-label="Tìm kiếm tài khoản" />
                             </div>
 
                             <div class="filter-actions">
@@ -700,7 +703,140 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div id="accounts-pagination" class="pagination-bar hidden" aria-label="Phân trang danh sách tài khoản"></div>
+                        <div id="accounts-pagination" class="pagination-bar hidden"
+                            aria-label="Phân trang danh sách tài khoản"></div>
+                    </div>
+
+                    <!-- Màn hình tạo tài khoản nội bộ toàn vùng làm việc -->
+                    <div id="account-create-view" class="panel-card hidden" aria-labelledby="account-create-title">
+                        <div class="panel-header">
+                            <div class="account-create-heading">
+                                <h2 id="account-create-title" class="panel-title">Tạo tài khoản nội bộ mới</h2>
+                                <p class="form-hint">Cấp tài khoản truy cập Affina Portal cho nhân sự nội bộ (Quản trị, Danh mục, Thẩm định).</p>
+                            </div>
+                            <div class="panel-actions">
+                                <button type="button" id="btn-back-to-accounts" class="btn btn-outline btn-sm">
+                                    ← Quay lại danh sách
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="account-create-layout">
+                            <form id="create-account-form" class="portal-form" aria-labelledby="account-create-title" novalidate>
+                                <div class="form-section">
+                                    <h3 class="form-section-title">1. Thông tin đăng nhập</h3>
+                                    <div class="form-grid-2">
+                                        <div class="form-field">
+                                            <label for="account-username" class="form-label">Tên đăng nhập <span
+                                                    class="required" aria-hidden="true">*</span></label>
+                                            <input type="text" id="account-username" name="username" class="form-input"
+                                                placeholder="VD: minh.phan" autocomplete="username" autocorrect="off"
+                                                autocapitalize="none" spellcheck="false" minlength="3" maxlength="50"
+                                                data-error="account-username-error" aria-invalid="false" required />
+                                            <span id="account-username-error" class="form-error-msg">Vui lòng nhập tên đăng nhập (tối thiểu 3 ký tự).</span>
+                                        </div>
+
+                                        <div class="form-field">
+                                            <label for="account-password" class="form-label">Mật khẩu khởi tạo <span
+                                                    class="required" aria-hidden="true">*</span></label>
+                                            <div class="password-input-wrap">
+                                                <input type="password" id="account-password" name="password"
+                                                    class="form-input" value="123456" autocomplete="new-password"
+                                                    minlength="6" data-error="account-password-error"
+                                                    aria-invalid="false" required />
+                                                <button type="button" id="btn-toggle-account-password"
+                                                    class="password-toggle-btn" aria-pressed="false"
+                                                    aria-label="Hiện mật khẩu">Hiện</button>
+                                            </div>
+                                            <span id="account-password-error" class="form-error-msg">Mật khẩu phải có ít nhất 6 ký tự.</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-field mt-12">
+                                        <label for="account-email" class="form-label">Email công ty <span
+                                                class="required" aria-hidden="true">*</span></label>
+                                        <input type="email" id="account-email" name="email" class="form-input"
+                                            placeholder="ten.nhanvien@affina.com.vn" autocomplete="email"
+                                            autocorrect="off" autocapitalize="none" spellcheck="false"
+                                            data-error="account-email-error" aria-invalid="false" required />
+                                        <span id="account-email-error" class="form-error-msg">Vui lòng nhập địa chỉ email hợp lệ.</span>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h3 class="form-section-title">2. Phân quyền &amp; Trạng thái</h3>
+                                    <div class="form-grid-2">
+                                        <div class="form-field">
+                                            <label for="account-role-id" class="form-label">Vai trò nội bộ <span
+                                                    class="required" aria-hidden="true">*</span></label>
+                                            <select id="account-role-id" name="roleId" class="form-select"
+                                                aria-invalid="false" required>
+                                                <option value="ROL003">Nhân viên thẩm định</option>
+                                                <option value="ROL002">Nhân viên danh mục</option>
+                                                <option value="ROL001">Quản trị viên</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="form-field">
+                                            <label for="account-status" class="form-label">Trạng thái tài khoản</label>
+                                            <select id="account-status" name="accountStatus" class="form-select"
+                                                aria-invalid="false">
+                                                <option value="ACTIVE">Hoạt động</option>
+                                                <option value="LOCKED">Tạm khóa</option>
+                                                <option value="INACTIVE">Ngưng kích hoạt</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h3 class="form-section-title">3. Liên kết nhân sự nội bộ</h3>
+                                    <div class="form-field">
+                                        <label for="account-employee-id" class="form-label">Nhân viên liên kết</label>
+                                        <select id="account-employee-id" name="employeeId" class="form-select"
+                                            aria-invalid="false">
+                                            <option value="">-- Không liên kết nhân viên --</option>
+                                            <option value="EMP001">Phan Hồng Phúc</option>
+                                            <option value="EMP002">Phan Thị Minh</option>
+                                            <option value="EMP003">Okada</option>
+                                        </select>
+                                        <span class="form-hint mt-4">Chọn nhân viên để tự động gắn họ tên hiển thị và gợi ý email công ty.</span>
+                                    </div>
+                                </div>
+
+                                <div class="form-actions">
+                                    <button type="button" id="btn-cancel-create-account" class="btn btn-outline">Hủy</button>
+                                    <button type="reset" id="btn-reset-create-account" class="btn btn-secondary">Làm mới</button>
+                                    <button type="submit" id="btn-submit-account" class="btn btn-primary">Lưu tài khoản</button>
+                                </div>
+                            </form>
+
+                            <aside class="account-create-sidebar" aria-label="Thông tin phân quyền và quy ước">
+                                <div class="role-preview-card">
+                                    <div class="role-preview-header">
+                                        <span class="role-preview-eyebrow">Phạm vi quyền hạn</span>
+                                        <h3 id="account-role-preview-name" class="role-preview-title">Nhân viên thẩm định</h3>
+                                    </div>
+                                    <p id="account-role-preview-desc" class="role-preview-desc">
+                                        Tiếp nhận, kiểm tra chứng từ và thực hiện quyết định thẩm định (Duyệt / Từ chối / Yêu cầu bổ sung) cho hồ sơ bồi thường.
+                                    </p>
+                                    <ul id="account-role-preview-perms" class="role-preview-list">
+                                        <li>Xem &amp; xử lý danh sách hồ sơ bồi thường</li>
+                                        <li>Cập nhật quyết định thẩm định &amp; số tiền duyệt</li>
+                                        <li>Tải lên và đối chiếu chứng từ y tế</li>
+                                    </ul>
+                                </div>
+
+                                <div class="role-preview-card role-guideline-card">
+                                    <h4 class="role-guideline-title">Quy ước tài khoản nội bộ</h4>
+                                    <ul class="role-preview-list">
+                                        <li>Portal chỉ dành cho nhân sự nội bộ Affina; không cấp tài khoản cho khách hàng.</li>
+                                        <li>Tên đăng nhập viết liền không dấu (VD: <code>phuc.phan</code>, <code>minh.pt</code>).</li>
+                                        <li>Mật khẩu khởi tạo tối thiểu 6 ký tự và được băm SHA-256 khi lưu.</li>
+                                    </ul>
+                                </div>
+                            </aside>
+                        </div>
                     </div>
                 </section>
             </main>
@@ -988,99 +1124,8 @@
                         <button type="button" class="demo-account-btn" data-username="catalog" data-password="123456">
                             <strong>catalog</strong><span>Danh mục</span>
                         </button>
-                        <button type="button" class="demo-account-btn" data-username="an.nguyen" data-password="123456">
-                            <strong>an.nguyen</strong><span>Khách hàng</span>
-                        </button>
                     </div>
                 </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ====================================================================
-         MODAL 3: TẠO TÀI KHOẢN MỚI (#account-modal)
-         ==================================================================== -->
-    <div id="account-modal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-        aria-labelledby="account-modal-title">
-        <div class="modal-container modal-md">
-            <div class="modal-header">
-                <h2 id="account-modal-title" class="modal-title">Tạo tài khoản mới</h2>
-                <button type="button" id="btn-close-account-modal" class="modal-close-btn"
-                    data-close-modal="account-modal" aria-label="Đóng">✕</button>
-            </div>
-
-            <div class="modal-body">
-                <form id="create-account-form" class="portal-form">
-                    <div class="form-grid-2">
-                        <div class="form-field">
-                            <label for="account-username" class="form-label">Tên đăng nhập <span
-                                    class="required">*</span></label>
-                            <input type="text" id="account-username" name="username" class="form-input"
-                                placeholder="VD: user.hcm" required />
-                        </div>
-
-                        <div class="form-field">
-                            <label for="account-password" class="form-label">Mật khẩu <span
-                                    class="required">*</span></label>
-                            <input type="password" id="account-password" name="password" class="form-input"
-                                value="123456" required />
-                        </div>
-                    </div>
-
-                    <div class="form-field mt-12">
-                        <label for="account-email" class="form-label">Email <span class="required">*</span></label>
-                        <input type="email" id="account-email" name="email" class="form-input"
-                            placeholder="user@affina.com.vn" required />
-                    </div>
-
-                    <div class="form-grid-2 mt-12">
-                        <div class="form-field">
-                            <label for="account-role-id" class="form-label">Vai trò <span
-                                    class="required">*</span></label>
-                            <select id="account-role-id" name="roleId" class="form-select" required>
-                                <option value="ROL003">Nhân viên thẩm định</option>
-                                <option value="ROL002">Nhân viên danh mục</option>
-                                <option value="ROL001">Quản trị viên</option>
-                                <option value="ROL004">Khách hàng</option>
-                            </select>
-                        </div>
-
-                        <div class="form-field">
-                            <label for="account-status" class="form-label">Trạng thái</label>
-                            <select id="account-status" name="accountStatus" class="form-select">
-                                <option value="ACTIVE">Hoạt động</option>
-                                <option value="LOCKED">Tạm khóa</option>
-                                <option value="INACTIVE">Ngưng kích hoạt</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="form-grid-2 mt-12">
-                        <div class="form-field">
-                            <label for="account-employee-id" class="form-label">Nhân viên liên kết</label>
-                            <select id="account-employee-id" name="employeeId" class="form-select">
-                                <option value="">-- Không --</option>
-                                <option value="EMP001">Phan Hồng Phúc</option>
-                                <option value="EMP002">Phan Thị Minh</option>
-                                <option value="EMP003">Okada</option>
-                            </select>
-                        </div>
-
-                        <div class="form-field">
-                            <label for="account-customer-id" class="form-label">Khách hàng liên kết</label>
-                            <select id="account-customer-id" name="customerId" class="form-select">
-                                <option value="">-- Không --</option>
-                                <option value="CUS001">Nguyễn Văn An</option>
-                                <option value="CUS002">Phạm Thị Bích</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="form-actions mt-16">
-                        <button type="button" class="btn btn-outline" data-close-modal="account-modal">Hủy</button>
-                        <button type="submit" id="btn-submit-account" class="btn btn-primary">Lưu tài khoản</button>
-                    </div>
-                </form>
             </div>
         </div>
     </div>

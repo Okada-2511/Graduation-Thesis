@@ -77,7 +77,7 @@ router.get('/me', optionalAuthenticate, async (req, res, next) => {
 
 /**
  * GET /api/auth/roles
- * Lấy danh sách các vai trò (Role) trong hệ thống
+ * Lấy danh sách các vai trò (Role) nội bộ trong hệ thống
  */
 router.get('/roles', async (req, res, next) => {
     try {
@@ -88,6 +88,25 @@ router.get('/roles', async (req, res, next) => {
             total: roles.length,
             roles,
             data: roles
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * GET /api/auth/employees
+ * Lấy danh sách nhân viên nội bộ để liên kết khi tạo tài khoản
+ */
+router.get('/employees', async (req, res, next) => {
+    try {
+        const employees = await authService.listInternalEmployees();
+
+        res.json({
+            success: true,
+            total: employees.length,
+            employees,
+            data: employees
         });
     } catch (error) {
         next(error);

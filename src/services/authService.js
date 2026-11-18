@@ -365,15 +365,18 @@ async function createAccount(payload = {}) {
         const username = String(payload.username || payload.Username || '').trim();
         const password = String(payload.password || payload.Password || '123456');
         const email = String(payload.email || payload.Email || '').trim();
-        const roleId = String(payload.roleId || payload.RoleID || 'ROL002').trim();
+        const roleId = String(payload.roleId || payload.RoleID || 'ROL003').trim().toUpperCase();
         const employeeId = payload.employeeId || payload.EmployeeID || null;
-        const customerId = payload.customerId || payload.customer_id || null;
         const accountStatus = String(payload.accountStatus || payload.AccountStatus || 'ACTIVE')
             .trim()
             .toUpperCase();
 
         if (!username || !email) {
-            throw createHttpError('Tên đăng nhập là bắt buộc.', 400);
+            throw createHttpError('Tên đăng nhập và Email là bắt buộc.', 400);
+        }
+
+        if (roleId === 'ROL004') {
+            throw createHttpError('Portal nội bộ không hỗ trợ tạo tài khoản khách hàng.', 400);
         }
 
         const allowedStatuses = new Set(['ACTIVE', 'LOCKED', 'INACTIVE']);
@@ -406,7 +409,7 @@ async function createAccount(payload = {}) {
             INSERT INTO account (
                 account_id, username, password, email, role_id,
                 employee_id, accountstatus, createdat
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
             RETURNING account_id;
         `;
 
@@ -417,7 +420,6 @@ async function createAccount(payload = {}) {
             email,
             roleId,
             employeeId || null,
-            customerId || null,
             accountStatus
         ]);
 
@@ -468,13 +470,13 @@ async function updateAccountStatus(accountId, status) {
 }
 
 /**
- * Lấy danh sách vai trò (Role) từ PostgreSQL
+ * Lấy danh sách vai trò (Role) nội bộ từ PostgreSQL
  * @returns {Promise<Array<Object>>}
  */
 async function listRoles() {
     try {
         const result = await db.query(
-            'SELECT role_id, rolename, roledescription, rolestatus FROM role ORDER BY role_id ASC;'
+            "SELECT role_id, rolename, roledescription, rolestatus FROM role WHERE role_id <> 'ROL004' ORDER BY role_id ASC;"
         );
         return result.rows.map((r) => ({
             RoleID: r.role_id || r.RoleID || r.roleid,
@@ -484,6 +486,40 @@ async function listRoles() {
         }));
     } catch (error) {
         console.error('Lỗi trong listRoles:', error.message);
+        throw error;
+    }
+}
+
+/**
+ * Lấy danh sách nhân viên nội bộ từ PostgreSQL để liên kết tài khoản
+ * @returns {Promise<Array<Object>>}
+ */
+async function listInternalEmployees() {
+    try {
+        const sql = `
+            SELECT
+                e.employee_id,
+                e.role_id,
+                e.fullname,
+                e.email,
+                e.phone,
+                e.department,
+                e.employeestatus
+            FROM employee e
+            ORDER BY e.fullname ASC, e.employee_id ASC;
+        `;
+        const result = await db.query(sql);
+        return result.rows.map((e) => ({
+            EmployeeID: e.employee_id || e.EmployeeID || e.employeeid,
+            RoleID: e.role_id || e.RoleID || e.roleid || null,
+            FullName: e.fullname || e.FullName || '',
+            Email: e.email || e.Email || '',
+            Phone: e.phone || e.Phone || '',
+            Department: e.department || e.Department || '',
+            EmployeeStatus: e.employeestatus || e.EmployeeStatus || 'ACTIVE'
+        }));
+    } catch (error) {
+        console.error('Lỗi trong listInternalEmployees:', error.message);
         throw error;
     }
 }
@@ -498,5 +534,6 @@ module.exports = {
     listAccounts,
     createAccount,
     updateAccountStatus,
-    listRoles
+    listRoles,
+    listInternalEmployees
 };

@@ -283,7 +283,7 @@ async function createClaim(payload = {}) {
 
         // 2. Sinh mã định danh CHAR(6) cho ClaimID
         const maxClaimRes = await client.query(
-            `SELECT COALESCE(MAX(CAST(SUBSTRING(ClaimID FROM 4) AS INTEGER)), 0) AS max_num
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(claim_id FROM 4) AS INTEGER)), 0) AS max_num
              FROM Claim WHERE claim_id ~ '^CLM[0-9]+$';`
         );
         const nextClaimIdx = Number(maxClaimRes.rows[0]?.max_num || 0) + 1;

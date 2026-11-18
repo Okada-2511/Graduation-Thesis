@@ -428,6 +428,25 @@
         },
 
         /**
+         * Lấy danh sách nhân viên nội bộ (/api/auth/employees)
+         * @returns {Promise<Object>}
+         */
+        async getEmployees() {
+            try {
+                const res = await this.request('/api/auth/employees', { method: 'GET' });
+                const rawList = res.employees || res.data || [];
+                const list = rawList.map(normalizeRecord);
+                return {
+                    success: true,
+                    total: list.length,
+                    data: list
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
          * Tạo tài khoản mới (/api/auth/accounts)
          * @param {Object} payload Dữ liệu tài khoản mới
          * @returns {Promise<Object>}

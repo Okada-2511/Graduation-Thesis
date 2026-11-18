@@ -29,6 +29,7 @@
         policies: [],
         accounts: [],
         roles: [],
+        employees: [],
         pagination: {
             claims: 1,
             providers: 1,
@@ -349,6 +350,7 @@
             } else if (tabId === 'tab-catalogs') {
                 await loadAllCatalogs();
             } else if (tabId === 'tab-accounts') {
+                showAccountsListView();
                 await loadAccountsList();
             }
         } catch (error) {
@@ -1594,24 +1596,205 @@
         renderPaginationControls('accounts-pagination', 'accounts', meta, renderAccountsTable);
     }
 
+    // Cấu hình mô tả quyền hạn theo vai trò nội bộ
+    const INTERNAL_ROLE_META = {
+        ROL001: {
+            name: 'Quản trị viên',
+            desc: 'Toàn quyền quản trị hệ thống nội bộ, phân quyền tài khoản nhân viên và theo dõi toàn bộ quy trình bồi thường.',
+            perms: [
+                'Quản lý danh sách, tạo mới và khóa/mở khóa tài khoản nội bộ',
+                'Xem báo cáo KPI, hồ sơ bồi thường và nhật ký tích hợp',
+                'Thực hiện mọi thao tác nghiệp vụ và danh mục hệ thống'
+            ]
+        },
+        ROL002: {
+            name: 'Nhân viên danh mục',
+            desc: 'Quản lý danh mục cơ sở y tế, nhà bảo hiểm đối tác, hợp đồng bảo hiểm và hỗ trợ tiếp nhận hồ sơ.',
+            perms: [
+                'Tra cứu và cập nhật danh mục Cơ sở y tế, Đối tác, Hợp đồng',
+                'Nộp và theo dõi hồ sơ bồi thường phát sinh',
+                'Không có quyền quản trị tài khoản người dùng'
+            ]
+        },
+        ROL003: {
+            name: 'Nhân viên thẩm định',
+            desc: 'Tiếp nhận, kiểm tra chứng từ và thực hiện quyết định thẩm định (Duyệt / Từ chối / Yêu cầu bổ sung) cho hồ sơ bồi thường.',
+            perms: [
+                'Xem & xử lý danh sách hồ sơ bồi thường',
+                'Cập nhật quyết định thẩm định & số tiền duyệt',
+                'Tải lên và đối chiếu chứng từ y tế'
+            ]
+        }
+    };
+
     /**
-     * Xử lý tạo tài khoản mới từ Modal Tạo tài khoản (#account-modal)
+     * Đồng bộ thuộc tính aria-invalid và aria-describedby cho trường nhập liệu khi tạo tài khoản
+     * @param {HTMLElement} el Phần tử input hoặc select
+     */
+    function syncCreateAccountFieldAria(el) {
+        if (!el || !el.matches || !el.matches('input, select, textarea')) return;
+        const errorId = el.dataset ? el.dataset.error : '';
+        const supportsUserInvalid = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('selector(:user-invalid)');
+        const isInvalid = supportsUserInvalid
+            ? el.matches(':user-invalid')
+            : el.classList.contains('user-invalid-fallback');
+
+        el.setAttribute('aria-invalid', isInvalid ? 'true' : 'false');
+
+        if (errorId) {
+            const ids = (el.getAttribute('aria-describedby') || '')
+                .split(/\s+/)
+                .filter((id) => id && id !== errorId);
+            if (isInvalid) ids.push(errorId);
+            if (ids.length > 0) {
+                el.setAttribute('aria-describedby', ids.join(' '));
+            } else {
+                el.removeAttribute('aria-describedby');
+            }
+        }
+    }
+
+    /**
+     * Cập nhật thẻ xem trước phạm vi quyền hạn theo vai trò nội bộ được chọn
+     * @param {string} roleId Mã vai trò (ROL001, ROL002, ROL003)
+     */
+    function updateAccountRolePreview(roleId) {
+        const meta = INTERNAL_ROLE_META[roleId] || INTERNAL_ROLE_META.ROL003;
+        const nameEl = document.getElementById('account-role-preview-name');
+        const descEl = document.getElementById('account-role-preview-desc');
+        const permsEl = document.getElementById('account-role-preview-perms');
+
+        if (nameEl) nameEl.textContent = meta.name;
+        if (descEl) descEl.textContent = meta.desc;
+        if (permsEl) {
+            permsEl.innerHTML = meta.perms.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
+        }
+    }
+
+    /**
+     * Tải danh sách nhân viên nội bộ từ API để hiển thị trong dropdown Nhân viên liên kết
+     */
+    async function loadInternalEmployeesOptions() {
+        const selectEl = document.getElementById('account-employee-id');
+        if (!selectEl) return;
+
+        try {
+            const res = await window.PortalAPI.getEmployees();
+            const employees = res.data || [];
+            AppState.employees = employees;
+
+            if (employees.length === 0) return;
+
+            const currentVal = selectEl.value;
+            const optionsHtml = [
+                '<option value="">-- Không liên kết nhân viên --</option>',
+                ...employees.map((emp) => {
+                    const empId = escapeHtml(emp.EmployeeID || emp.employee_id || '');
+                    const fullName = escapeHtml(emp.FullName || emp.fullname || empId);
+                    const dept = emp.Department ? ` (${escapeHtml(emp.Department)})` : '';
+                    return `<option value="${empId}">${fullName}${dept}</option>`;
+                })
+            ].join('');
+
+            selectEl.innerHTML = optionsHtml;
+            if (currentVal) selectEl.value = currentVal;
+        } catch (error) {
+            console.warn('[PortalApp] Không thể tải danh sách nhân viên nội bộ động, giữ danh sách mặc định:', error.message);
+        }
+    }
+
+    /**
+     * Hiển thị màn hình Tạo tài khoản nội bộ rộng toàn vùng làm việc
+     */
+    async function showCreateAccountView() {
+        const listView = document.getElementById('accounts-list-view');
+        const createView = document.getElementById('account-create-view');
+        if (listView) listView.classList.add('hidden');
+        if (createView) createView.classList.remove('hidden');
+
+        const roleSelect = document.getElementById('account-role-id');
+        updateAccountRolePreview(roleSelect ? roleSelect.value : 'ROL003');
+
+        if (!AppState.employees || AppState.employees.length === 0) {
+            await loadInternalEmployeesOptions();
+        }
+
+        const usernameInput = document.getElementById('account-username');
+        if (usernameInput) {
+            window.setTimeout(() => usernameInput.focus(), 50);
+        }
+    }
+
+    /**
+     * Quay lại màn hình Danh sách tài khoản
+     */
+    function showAccountsListView() {
+        const listView = document.getElementById('accounts-list-view');
+        const createView = document.getElementById('account-create-view');
+        if (createView) createView.classList.add('hidden');
+        if (listView) listView.classList.remove('hidden');
+    }
+
+    /**
+     * Bật/tắt hiển thị mật khẩu khởi tạo trong màn hình tạo tài khoản
+     */
+    function toggleAccountPasswordVisibility() {
+        const pwdInput = document.getElementById('account-password');
+        const toggleBtn = document.getElementById('btn-toggle-account-password');
+        if (!pwdInput || !toggleBtn) return;
+
+        const isHidden = pwdInput.type === 'password';
+        pwdInput.type = isHidden ? 'text' : 'password';
+        toggleBtn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+        toggleBtn.setAttribute('aria-label', isHidden ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+        toggleBtn.textContent = isHidden ? 'Ẩn' : 'Hiện';
+    }
+
+    /**
+     * Xử lý tạo tài khoản nội bộ mới từ màn hình Tạo tài khoản (#create-account-form)
      * @param {Event} event Sự kiện submit form
      */
     async function handleCreateAccount(event) {
         event.preventDefault();
+        const form = event.currentTarget || document.getElementById('create-account-form');
+        const submitBtn = document.getElementById('btn-submit-account');
+
         try {
+            if (form) {
+                const controls = form.querySelectorAll('input, select, textarea');
+                let firstInvalid = null;
+                controls.forEach((el) => {
+                    if (!el.checkValidity()) {
+                        el.classList.add('user-invalid-fallback');
+                        if (!firstInvalid) firstInvalid = el;
+                    } else {
+                        el.classList.remove('user-invalid-fallback');
+                    }
+                    syncCreateAccountFieldAria(el);
+                });
+
+                if (firstInvalid) {
+                    firstInvalid.focus();
+                    showToast('Vui lòng kiểm tra lại các trường thông tin bắt buộc.', 'warning');
+                    return;
+                }
+            }
+
             const username = document.getElementById('account-username')?.value.trim() || '';
-            const password = document.getElementById('account-password')?.value || '123456';
+            const password = document.getElementById('account-password')?.value || '';
             const email = document.getElementById('account-email')?.value.trim() || '';
             const roleId = document.getElementById('account-role-id')?.value || 'ROL003';
             const accountStatus = document.getElementById('account-status')?.value || 'ACTIVE';
             const employeeId = document.getElementById('account-employee-id')?.value || null;
-            const customerId = document.getElementById('account-customer-id')?.value || null;
 
-            if (!username || !email) {
-                showToast('Vui lòng nhập đầy đủ Tên đăng nhập (Username) và Email.', 'warning');
+            if (!username || !email || password.length < 6) {
+                showToast('Vui lòng nhập đầy đủ Tên đăng nhập, Email và Mật khẩu (tối thiểu 6 ký tự).', 'warning');
                 return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Đang lưu...';
             }
 
             const res = await window.PortalAPI.createAccount({
@@ -1621,20 +1804,22 @@
                 roleId,
                 accountStatus,
                 status: accountStatus,
-                employeeId: employeeId || null,
-                customerId: customerId || null
+                employeeId: employeeId || null
             });
 
             showToast(res.message || `Đã tạo tài khoản ${username} thành công!`, 'success');
-            closeModal('account-modal');
 
-            const form = document.getElementById('create-account-form');
             if (form) form.reset();
-
+            showAccountsListView();
             await loadAccountsList();
         } catch (error) {
             console.error('[PortalApp] Lỗi khi tạo tài khoản mới:', error.message);
             showToast(`Không thể tạo tài khoản: ${error.message}`, 'error');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Lưu tài khoản';
+            }
         }
     }
 
@@ -1926,14 +2111,71 @@
             document.getElementById('filter-provider-cashless')?.addEventListener('change', () => loadCatalogProviders());
             document.getElementById('btn-filter-policies')?.addEventListener('click', () => loadCatalogPolicies());
 
-            // 9. Phân hệ Quản trị Tài khoản & Modal Đăng nhập / Tạo Tài khoản
+            // 9. Phân hệ Quản trị Tài khoản & Màn hình Tạo Tài khoản nội bộ
             document.getElementById('btn-open-create-account')?.addEventListener('click', () => {
-                openModal('account-modal');
+                showCreateAccountView();
             });
+            document.getElementById('btn-back-to-accounts')?.addEventListener('click', () => {
+                showAccountsListView();
+            });
+            document.getElementById('btn-cancel-create-account')?.addEventListener('click', () => {
+                showAccountsListView();
+            });
+            document.getElementById('btn-toggle-account-password')?.addEventListener('click', () => {
+                toggleAccountPasswordVisibility();
+            });
+            document.getElementById('account-role-id')?.addEventListener('change', (e) => {
+                updateAccountRolePreview(e.target.value);
+            });
+            document.getElementById('account-employee-id')?.addEventListener('change', (e) => {
+                const empId = e.target.value;
+                if (!empId || !AppState.employees) return;
+                const emp = AppState.employees.find((item) => (item.EmployeeID || item.employee_id) === empId);
+                if (!emp) return;
+
+                const emailInput = document.getElementById('account-email');
+                if (emailInput && !emailInput.value.trim() && emp.Email) {
+                    emailInput.value = emp.Email;
+                    syncCreateAccountFieldAria(emailInput);
+                }
+                const roleSelect = document.getElementById('account-role-id');
+                if (roleSelect && emp.RoleID && INTERNAL_ROLE_META[emp.RoleID]) {
+                    roleSelect.value = emp.RoleID;
+                    updateAccountRolePreview(emp.RoleID);
+                }
+            });
+
+            const createAccountForm = document.getElementById('create-account-form');
+            if (createAccountForm) {
+                createAccountForm.addEventListener('submit', handleCreateAccount);
+                createAccountForm.addEventListener('blur', (e) => {
+                    if (e.target.matches('input, select')) {
+                        if (!e.target.checkValidity()) e.target.classList.add('user-invalid-fallback');
+                        else e.target.classList.remove('user-invalid-fallback');
+                        syncCreateAccountFieldAria(e.target);
+                    }
+                }, true);
+                createAccountForm.addEventListener('input', (e) => {
+                    if (e.target.matches('input, select')) {
+                        if (e.target.checkValidity()) e.target.classList.remove('user-invalid-fallback');
+                        syncCreateAccountFieldAria(e.target);
+                    }
+                });
+                createAccountForm.addEventListener('reset', () => {
+                    window.setTimeout(() => {
+                        createAccountForm.querySelectorAll('input, select').forEach((el) => {
+                            el.classList.remove('user-invalid-fallback');
+                            syncCreateAccountFieldAria(el);
+                        });
+                        const roleEl = document.getElementById('account-role-id');
+                        updateAccountRolePreview(roleEl ? roleEl.value : 'ROL003');
+                    }, 0);
+                });
+            }
+
             document.getElementById('btn-filter-accounts')?.addEventListener('click', () => loadAccountsList());
             document.getElementById('filter-account-role')?.addEventListener('change', () => loadAccountsList());
             document.getElementById('filter-account-status')?.addEventListener('change', () => loadAccountsList());
-            document.getElementById('create-account-form')?.addEventListener('submit', handleCreateAccount);
 
             document.getElementById('login-form')?.addEventListener('submit', (e) => {
                 e.preventDefault();
