@@ -48,7 +48,7 @@ router.get('/insurers', async (req, res, next) => {
     try {
         // Lưu ý: Không hiển thị trường CredentialRef và WebhookSecretRef ra ngoài API công khai
         const sql = `
-            SELECT InsurerID, InsurerCode, InsurerName, ApiBaseUrl, ApiVersion, AuthType, ContactEmail, InsurerStatus
+            SELECT insurer_id, InsurerCode, InsurerName, ApiBaseUrl, ApiVersion, AuthType, ContactEmail, InsurerStatus
             FROM Insurer
             ORDER BY InsurerName ASC;
         `;
@@ -75,7 +75,7 @@ router.get('/policies', async (req, res, next) => {
             SELECT p.*, c.FullName AS CustomerName, c.IdentityNumber, i.InsurerName
             FROM InsurancePolicy p
             JOIN customer c ON p.customer_id = c.customer_id
-            JOIN Insurer i ON p.InsurerID = i.InsurerID
+            JOIN Insurer i ON p.insurer_id = i.insurer_id
             WHERE 1=1
         `;
         const params = [];

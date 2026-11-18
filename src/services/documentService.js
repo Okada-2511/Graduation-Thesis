@@ -34,9 +34,9 @@ function calculateSHA256(fileBuffer) {
 async function checkDuplicateDocument(fileHash, currentClaimId = null) {
     try {
         const sql = `
-            SELECT d.DocumentID, d.ClaimID, d.DocumentType, d.UploadedAt, c.ClaimNumber
+            SELECT d.document_id, d.claim_id, d.DocumentType, d.UploadedAt, c.ClaimNumber
             FROM ClaimDocument d
-            JOIN Claim c ON d.ClaimID = c.ClaimID
+            JOIN Claim c ON d.claim_id = c.claim_id
             WHERE d.FileHash = $1
             LIMIT 1;
         `;
@@ -50,7 +50,7 @@ async function checkDuplicateDocument(fileHash, currentClaimId = null) {
                 isSameClaim,
                 existingDocumentId: existing.documentid,
                 existingClaimNumber: existing.claimnumber,
-                message: isSameClaim 
+                message: isSameClaim
                     ? `Tệp này đã được tải lên trước đó cho chính hồ sơ này (Mã tài liệu: ${existing.documentid}).`
                     : `Cảnh báo: Tệp này có nội dung trùng khớp hoàn toàn với chứng từ thuộc hồ sơ ${existing.claimnumber}!`
             };
@@ -102,7 +102,7 @@ async function saveClaimDocument(docData, fileBuffer) {
         // 5. Ghi thông tin vào bảng ClaimDocument
         const insertSql = `
             INSERT INTO ClaimDocument (
-                DocumentID, ClaimID, DocumentType, FilePath, MimeType, 
+                document_id, claim_id, DocumentType, FilePath, MimeType, 
                 FileSize, FileHash, Source, UploadedAt, VerificationStatus
             ) VALUES (
                 $1, $2, $3, $4, $5, 

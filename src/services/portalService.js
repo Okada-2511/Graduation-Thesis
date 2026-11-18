@@ -69,20 +69,20 @@ async function getDashboardStats() {
         // 3. Truy vấn danh sách 10 hồ sơ gần đây nhất
         const recentSql = `
             SELECT 
-                c.ClaimID, c.ClaimNumber, c.ClaimType, c.ClaimDate, c.IncidentDate,
+                c.claim_id, c.ClaimNumber, c.ClaimType, c.ClaimDate, c.IncidentDate,
                 c.ClaimAmount, c.ClaimStatus, c.InsurerClaimRef, c.Description,
-                p.PolicyID, p.PolicyNumber,
+                p.policy_id, p.PolicyNumber,
                 cust.FullName AS CustomerName,
-                ins.InsurerID, ins.InsurerName, ins.InsurerCode,
+                ins.insurer_id, ins.InsurerName, ins.InsurerCode,
                 COALESCE(
-                    (SELECT SUM(ce.ApprovedAmount) FROM ClaimExpense ce WHERE ce.ClaimID = c.ClaimID),
+                    (SELECT SUM(ce.ApprovedAmount) FROM ClaimExpense ce WHERE ce.claim_id = c.claim_id),
                     0
                 ) AS ApprovedAmount
             FROM Claim c
-            JOIN InsurancePolicy p ON c.PolicyID = p.PolicyID
+            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
             JOIN customer cust ON p.customer_id = cust.customer_id
-            JOIN Insurer ins ON c.InsurerID = ins.InsurerID
-            ORDER BY c.ClaimDate DESC, c.ClaimID DESC
+            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
+            ORDER BY c.ClaimDate DESC, c.claim_id DESC
             LIMIT 10;
         `;
         const recentRes = await db.query(recentSql);
@@ -90,20 +90,20 @@ async function getDashboardStats() {
         // 4. Truy vấn thống kê theo từng Doanh nghiệp bảo hiểm (Insurer)
         const insurerSql = `
             SELECT 
-                ins.InsurerID,
+                ins.insurer_id,
                 ins.InsurerCode,
                 ins.InsurerName,
-                COUNT(c.ClaimID)::INT AS total_claims,
+                COUNT(c.claim_id)::INT AS total_claims,
                 COALESCE(SUM(c.ClaimAmount), 0)::NUMERIC AS total_requested_amount,
                 COALESCE(SUM(
                     CASE WHEN c.ClaimStatus IN ('Approved', 'APPROVED') THEN c.ClaimAmount ELSE 0 END
                 ), 0)::NUMERIC AS total_approved_amount,
                 COUNT(CASE WHEN c.ClaimStatus IN ('Approved', 'APPROVED') THEN 1 END)::INT AS approved_count,
                 COUNT(CASE WHEN c.ClaimStatus IN ('Rejected', 'REJECTED') THEN 1 END)::INT AS rejected_count,
-                COUNT(CASE WHEN c.ClaimStatus NOT IN ('Approved', 'APPROVED', 'Rejected', 'REJECTED') AND c.ClaimID IS NOT NULL THEN 1 END)::INT AS pending_count
+                COUNT(CASE WHEN c.ClaimStatus NOT IN ('Approved', 'APPROVED', 'Rejected', 'REJECTED') AND c.claim_id IS NOT NULL THEN 1 END)::INT AS pending_count
             FROM Insurer ins
-            LEFT JOIN Claim c ON ins.InsurerID = c.InsurerID
-            GROUP BY ins.InsurerID, ins.InsurerCode, ins.InsurerName
+            LEFT JOIN Claim c ON ins.insurer_id = c.insurer_id
+            GROUP BY ins.insurer_id, ins.InsurerCode, ins.InsurerName
             ORDER BY ins.InsurerName ASC;
         `;
         const insurerRes = await db.query(insurerSql);
@@ -265,11 +265,11 @@ async function createClaim(payload = {}) {
 
         // 1. Tìm thông tin hợp đồng để lấy InsurerID
         const polRes = await client.query(
-            `SELECT p.PolicyID, p.PolicyNumber, p.InsurerID, cust.FullName AS CustomerName, ins.InsurerName
+            `SELECT p.policy_id, p.PolicyNumber, p.insurer_id, cust.FullName AS CustomerName, ins.InsurerName
              FROM InsurancePolicy p
              JOIN customer cust ON p.customer_id = cust.customer_id
-             JOIN Insurer ins ON p.InsurerID = ins.InsurerID
-             WHERE p.PolicyID = $1 LIMIT 1;`,
+             JOIN Insurer ins ON p.insurer_id = ins.insurer_id
+             WHERE p.policy_id = $1 LIMIT 1;`,
             [resolvedPolicyId]
         );
 
@@ -284,7 +284,7 @@ async function createClaim(payload = {}) {
         // 2. Sinh mã định danh CHAR(6) cho ClaimID
         const maxClaimRes = await client.query(
             `SELECT COALESCE(MAX(CAST(SUBSTRING(ClaimID FROM 4) AS INTEGER)), 0) AS max_num
-             FROM Claim WHERE ClaimID ~ '^CLM[0-9]+$';`
+             FROM Claim WHERE claim_id ~ '^CLM[0-9]+$';`
         );
         const nextClaimIdx = Number(maxClaimRes.rows[0]?.max_num || 0) + 1;
         const claimId = `CLM${String(nextClaimIdx).padStart(3, '0')}`;
@@ -294,7 +294,7 @@ async function createClaim(payload = {}) {
         // 3. Thêm bản ghi vào bảng Claim
         await client.query(
             `INSERT INTO Claim (
-                ClaimID, PolicyID, InsurerID, ClaimNumber, InsurerClaimRef,
+                claim_id, policy_id, insurer_id, ClaimNumber, InsurerClaimRef,
                 ClaimType, ClaimDate, IncidentDate, ClaimAmount, ClaimStatus,
                 Description, ReceivedChannel, CreatedBy, AssignedTo
             ) VALUES (
@@ -320,13 +320,13 @@ async function createClaim(payload = {}) {
         // 4. Thêm bản ghi vào bảng MedicalRecord
         const medMaxRes = await client.query(
             `SELECT COALESCE(MAX(CAST(SUBSTRING(RecordID FROM 4) AS INTEGER)), 0) AS max_num
-             FROM MedicalRecord WHERE RecordID ~ '^MED[0-9]+$';`
+             FROM MedicalRecord WHERE record_id ~ '^MED[0-9]+$';`
         );
         const recordId = `MED${String(Number(medMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
 
         await client.query(
             `INSERT INTO MedicalRecord (
-                RecordID, ClaimID, ProviderID, DiagnosisCode, DiagnosisDescription,
+                record_id, claim_id, provider_id, DiagnosisCode, DiagnosisDescription,
                 AdmissionDate, DischargeDate, TreatmentType
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
             [
@@ -344,7 +344,7 @@ async function createClaim(payload = {}) {
         // 5. Thêm danh sách chi phí vào bảng ClaimExpense
         const expMaxRes = await client.query(
             `SELECT COALESCE(MAX(CAST(SUBSTRING(ExpenseID FROM 4) AS INTEGER)), 0) AS max_num
-             FROM ClaimExpense WHERE ExpenseID ~ '^EXP[0-9]+$';`
+             FROM ClaimExpense WHERE expense_id ~ '^EXP[0-9]+$';`
         );
         let expBase = Number(expMaxRes.rows[0]?.max_num || 0);
         const insertedExpenses = [];
@@ -354,7 +354,7 @@ async function createClaim(payload = {}) {
             const expenseId = `EXP${String(expBase).padStart(3, '0')}`;
             await client.query(
                 `INSERT INTO ClaimExpense (
-                    ExpenseID, ClaimID, ExpenseType, BenefitCode, RequestedAmount,
+                    expense_id, claim_id, ExpenseType, BenefitCode, RequestedAmount,
                     EligibleAmount, RejectedAmount, ApprovedAmount, Reason
                 ) VALUES ($1, $2, $3, $4, $5, $5, NULL, NULL, NULL);`,
                 [expenseId, claimId, item.ExpenseType, item.BenefitCode, item.RequestedAmount]
@@ -373,14 +373,14 @@ async function createClaim(payload = {}) {
 
         // 6. Ghi nhận lịch sử khởi tạo vào bảng ClaimHistory
         const hisMaxRes = await client.query(
-            `SELECT COALESCE(MAX(CAST(SUBSTRING(HistoryID FROM 4) AS INTEGER)), 0) AS max_num
-             FROM ClaimHistory WHERE HistoryID ~ '^HIS[0-9]+$';`
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
+             FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
         );
         const historyId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
 
         await client.query(
             `INSERT INTO ClaimHistory (
-                HistoryID, ClaimID, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+                history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
             ) VALUES ($1, $2, 'Employee', $3, NULL, 'Received', $4, CURRENT_TIMESTAMP);`,
             [
                 historyId,
@@ -452,8 +452,8 @@ async function submitClaimToInsurer(claimId, options = {}) {
         const claimRes = await client.query(
             `SELECT c.*, ins.InsurerCode, ins.InsurerName, ins.ApiBaseUrl
              FROM Claim c
-             JOIN Insurer ins ON c.InsurerID = ins.InsurerID
-             WHERE c.ClaimID = $1 FOR UPDATE;`,
+             JOIN Insurer ins ON c.insurer_id = ins.insurer_id
+             WHERE c.claim_id = $1 FOR UPDATE;`,
             [claimId]
         );
 
@@ -482,10 +482,10 @@ async function submitClaimToInsurer(claimId, options = {}) {
         // 1. Tạo bản ghi trong ClaimSubmission
         const subRes = await client.query(
             `INSERT INTO ClaimSubmission (
-                ClaimID, InsurerID, InsurerClaimRef, IdempotencyKey,
+                claim_id, insurer_id, InsurerClaimRef, IdempotencyKey,
                 RequestPayloadHash, AttemptNo, SubmissionStatus, SubmittedAt
             ) VALUES ($1, $2, $3, $4, $5, 1, 'Acknowledged', CURRENT_TIMESTAMP)
-            RETURNING SubmissionID, SubmittedAt;`,
+            RETURNING submission_id, SubmittedAt;`,
             [claimId, insurerId, insurerClaimRef, idempotencyKey, payloadHash]
         );
         const submissionId = subRes.rows[0]?.submissionid;
@@ -493,21 +493,21 @@ async function submitClaimToInsurer(claimId, options = {}) {
         // 2. Cập nhật trạng thái hồ sơ sang SubmittedToInsurer và lưu InsurerClaimRef
         const newStatus = 'SubmittedToInsurer';
         await client.query(
-            `UPDATE Claim SET ClaimStatus = $1, InsurerClaimRef = $2 WHERE ClaimID = $3;`,
+            `UPDATE Claim SET ClaimStatus = $1, InsurerClaimRef = $2 WHERE claim_id = $3;`,
             [newStatus, insurerClaimRef, claimId]
         );
 
         // 3. Ghi lịch sử thay đổi trạng thái vào ClaimHistory
         const hisMaxRes = await client.query(
-            `SELECT COALESCE(MAX(CAST(SUBSTRING(HistoryID FROM 4) AS INTEGER)), 0) AS max_num
-             FROM ClaimHistory WHERE HistoryID ~ '^HIS[0-9]+$';`
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
+             FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
         );
         const hisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
-        const historyNote = noteInput || `Đã đóng gói và chuyển hồ sơ sang ${insurerName} (Mã tham chiếu: ${insurerClaimRef})`;
+        const historyNote = noteInput || `Đã chuyển hồ sơ sang ${insurerName} (Mã tham chiếu: ${insurerClaimRef})`;
 
         await client.query(
             `INSERT INTO ClaimHistory (
-                HistoryID, ClaimID, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+               history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
             ) VALUES ($1, $2, 'Employee', $3, $4, $5, $6, CURRENT_TIMESTAMP);`,
             [hisId, claimId, actorId, oldStatus, newStatus, historyNote]
         );
@@ -516,7 +516,7 @@ async function submitClaimToInsurer(claimId, options = {}) {
         const correlationId = `CORR-${claimId}-${Date.now()}`;
         await client.query(
             `INSERT INTO IntegrationLog (
-                CorrelationID, InsurerID, SubmissionID, Direction, Endpoint,
+                correlation_id, insurer_id, submission_id, Direction, Endpoint,
                 HttpMethod, HttpStatus, RequestPayload, ResponsePayload, LatencyMs
             ) VALUES ($1, $2, $3, 'Outbound', $4, 'POST', 200, $5::jsonb, $6::jsonb, 145);`,
             [
@@ -584,7 +584,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         await client.query('BEGIN');
 
         const claimRes = await client.query(
-            `SELECT * FROM Claim WHERE ClaimID = $1 FOR UPDATE;`,
+            `SELECT * FROM Claim WHERE claim_id = $1 FOR UPDATE;`,
             [claimId]
         );
         if (claimRes.rows.length === 0) {
@@ -606,7 +606,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
             : (normalizedDecision === 'REJECTED' ? claimAmount : 0);
 
         let subRes = await client.query(
-            `SELECT SubmissionID FROM ClaimSubmission WHERE ClaimID = $1 ORDER BY SubmissionID DESC LIMIT 1;`,
+            `SELECT submission_id FROM ClaimSubmission WHERE claim_id = $1 ORDER BY submission_id DESC LIMIT 1;`,
             [claimId]
         );
         let submissionId = subRes.rows[0]?.submissionid;
@@ -614,9 +614,9 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         if (!submissionId) {
             const autoSub = await client.query(
                 `INSERT INTO ClaimSubmission (
-                    ClaimID, InsurerID, InsurerClaimRef, IdempotencyKey, SubmissionStatus, SubmittedAt, CallbackReceivedAt
+                    claim_id, insurer_id, InsurerClaimRef, IdempotencyKey, SubmissionStatus, SubmittedAt, CallbackReceivedAt
                 ) VALUES ($1, $2, $3, $4, 'Acknowledged', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                RETURNING SubmissionID;`,
+                RETURNING submission_id;`,
                 [
                     claimId,
                     insurerId,
@@ -627,7 +627,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
             submissionId = autoSub.rows[0].submissionid;
         } else {
             await client.query(
-                `UPDATE ClaimSubmission SET CallbackReceivedAt = CURRENT_TIMESTAMP, SubmissionStatus = 'Acknowledged' WHERE SubmissionID = $1;`,
+                `UPDATE ClaimSubmission SET CallbackReceivedAt = CURRENT_TIMESTAMP, SubmissionStatus = 'Acknowledged' WHERE submission_id = $1;`,
                 [submissionId]
             );
         }
@@ -643,9 +643,9 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
 
         const respRes = await client.query(
             `INSERT INTO InsurerResponse (
-                SubmissionID, Decision, ApprovedAmount, RejectedAmount, Reason, ReceivedAt, RawPayload
+                submission_id, Decision, ApprovedAmount, RejectedAmount, Reason, ReceivedAt, RawPayload
             ) VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6::jsonb)
-            RETURNING ResponseID, ReceivedAt;`,
+            RETURNING response_id, ReceivedAt;`,
             [
                 submissionId,
                 normalizedDecision,
@@ -659,7 +659,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         if (normalizedDecision === 'NEED_MORE_INFO') {
             await client.query(
                 `INSERT INTO InfoRequest (
-                    ClaimID, SubmissionID, RequestContent, RequestedAt, DueDate, InfoRequestStatus
+                    claim_id, submission_id, RequestContent, RequestedAt, DueDate, InfoRequestStatus
                 ) VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_DATE + INTERVAL '14 days', 'OPEN');`,
                 [claimId, submissionId, reason || 'Doanh nghiệp bảo hiểm yêu cầu bổ sung chứng từ y tế / hóa đơn.']
             );
@@ -672,7 +672,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
                      ApprovedAmount = RequestedAmount,
                      RejectedAmount = 0,
                      Reason = $1
-                 WHERE ClaimID = $2;`,
+                 WHERE claim_id = $2;`,
                 [reason || 'Được DNBH phê duyệt chi trả', claimId]
             );
         } else if (normalizedDecision === 'REJECTED') {
@@ -682,19 +682,19 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
                      ApprovedAmount = 0,
                      RejectedAmount = RequestedAmount,
                      Reason = $1
-                 WHERE ClaimID = $2;`,
+                 WHERE claim_id = $2;`,
                 [reason || 'Bị DNBH từ chối bồi thường', claimId]
             );
         }
 
         await client.query(
-            `UPDATE Claim SET ClaimStatus = $1 WHERE ClaimID = $2;`,
+            `UPDATE Claim SET ClaimStatus = $1 WHERE claim_id = $2;`,
             [newStatus, claimId]
         );
 
         const hisMaxRes = await client.query(
-            `SELECT COALESCE(MAX(CAST(SUBSTRING(HistoryID FROM 4) AS INTEGER)), 0) AS max_num
-             FROM ClaimHistory WHERE HistoryID ~ '^HIS[0-9]+$';`
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
+             FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
         );
         const hisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
         const historyNote = reason
@@ -703,7 +703,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
 
         await client.query(
             `INSERT INTO ClaimHistory (
-                HistoryID, ClaimID, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+                history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
             ) VALUES ($1, $2, 'Insurer', $3, $4, $5, $6, CURRENT_TIMESTAMP);`,
             [hisId, claimId, insurerId, oldStatus, newStatus, historyNote]
         );
@@ -769,7 +769,7 @@ async function validatePortalClaim(claimId, actorId = 'EMP003') {
         const claimService = require('./claimService');
         const res = await claimService.validateAndUpdateClaimStatus(claimId, actorId);
         const mappedStatus = res.validationResult.isValid ? 'PreValidationOk' : 'NeedMoreInfo';
-        await db.query(`UPDATE Claim SET ClaimStatus = $1 WHERE ClaimID = $2;`, [mappedStatus, claimId]);
+        await db.query(`UPDATE Claim SET ClaimStatus = $1 WHERE claim_id = $2;`, [mappedStatus, claimId]);
 
         return {
             ...res,

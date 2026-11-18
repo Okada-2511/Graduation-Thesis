@@ -86,9 +86,9 @@ app.use(errorHandler);
 if (process.env.NODE_ENV !== 'test') {
     app.listen(PORT, async () => {
         console.log(`================================================================`);
-        console.log(`🚀 Hệ thống Trung gian Bồi thường Bảo hiểm (Affina Portal API)`);
-        console.log(`📡 Máy chủ đang lắng nghe tại: http://localhost:${PORT}`);
-        console.log(`🩺 Kiểm tra trạng thái máy chủ: http://localhost:${PORT}/health`);
+        console.log(`Hệ thống Trung gian Bồi thường Bảo hiểm (Keigo Portal)`);
+        console.log(`Máy chủ đang lắng nghe tại: http://localhost:${PORT}`);
+        console.log(`Kiểm tra trạng thái máy chủ: http://localhost:${PORT}/health`);
         console.log(`================================================================`);
 
         try {

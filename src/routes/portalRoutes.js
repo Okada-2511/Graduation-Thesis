@@ -42,19 +42,19 @@ router.get('/claims', async (req, res, next) => {
         const { status, keyword } = req.query;
         let sql = `
             SELECT 
-                c.ClaimID, c.ClaimNumber, c.ClaimType, c.ClaimDate, c.IncidentDate,
+                c.claim_id, c.ClaimNumber, c.ClaimType, c.ClaimDate, c.IncidentDate,
                 c.ClaimAmount, c.ClaimStatus, c.InsurerClaimRef, c.Description,
-                p.PolicyID, p.PolicyNumber,
+                p.policy_id, p.PolicyNumber,
                 cust.FullName AS CustomerName,
-                ins.InsurerID, ins.InsurerName, ins.InsurerCode,
+                ins.insurer_id, ins.InsurerName, ins.InsurerCode,
                 COALESCE(
-                    (SELECT SUM(ce.ApprovedAmount) FROM ClaimExpense ce WHERE ce.ClaimID = c.ClaimID),
+                    (SELECT SUM(ce.ApprovedAmount) FROM ClaimExpense ce WHERE ce.claim_id = c.claim_id),
                     0
                 ) AS ApprovedAmount
             FROM Claim c
-            JOIN InsurancePolicy p ON c.PolicyID = p.PolicyID
+            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
             JOIN customer cust ON p.customer_id = cust.customer_id
-            JOIN Insurer ins ON c.InsurerID = ins.InsurerID
+            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
             WHERE 1=1
         `;
         const params = [];
@@ -68,7 +68,7 @@ router.get('/claims', async (req, res, next) => {
             sql += ` AND (c.ClaimNumber ILIKE $${params.length} OR cust.FullName ILIKE $${params.length} OR p.PolicyNumber ILIKE $${params.length})`;
         }
 
-        sql += ` ORDER BY c.ClaimDate DESC, c.ClaimID DESC;`;
+        sql += ` ORDER BY c.ClaimDate DESC, c.claim_id DESC;`;
         const result = await db.query(sql, params);
 
         const rows = result.rows.map(r => ({

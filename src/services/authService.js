@@ -373,12 +373,12 @@ async function createAccount(payload = {}) {
             .toUpperCase();
 
         if (!username || !email) {
-            throw createHttpError('Tên đăng nhập (username) và email là bắt buộc.', 400);
+            throw createHttpError('Tên đăng nhập là bắt buộc.', 400);
         }
 
         const allowedStatuses = new Set(['ACTIVE', 'LOCKED', 'INACTIVE']);
         if (!allowedStatuses.has(accountStatus)) {
-            throw createHttpError('Trạng thái tài khoản không hợp lệ (ACTIVE, LOCKED, INACTIVE).', 400);
+            throw createHttpError('Trạng thái tài khoản không hợp lệ', 400);
         }
 
         // Kiểm tra trùng tên đăng nhập trong PostgreSQL

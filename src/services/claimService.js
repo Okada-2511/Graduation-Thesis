@@ -24,10 +24,10 @@ async function getClaimDetails(claimId) {
                 cust.IdentityNumber, cust.ConsentAt, cust.ConsentVersion,
                 ins.InsurerCode, ins.InsurerName
             FROM Claim c
-            JOIN InsurancePolicy p ON c.PolicyID = p.PolicyID
+            JOIN InsurancePolicy p ON c.policy_id= p.policy_id
             JOIN customer cust ON p.customer_id = cust.customer_id
-            JOIN Insurer ins ON c.InsurerID = ins.InsurerID
-            WHERE c.ClaimID = $1;
+            JOIN Insurer ins ON c.insurer_id= ins.insurer_id
+            WHERE c.claim_id = $1;
         `;
         const claimResult = await db.query(claimSql, [claimId]);
 
@@ -38,19 +38,19 @@ async function getClaimDetails(claimId) {
         const raw = claimResult.rows[0];
 
         // 2. Lấy thông tin y tế (MedicalRecord)
-        const medSql = `SELECT * FROM MedicalRecord WHERE ClaimID = $1 LIMIT 1;`;
+        const medSql = `SELECT * FROM MedicalRecord WHERE claim_id = $1 LIMIT 1;`;
         const medResult = await db.query(medSql, [claimId]);
 
         // 3. Lấy danh sách chi phí (ClaimExpense)
-        const expSql = `SELECT * FROM ClaimExpense WHERE ClaimID = $1 ORDER BY ExpenseID ASC;`;
+        const expSql = `SELECT * FROM ClaimExpense WHERE claim_id = $1 ORDER BY  expense_id ASC;`;
         const expResult = await db.query(expSql, [claimId]);
 
         // 4. Lấy danh sách chứng từ (ClaimDocument)
-        const docSql = `SELECT * FROM ClaimDocument WHERE ClaimID = $1 ORDER BY UploadedAt ASC;`;
+        const docSql = `SELECT * FROM ClaimDocument WHERE claim_id = $1 ORDER BY UploadedAt ASC;`;
         const docResult = await db.query(docSql, [claimId]);
 
         // 5. Lấy lịch sử xử lý (ClaimHistory)
-        const hisSql = `SELECT * FROM ClaimHistory WHERE ClaimID = $1 ORDER BY ChangedAt DESC;`;
+        const hisSql = `SELECT * FROM ClaimHistory WHERE claim_id = $1 ORDER BY ChangedAt DESC;`;
         const hisResult = await db.query(hisSql, [claimId]);
 
         return {
@@ -148,19 +148,19 @@ async function validateAndUpdateClaimStatus(claimId, actorId = 'System') {
 
             // 1. Cập nhật trạng thái hồ sơ trong bảng Claim
             await client.query(
-                `UPDATE Claim SET ClaimStatus = $1 WHERE ClaimID = $2;`,
+                `UPDATE Claim SET ClaimStatus = $1 WHERE claim_id = $2;`,
                 [newStatus, claimId]
             );
 
             // 2. Ghi nhật ký vào ClaimHistory
             const nextHisId = `HIS${Date.now().toString().slice(-3)}`;
             const note = validationResult.isValid
-                ? 'Hồ sơ đã vượt qua tiền kiểm tra sơ bộ, sẵn sàng đóng gói gửi DNBH.'
+                ? 'Hồ sơ đã vượt qua tiền kiểm tra sơ bộ, đạt điều kiện gửi nhà bảo hiểm'
                 : `Hồ sơ cần bổ sung: ${validationResult.errors.join('; ')}`;
 
             await client.query(
                 `INSERT INTO ClaimHistory (
-                    HistoryID, ClaimID, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+                    history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP);`,
                 [nextHisId, claimId, 'System', actorId, oldStatus, newStatus, note]
             );
