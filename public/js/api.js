@@ -148,7 +148,36 @@
             oldstatus: 'OldStatus',
             newstatus: 'NewStatus',
             note: 'Note',
-            changedat: 'ChangedAt'
+            changedat: 'ChangedAt',
+            dateofbirth: 'DateOfBirth',
+            consentat: 'ConsentAt',
+            consentversion: 'ConsentVersion',
+            lastsyncedat: 'LastSyncedAt',
+            createdbyname: 'CreatedByName',
+            assignedtoname: 'AssignedToName',
+            assignedtodepartment: 'AssignedToDepartment',
+            provideraddress: 'ProviderAddress',
+            providerphone: 'ProviderPhone',
+            verifiedby: 'VerifiedBy',
+            verifiedbyname: 'VerifiedByName',
+            verifiedat: 'VerifiedAt',
+            senttoinsurerat: 'SentToInsurerAt',
+            inforequestid: 'InfoRequestID',
+            request_id: 'InfoRequestID',
+            requestcontent: 'RequestContent',
+            requestedat: 'RequestedAt',
+            duedate: 'DueDate',
+            inforequeststatus: 'InfoRequestStatus',
+            resolvedat: 'ResolvedAt',
+            responseid: 'ResponseID',
+            response_id: 'ResponseID',
+            submissionid: 'SubmissionID',
+            submission_id: 'SubmissionID',
+            submissionstatus: 'SubmissionStatus',
+            submittedat: 'SubmittedAt',
+            attemptno: 'AttemptNo',
+            decision: 'Decision',
+            receivedat: 'ReceivedAt'
         };
 
         const out = { ...row };
@@ -176,6 +205,8 @@
         const expenses = Array.isArray(rawData.expenses) ? rawData.expenses.map(normalizeRecord) : [];
         const documents = Array.isArray(rawData.documents) ? rawData.documents.map(normalizeRecord) : [];
         const history = Array.isArray(rawData.history) ? rawData.history.map(normalizeRecord) : [];
+        const infoRequests = Array.isArray(rawData.infoRequests) ? rawData.infoRequests.map(normalizeRecord) : [];
+        const insurerResponses = Array.isArray(rawData.insurerResponses) ? rawData.insurerResponses.map(normalizeRecord) : [];
 
         return {
             ...rawData,
@@ -186,7 +217,9 @@
             medicalRecord,
             expenses,
             documents,
-            history
+            history,
+            infoRequests,
+            insurerResponses
         };
     }
 
