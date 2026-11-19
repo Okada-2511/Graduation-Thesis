@@ -28,6 +28,7 @@
         insurers: [],
         policies: [],
         accounts: [],
+        selectedAccountDetail: null,
         roles: [],
         employees: [],
         pagination: {
@@ -58,7 +59,7 @@
             subtitle: ''
         },
         'tab-accounts': {
-            title: 'Tài khoản',
+            title: 'Cấu hình',
             subtitle: ''
         }
     };
@@ -351,6 +352,7 @@
             } else if (tabId === 'tab-catalogs') {
                 await loadAllCatalogs();
             } else if (tabId === 'tab-accounts') {
+                switchConfigSubTab('subtab-config-accounts');
                 showAccountsListView();
                 await loadAccountsList();
             }
@@ -367,7 +369,7 @@
     function switchCatalogSubTab(subTabId) {
         try {
             AppState.currentSubTab = subTabId;
-            document.querySelectorAll('.subtab-btn[data-subtab]').forEach((btn) => {
+            document.querySelectorAll('#tab-catalogs .subtab-btn[data-subtab]').forEach((btn) => {
                 btn.classList.toggle('active', btn.getAttribute('data-subtab') === subTabId);
             });
             document.querySelectorAll('#tab-catalogs .subtab-pane').forEach((pane) => {
@@ -375,6 +377,25 @@
             });
         } catch (error) {
             console.error('[PortalApp] Lỗi chuyển sub-tab danh mục:', error.message);
+        }
+    }
+
+    /**
+     * Chuyển đổi giữa các Sub-tab trong phân hệ Cấu hình Hệ thống
+     * @param {string} subTabId Mã sub-tab ('subtab-config-accounts' | 'subtab-config-permissions' | 'subtab-config-devices')
+     */
+    function switchConfigSubTab(subTabId) {
+        try {
+            document.querySelectorAll('#tab-accounts .subtab-btn[data-config-subtab]').forEach((btn) => {
+                const isActive = btn.getAttribute('data-config-subtab') === subTabId;
+                btn.classList.toggle('active', isActive);
+                btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            });
+            document.querySelectorAll('#tab-accounts .subtab-pane').forEach((pane) => {
+                pane.classList.toggle('active', pane.id === subTabId);
+            });
+        } catch (error) {
+            console.error('[PortalApp] Lỗi chuyển sub-tab cấu hình:', error.message);
         }
     }
 
@@ -1994,7 +2015,7 @@
                 const nextStatus = isLocked ? 'ACTIVE' : 'LOCKED';
 
                 return `
-                    <tr>
+                    <tr class="clickable-row" data-account-row-id="${accId}">
                         <td><strong>${username}</strong></td>
                         <td>${escapeHtml(acc.FullName || acc.Username)}</td>
                         <td>${escapeHtml(acc.Email || '-')}</td>
@@ -2004,20 +2025,20 @@
                             <div class="action-btn-group">
                                 <button
                                     type="button"
+                                    class="btn btn-outline btn-sm"
+                                    data-action="view-account-detail"
+                                    data-account-id="${accId}"
+                                >
+                                    Chi tiết
+                                </button>
+                                <button
+                                    type="button"
                                     class="btn ${isLocked ? 'btn-teal' : 'btn-danger-ghost'} btn-sm"
                                     data-action="toggle-account-status"
                                     data-account-id="${accId}"
                                     data-next-status="${nextStatus}"
                                 >
                                     ${isLocked ? 'Mở khóa' : 'Khóa'}
-                                </button>
-                                <button
-                                    type="button"
-                                    class="btn btn-outline btn-sm"
-                                    data-action="switch-to-account"
-                                    data-username="${username}"
-                                >
-                                    Đăng nhập
                                 </button>
                             </div>
                         </td>
@@ -2142,7 +2163,9 @@
     async function showCreateAccountView() {
         const listView = document.getElementById('accounts-list-view');
         const createView = document.getElementById('account-create-view');
+        const detailView = document.getElementById('account-detail-view');
         if (listView) listView.classList.add('hidden');
+        if (detailView) detailView.classList.add('hidden');
         if (createView) createView.classList.remove('hidden');
 
         const roleSelect = document.getElementById('account-role-id');
@@ -2164,8 +2187,248 @@
     function showAccountsListView() {
         const listView = document.getElementById('accounts-list-view');
         const createView = document.getElementById('account-create-view');
+        const detailView = document.getElementById('account-detail-view');
         if (createView) createView.classList.add('hidden');
+        if (detailView) detailView.classList.add('hidden');
         if (listView) listView.classList.remove('hidden');
+    }
+
+    /**
+     * Định dạng trạng thái nhân viên sang nhãn tiếng Việt
+     * @param {string} status Trạng thái nhân viên từ bảng employee
+     * @returns {{ label: string, badgeClass: string }}
+     */
+    function getEmployeeStatusMeta(status) {
+        const normalized = String(status || '').trim().toUpperCase();
+        if (normalized === 'ACTIVE' || normalized === 'WORKING') {
+            return { label: 'Đang làm việc', badgeClass: 'badge-active' };
+        }
+        if (normalized === 'INACTIVE' || normalized === 'RESIGNED' || normalized === 'TERMINATED') {
+            return { label: 'Ngưng công tác', badgeClass: 'badge-danger' };
+        }
+        return { label: status || 'Chưa xác định', badgeClass: 'badge-neutral' };
+    }
+
+    /**
+     * Mở màn hình Chi tiết tài khoản & Hồ sơ nhân viên từ PostgreSQL
+     * @param {string} accountId Mã tài khoản hoặc Username
+     */
+    async function openAccountDetailView(accountId) {
+        try {
+            if (!accountId) return;
+
+            const res = await window.PortalAPI.getAccountById(accountId);
+            const acc = res.data;
+            if (!acc) {
+                showToast('Không tìm thấy thông tin chi tiết tài khoản.', 'warning');
+                return;
+            }
+
+            AppState.selectedAccountDetail = acc;
+            renderAccountDetailView(acc);
+
+            const listView = document.getElementById('accounts-list-view');
+            const createView = document.getElementById('account-create-view');
+            const detailView = document.getElementById('account-detail-view');
+            if (listView) listView.classList.add('hidden');
+            if (createView) createView.classList.add('hidden');
+            if (detailView) detailView.classList.remove('hidden');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi tải chi tiết tài khoản:', error.message);
+            showToast(`Không thể tải chi tiết tài khoản: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Đổ dữ liệu tài khoản & thông tin nhân viên (từ bảng employee) lên màn hình chi tiết
+     * @param {Object} acc Dữ liệu tài khoản đã chuẩn hóa
+     */
+    function renderAccountDetailView(acc) {
+        if (!acc) return;
+
+        const isLocked = String(acc.AccountStatus || '').toUpperCase() === 'LOCKED';
+        const nextStatus = isLocked ? 'ACTIVE' : 'LOCKED';
+
+        const titleEl = document.getElementById('account-detail-title');
+        if (titleEl) titleEl.textContent = `Chi tiết tài khoản: ${acc.Username || acc.AccountID}`;
+
+        const statusBadgeWrap = document.getElementById('account-detail-status-badge');
+        if (statusBadgeWrap) {
+            statusBadgeWrap.outerHTML = renderAccountStatusBadge(acc.AccountStatus).replace(
+                '<span ',
+                '<span id="account-detail-status-badge" '
+            );
+        }
+
+        const toggleStatusBtn = document.getElementById('btn-detail-toggle-account-status');
+        if (toggleStatusBtn) {
+            toggleStatusBtn.textContent = isLocked ? 'Mở khóa tài khoản' : 'Khóa tài khoản';
+            toggleStatusBtn.className = `btn ${isLocked ? 'btn-teal' : 'btn-danger-ghost'} btn-sm`;
+            toggleStatusBtn.setAttribute('data-account-id', acc.AccountID || '');
+            toggleStatusBtn.setAttribute('data-next-status', nextStatus);
+        }
+
+        // Thông tin nhân viên từ bảng Employee
+        const emp = acc.employee || null;
+        const empEmptyEl = document.getElementById('emp-detail-empty');
+        const empGridEl = document.getElementById('emp-detail-grid');
+        const empFullNameEl = document.getElementById('emp-detail-fullname');
+        const empStatusBadgeEl = document.getElementById('emp-detail-status-badge');
+
+        if (emp && emp.EmployeeID) {
+            const empStatus = getEmployeeStatusMeta(emp.EmployeeStatus);
+            if (empEmptyEl) empEmptyEl.classList.add('hidden');
+            if (empGridEl) empGridEl.classList.remove('hidden');
+            if (empFullNameEl) empFullNameEl.textContent = emp.FullName || acc.FullName || '-';
+            if (empStatusBadgeEl) {
+                empStatusBadgeEl.className = `badge ${empStatus.badgeClass}`;
+                empStatusBadgeEl.textContent = empStatus.label;
+            }
+            const setTxt = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val || '-';
+            };
+            setTxt('emp-detail-id', emp.EmployeeID);
+            setTxt('emp-detail-department', emp.Department);
+            setTxt('emp-detail-email', emp.Email);
+            setTxt('emp-detail-phone', emp.Phone);
+            setTxt('emp-detail-role', emp.RoleName || emp.RoleID);
+            setTxt('emp-detail-status-text', empStatus.label);
+        } else {
+            if (empEmptyEl) empEmptyEl.classList.remove('hidden');
+            if (empGridEl) empGridEl.classList.add('hidden');
+            if (empFullNameEl) empFullNameEl.textContent = 'Chưa liên kết nhân viên';
+            if (empStatusBadgeEl) {
+                empStatusBadgeEl.className = 'badge badge-neutral';
+                empStatusBadgeEl.textContent = 'Tài khoản hệ thống';
+            }
+        }
+
+        // Thông tin tài khoản hệ thống
+        const setAccTxt = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = val || '-';
+        };
+        setAccTxt('acc-detail-id', acc.AccountID);
+        setAccTxt('acc-detail-username', acc.Username);
+        setAccTxt('acc-detail-email', acc.Email);
+        setAccTxt('acc-detail-role-badge', acc.RoleName || acc.RoleID);
+        setAccTxt('acc-detail-role-desc', acc.RoleDescription || acc.RoleName || '-');
+        setAccTxt('acc-detail-created-at', acc.CreatedAt ? formatDateTime(acc.CreatedAt) : '-');
+        setAccTxt('acc-detail-last-login', acc.LastLogin ? formatDateTime(acc.LastLogin) : 'Chưa đăng nhập');
+
+        // Form đổi mật khẩu
+        const pwdTargetEl = document.getElementById('pwd-target-username');
+        const pwdAccIdEl = document.getElementById('pwd-account-id');
+        if (pwdTargetEl) pwdTargetEl.textContent = acc.Username || acc.AccountID || '-';
+        if (pwdAccIdEl) pwdAccIdEl.value = acc.AccountID || '';
+
+        const pwdForm = document.getElementById('change-password-form');
+        if (pwdForm) {
+            pwdForm.reset();
+            pwdForm.querySelectorAll('input').forEach((input) => {
+                input.classList.remove('user-invalid-fallback');
+                input.setCustomValidity('');
+                syncCreateAccountFieldAria(input);
+            });
+        }
+    }
+
+    /**
+     * Bật/tắt hiển thị mật khẩu cho một ô input bất kỳ theo id
+     * @param {string} inputId ID của thẻ input mật khẩu
+     * @param {HTMLElement} toggleBtn Nút bấm tương ứng
+     */
+    function togglePasswordFieldById(inputId, toggleBtn) {
+        const pwdInput = document.getElementById(inputId);
+        if (!pwdInput || !toggleBtn) return;
+
+        const isHidden = pwdInput.type === 'password';
+        pwdInput.type = isHidden ? 'text' : 'password';
+        toggleBtn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+        toggleBtn.setAttribute('aria-label', isHidden ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+        toggleBtn.textContent = isHidden ? 'Ẩn' : 'Hiện';
+    }
+
+    /**
+     * Xử lý thay đổi mật khẩu tài khoản trong màn hình Chi tiết tài khoản
+     * @param {Event} event Sự kiện submit form
+     */
+    async function handleChangeAccountPassword(event) {
+        event.preventDefault();
+        const form = event.currentTarget || document.getElementById('change-password-form');
+        const submitBtn = document.getElementById('btn-submit-change-password');
+
+        try {
+            const accountId = document.getElementById('pwd-account-id')?.value.trim() || '';
+            const newPwdInput = document.getElementById('account-new-password');
+            const confirmPwdInput = document.getElementById('account-confirm-password');
+            const newPassword = newPwdInput ? newPwdInput.value : '';
+            const confirmPassword = confirmPwdInput ? confirmPwdInput.value : '';
+
+            if (!accountId) {
+                showToast('Không xác định được tài khoản cần đổi mật khẩu.', 'error');
+                return;
+            }
+
+            if (confirmPwdInput) {
+                if (newPassword !== confirmPassword) {
+                    confirmPwdInput.setCustomValidity('Mật khẩu xác nhận không khớp.');
+                } else {
+                    confirmPwdInput.setCustomValidity('');
+                }
+            }
+
+            if (form) {
+                const inputs = form.querySelectorAll('input[type="password"], input[type="text"]');
+                let firstInvalid = null;
+                inputs.forEach((el) => {
+                    if (!el.checkValidity()) {
+                        el.classList.add('user-invalid-fallback');
+                        if (!firstInvalid) firstInvalid = el;
+                    } else {
+                        el.classList.remove('user-invalid-fallback');
+                    }
+                    syncCreateAccountFieldAria(el);
+                });
+
+                if (firstInvalid) {
+                    firstInvalid.focus();
+                    showToast(
+                        newPassword !== confirmPassword
+                            ? 'Mật khẩu xác nhận không trùng khớp.'
+                            : 'Mật khẩu mới phải có ít nhất 6 ký tự.',
+                        'warning'
+                    );
+                    return;
+                }
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Đang cập nhật...';
+            }
+
+            const res = await window.PortalAPI.changeAccountPassword(accountId, newPassword);
+            showToast(res.message || 'Đã cập nhật mật khẩu thành công!', 'success');
+
+            if (form) {
+                form.reset();
+                form.querySelectorAll('input').forEach((el) => {
+                    el.classList.remove('user-invalid-fallback');
+                    el.setCustomValidity('');
+                    syncCreateAccountFieldAria(el);
+                });
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi thay đổi mật khẩu:', error.message);
+            showToast(`Không thể đổi mật khẩu: ${error.message}`, 'error');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Cập nhật mật khẩu';
+            }
+        }
     }
 
     /**
@@ -2427,8 +2690,12 @@
 
             const profileTrigger = document.getElementById('user-profile-trigger');
             if (profileTrigger) {
-                profileTrigger.addEventListener('click', () => {
-                    openModal('login-modal');
+                profileTrigger.addEventListener('click', async () => {
+                    const currentUser = AppState.currentUser || window.PortalAPI.getCurrentUser();
+                    const targetId = currentUser?.AccountID || currentUser?.Username;
+                    if (!targetId) return;
+                    await switchTab('tab-accounts');
+                    await openAccountDetailView(targetId);
                 });
             }
 
@@ -2467,25 +2734,50 @@
 
             // 5. Ủy quyền sự kiện (Event Delegation) cho các nút hành động trong bảng
             document.body.addEventListener('click', (e) => {
+                const togglePwdBtn = e.target.closest('[data-toggle-password]');
+                if (togglePwdBtn) {
+                    const targetInputId = togglePwdBtn.getAttribute('data-toggle-password');
+                    if (targetInputId) togglePasswordFieldById(targetInputId, togglePwdBtn);
+                    return;
+                }
+
                 const actionBtn = e.target.closest('[data-action]');
-                if (!actionBtn) return;
+                if (actionBtn) {
+                    const action = actionBtn.getAttribute('data-action');
+                    const claimId = actionBtn.getAttribute('data-claim-id');
 
-                const action = actionBtn.getAttribute('data-action');
-                const claimId = actionBtn.getAttribute('data-claim-id');
+                    if (action === 'view-claim' && claimId) {
+                        openClaimDetailModal(claimId);
+                    } else if (action === 'validate-claim' && claimId) {
+                        handleRunPrevalidation(claimId);
+                    } else if (action === 'submit-insurer' && claimId) {
+                        handleSubmitToInsurer(claimId);
+                    } else if (action === 'view-account-detail') {
+                        const accId = actionBtn.getAttribute('data-account-id');
+                        if (accId) openAccountDetailView(accId);
+                    } else if (action === 'toggle-account-status') {
+                        const accId = actionBtn.getAttribute('data-account-id');
+                        const nextSt = actionBtn.getAttribute('data-next-status');
+                        handleToggleAccountStatus(accId, nextSt);
+                    } else if (action === 'revoke-demo-device') {
+                        const deviceId = actionBtn.getAttribute('data-device-id');
+                        const row = document.querySelector(`[data-demo-device-row="${deviceId}"]`);
+                        if (row) row.remove();
+                        const countEl = document.getElementById('demo-active-devices-count');
+                        if (countEl) {
+                            const remaining = document.querySelectorAll('#demo-devices-table tbody tr').length;
+                            countEl.textContent = String(remaining);
+                        }
+                        showToast(`Đã thu hồi phiên thiết bị ${deviceId} (Demo).`, 'info');
+                    }
+                    return;
+                }
 
-                if (action === 'view-claim' && claimId) {
-                    openClaimDetailModal(claimId);
-                } else if (action === 'validate-claim' && claimId) {
-                    handleRunPrevalidation(claimId);
-                } else if (action === 'submit-insurer' && claimId) {
-                    handleSubmitToInsurer(claimId);
-                } else if (action === 'toggle-account-status') {
-                    const accId = actionBtn.getAttribute('data-account-id');
-                    const nextSt = actionBtn.getAttribute('data-next-status');
-                    handleToggleAccountStatus(accId, nextSt);
-                } else if (action === 'switch-to-account') {
-                    const uname = actionBtn.getAttribute('data-username');
-                    if (uname) performLogin(uname, '123456');
+                // Nhấn trực tiếp vào dòng tài khoản để mở màn hình Chi tiết tài khoản
+                const accountRow = e.target.closest('tr[data-account-row-id]');
+                if (accountRow) {
+                    const accId = accountRow.getAttribute('data-account-row-id');
+                    if (accId) openAccountDetailView(accId);
                 }
             });
 
@@ -2547,12 +2839,33 @@
             document.getElementById('filter-provider-cashless')?.addEventListener('change', () => loadCatalogProviders());
             document.getElementById('btn-filter-policies')?.addEventListener('click', () => loadCatalogPolicies());
 
-            // 9. Phân hệ Quản trị Tài khoản & Màn hình Tạo Tài khoản nội bộ
+            // 9. Phân hệ Cấu hình (Sub-tabs, Quản trị Tài khoản, Chi tiết nhân viên & Đổi mật khẩu)
+            document.querySelectorAll('#tab-accounts .subtab-btn[data-config-subtab]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const subTabId = btn.getAttribute('data-config-subtab');
+                    switchConfigSubTab(subTabId);
+                    if (subTabId === 'subtab-config-accounts') {
+                        showAccountsListView();
+                    }
+                });
+            });
+
             document.getElementById('btn-open-create-account')?.addEventListener('click', () => {
                 showCreateAccountView();
             });
             document.getElementById('btn-back-to-accounts')?.addEventListener('click', () => {
                 showAccountsListView();
+            });
+            document.getElementById('btn-back-from-account-detail')?.addEventListener('click', () => {
+                showAccountsListView();
+            });
+            document.getElementById('btn-detail-toggle-account-status')?.addEventListener('click', async (e) => {
+                const btn = e.currentTarget;
+                const accId = btn.getAttribute('data-account-id');
+                const nextSt = btn.getAttribute('data-next-status');
+                if (!accId || !nextSt) return;
+                await handleToggleAccountStatus(accId, nextSt);
+                await openAccountDetailView(accId);
             });
             document.getElementById('btn-cancel-create-account')?.addEventListener('click', () => {
                 showAccountsListView();
@@ -2609,24 +2922,38 @@
                 });
             }
 
+            const changePasswordForm = document.getElementById('change-password-form');
+            if (changePasswordForm) {
+                changePasswordForm.addEventListener('submit', handleChangeAccountPassword);
+                changePasswordForm.addEventListener('input', (e) => {
+                    if (e.target.matches('input')) {
+                        const newPwd = document.getElementById('account-new-password');
+                        const confirmPwd = document.getElementById('account-confirm-password');
+                        if (newPwd && confirmPwd) {
+                            if (confirmPwd.value && newPwd.value !== confirmPwd.value) {
+                                confirmPwd.setCustomValidity('Mật khẩu xác nhận không khớp.');
+                            } else {
+                                confirmPwd.setCustomValidity('');
+                            }
+                        }
+                        if (e.target.checkValidity()) e.target.classList.remove('user-invalid-fallback');
+                        syncCreateAccountFieldAria(e.target);
+                    }
+                });
+                changePasswordForm.addEventListener('reset', () => {
+                    window.setTimeout(() => {
+                        changePasswordForm.querySelectorAll('input').forEach((el) => {
+                            el.classList.remove('user-invalid-fallback');
+                            el.setCustomValidity('');
+                            syncCreateAccountFieldAria(el);
+                        });
+                    }, 0);
+                });
+            }
+
             document.getElementById('btn-filter-accounts')?.addEventListener('click', () => loadAccountsList());
             document.getElementById('filter-account-role')?.addEventListener('change', () => loadAccountsList());
             document.getElementById('filter-account-status')?.addEventListener('change', () => loadAccountsList());
-
-            document.getElementById('login-form')?.addEventListener('submit', (e) => {
-                e.preventDefault();
-                const uname = document.getElementById('login-username')?.value.trim() || 'admin';
-                const pwd = document.getElementById('login-password')?.value || '123456';
-                performLogin(uname, pwd);
-            });
-
-            document.querySelectorAll('.demo-account-btn').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    const uname = btn.getAttribute('data-username');
-                    const pwd = btn.getAttribute('data-password') || '123456';
-                    if (uname) performLogin(uname, pwd);
-                });
-            });
 
             // 10. Màn hình đăng nhập toàn trang & nút Đăng xuất
             document.getElementById('auth-login-form')?.addEventListener('submit', (e) => {

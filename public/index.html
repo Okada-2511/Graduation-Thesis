@@ -142,17 +142,17 @@
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                            <circle cx="12" cy="7" r="4" />
+                            <circle cx="12" cy="12" r="3" />
+                            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                         </svg>
                     </span>
-                    <span class="nav-title">Tài khoản</span>
+                    <span class="nav-title">Cấu hình</span>
                 </button>
             </nav>
 
             <!-- Thông tin người dùng & nút đăng xuất ở cuối thanh menu -->
             <div class="sidebar-footer">
-                <button type="button" id="user-profile-trigger" class="user-profile-btn" title="Tài khoản">
+                <button type="button" id="user-profile-trigger" class="user-profile-btn" title="Xem chi tiết tài khoản">
                     <div class="user-avatar" id="current-user-avatar">AD</div>
                     <span id="current-user-name" class="user-name">Phan Hồng Phúc</span>
                 </button>
@@ -1048,10 +1048,21 @@
                 </section>
 
                 <!-- ============================================================
-                     5. QUẢN TRỊ TÀI KHOẢN (tab-accounts)
+                     5. CẤU HÌNH HỆ THỐNG (tab-accounts)
                      ============================================================ -->
                 <section id="tab-accounts" class="tab-pane" aria-labelledby="nav-tab-accounts">
-                    <div id="accounts-list-view" class="panel-card">
+                    <div class="subtab-bar" role="tablist" aria-label="Phân mục cấu hình hệ thống">
+                        <button type="button" class="subtab-btn active" role="tab" aria-selected="true"
+                            data-config-subtab="subtab-config-accounts">Tài khoản</button>
+                        <button type="button" class="subtab-btn" role="tab" aria-selected="false"
+                            data-config-subtab="subtab-config-permissions">Phân quyền</button>
+                        <button type="button" class="subtab-btn" role="tab" aria-selected="false"
+                            data-config-subtab="subtab-config-devices">Giám sát thiết bị</button>
+                    </div>
+
+                    <!-- Sub-tab 1: Quản trị tài khoản nội bộ -->
+                    <div id="subtab-config-accounts" class="subtab-pane active">
+                        <div id="accounts-list-view" class="panel-card">
                         <div class="panel-header">
                             <h2 class="panel-title">Danh sách tài khoản</h2>
                             <div class="panel-actions">
@@ -1244,61 +1255,314 @@
                             </aside>
                         </div>
                     </div>
+
+                    <!-- Màn hình Chi tiết tài khoản & Thông tin nhân viên + Đổi mật khẩu -->
+                    <div id="account-detail-view" class="panel-card hidden" aria-labelledby="account-detail-title">
+                        <div class="panel-header">
+                            <div class="account-create-heading">
+                                <div class="account-detail-title-row">
+                                    <h2 id="account-detail-title" class="panel-title">Chi tiết tài khoản</h2>
+                                    <span id="account-detail-status-badge" class="badge badge-active">Hoạt động</span>
+                                </div>
+                                <p id="account-detail-subtitle" class="form-hint">Xem hồ sơ nhân viên liên kết từ bảng Nhân viên và quản lý mật khẩu đăng nhập.</p>
+                            </div>
+                            <div class="panel-actions">
+                                <button type="button" id="btn-detail-toggle-account-status" class="btn btn-danger-ghost btn-sm">
+                                    Khóa tài khoản
+                                </button>
+                                <button type="button" id="btn-back-from-account-detail" class="btn btn-outline btn-sm">
+                                    ← Quay lại danh sách
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="account-detail-layout">
+                            <div class="account-detail-stack">
+                                <!-- Thông tin nhân viên từ bảng Employee -->
+                                <article class="detail-info-card">
+                                    <div class="detail-card-header">
+                                        <div>
+                                            <span class="role-preview-eyebrow">Hồ sơ nhân sự (Bảng Nhân viên)</span>
+                                            <h3 id="emp-detail-fullname" class="detail-card-title">-</h3>
+                                        </div>
+                                        <span id="emp-detail-status-badge" class="badge badge-neutral">-</span>
+                                    </div>
+
+                                    <div id="emp-detail-empty" class="empty-inline-notice hidden">
+                                        Tài khoản hệ thống này hiện chưa được liên kết với hồ sơ nhân viên nào trong bảng Nhân viên.
+                                    </div>
+
+                                    <dl id="emp-detail-grid" class="detail-info-grid">
+                                        <div class="detail-info-item">
+                                            <dt>Mã nhân viên</dt>
+                                            <dd id="emp-detail-id" class="code-pill">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Phòng ban</dt>
+                                            <dd id="emp-detail-department">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Email công ty</dt>
+                                            <dd id="emp-detail-email">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Số điện thoại</dt>
+                                            <dd id="emp-detail-phone">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Vai trò nhân sự</dt>
+                                            <dd id="emp-detail-role">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Trạng thái nhân viên</dt>
+                                            <dd id="emp-detail-status-text">-</dd>
+                                        </div>
+                                    </dl>
+                                </article>
+
+                                <!-- Thông tin tài khoản hệ thống -->
+                                <article class="detail-info-card">
+                                    <div class="detail-card-header">
+                                        <div>
+                                            <span class="role-preview-eyebrow">Tài khoản đăng nhập</span>
+                                            <h3 class="detail-card-title">Thông tin truy cập Portal</h3>
+                                        </div>
+                                        <span id="acc-detail-role-badge" class="badge badge-purple">-</span>
+                                    </div>
+
+                                    <dl class="detail-info-grid">
+                                        <div class="detail-info-item">
+                                            <dt>Mã tài khoản</dt>
+                                            <dd id="acc-detail-id" class="code-pill">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Tên đăng nhập</dt>
+                                            <dd><strong id="acc-detail-username">-</strong></dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Email tài khoản</dt>
+                                            <dd id="acc-detail-email">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Vai trò hệ thống</dt>
+                                            <dd id="acc-detail-role-desc">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Ngày tạo</dt>
+                                            <dd id="acc-detail-created-at">-</dd>
+                                        </div>
+                                        <div class="detail-info-item">
+                                            <dt>Đăng nhập gần nhất</dt>
+                                            <dd id="acc-detail-last-login">-</dd>
+                                        </div>
+                                    </dl>
+                                </article>
+                            </div>
+
+                            <!-- Cột phải: Đổi mật khẩu -->
+                            <aside class="account-create-sidebar" aria-label="Thay đổi mật khẩu tài khoản">
+                                <div class="role-preview-card">
+                                    <div class="role-preview-header">
+                                        <span class="role-preview-eyebrow">Bảo mật tài khoản</span>
+                                        <h3 class="role-preview-title">Thay đổi mật khẩu</h3>
+                                    </div>
+                                    <p class="role-preview-desc">
+                                        Đặt lại mật khẩu mới cho tài khoản <strong id="pwd-target-username">-</strong>. Mật khẩu được băm SHA-256 trước khi lưu vào cơ sở dữ liệu.
+                                    </p>
+
+                                    <form id="change-password-form" class="portal-form" novalidate>
+                                        <input type="hidden" id="pwd-account-id" name="accountId" value="" />
+
+                                        <div class="form-field">
+                                            <label for="account-new-password" class="form-label">Mật khẩu mới <span
+                                                    class="required" aria-hidden="true">*</span></label>
+                                            <div class="password-input-wrap">
+                                                <input type="password" id="account-new-password" name="newPassword"
+                                                    class="form-input" placeholder="Tối thiểu 6 ký tự"
+                                                    autocomplete="new-password" minlength="6"
+                                                    data-error="account-new-password-error" aria-invalid="false"
+                                                    required />
+                                                <button type="button" class="password-toggle-btn"
+                                                    data-toggle-password="account-new-password" aria-pressed="false"
+                                                    aria-label="Hiện mật khẩu mới">Hiện</button>
+                                            </div>
+                                            <span id="account-new-password-error" class="form-error-msg">Mật khẩu mới phải có ít nhất 6 ký tự.</span>
+                                        </div>
+
+                                        <div class="form-field mt-12">
+                                            <label for="account-confirm-password" class="form-label">Xác nhận mật khẩu mới <span
+                                                    class="required" aria-hidden="true">*</span></label>
+                                            <div class="password-input-wrap">
+                                                <input type="password" id="account-confirm-password" name="confirmPassword"
+                                                    class="form-input" placeholder="Nhập lại mật khẩu mới"
+                                                    autocomplete="new-password" minlength="6"
+                                                    data-error="account-confirm-password-error" aria-invalid="false"
+                                                    required />
+                                                <button type="button" class="password-toggle-btn"
+                                                    data-toggle-password="account-confirm-password" aria-pressed="false"
+                                                    aria-label="Hiện xác nhận mật khẩu">Hiện</button>
+                                            </div>
+                                            <span id="account-confirm-password-error" class="form-error-msg">Mật khẩu xác nhận không khớp.</span>
+                                        </div>
+
+                                        <div class="form-actions mt-16">
+                                            <button type="reset" class="btn btn-outline btn-sm">Xóa nhập</button>
+                                            <button type="submit" id="btn-submit-change-password" class="btn btn-primary btn-sm">Cập nhật mật khẩu</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </aside>
+                        </div>
+                    </div>
+                    </div>
+
+                    <!-- Sub-tab 2: Phân quyền (Demo) -->
+                    <div id="subtab-config-permissions" class="subtab-pane panel-card">
+                        <div class="panel-header">
+                            <div class="account-create-heading">
+                                <div class="account-detail-title-row">
+                                    <h2 class="panel-title">Ma trận phân quyền nội bộ</h2>
+                                    <span class="badge badge-warning">Bản xem trước (Demo)</span>
+                                </div>
+                                <p class="form-hint">Tổng quan quyền truy cập các phân hệ theo từng vai trò nhân sự trong Keigo / Affina Portal.</p>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Phân hệ / Chức năng</th>
+                                        <th class="text-center">Quản trị viên</th>
+                                        <th class="text-center">Nhân viên danh mục</th>
+                                        <th class="text-center">Thẩm định sơ bộ</th>
+                                        <th class="text-center">Thẩm định cao cấp</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td><strong>Tổng quan &amp; Báo cáo KPI</strong></td>
+                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Xem</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Xem</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Xem</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td><strong>Tiếp nhận &amp; Nộp hồ sơ mới</strong></td>
+                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Tạo &amp; Xem</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Tạo &amp; Xem</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Tạo &amp; Xem</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td><strong>Thẩm định sơ bộ &amp; Kiểm tra chứng từ</strong></td>
+                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
+                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Thực hiện</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Thực hiện</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td><strong>Phê duyệt bồi thường giá trị cao</strong></td>
+                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
+                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
+                                        <td class="text-center"><span class="perm-deny">— Giới hạn</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Phê duyệt</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td><strong>Quản trị Danh mục (CSYT, Đối tác, HĐ)</strong></td>
+                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Chỉ xem</span></td>
+                                        <td class="text-center"><span class="perm-check">✓ Chỉ xem</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td><strong>Cấu hình hệ thống &amp; Tài khoản nội bộ</strong></td>
+                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
+                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
+                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
+                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Sub-tab 3: Giám sát thiết bị (Demo) -->
+                    <div id="subtab-config-devices" class="subtab-pane panel-card">
+                        <div class="panel-header">
+                            <div class="account-create-heading">
+                                <div class="account-detail-title-row">
+                                    <h2 class="panel-title">Giám sát thiết bị &amp; Phiên đăng nhập</h2>
+                                    <span class="badge badge-warning">Bản xem trước (Demo)</span>
+                                </div>
+                                <p class="form-hint">Theo dõi các thiết bị nội bộ đang kết nối vào Portal và thu hồi phiên khi phát hiện bất thường.</p>
+                            </div>
+                        </div>
+
+                        <div class="config-kpi-strip">
+                            <div class="config-mini-stat">
+                                <span class="config-mini-label">Thiết bị đang hoạt động</span>
+                                <strong class="config-mini-value" id="demo-active-devices-count">3</strong>
+                            </div>
+                            <div class="config-mini-stat">
+                                <span class="config-mini-label">Phiên đăng nhập 24h qua</span>
+                                <strong class="config-mini-value">12</strong>
+                            </div>
+                            <div class="config-mini-stat">
+                                <span class="config-mini-label">Cảnh báo bảo mật</span>
+                                <strong class="config-mini-value">0</strong>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="data-table" id="demo-devices-table">
+                                <thead>
+                                    <tr>
+                                        <th>Tài khoản</th>
+                                        <th>Thiết bị &amp; Trình duyệt</th>
+                                        <th>Địa chỉ IP</th>
+                                        <th>Hoạt động cuối</th>
+                                        <th>Trạng thái</th>
+                                        <th class="text-right">Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr data-demo-device-row="DEV-01">
+                                        <td><strong>admin</strong> (Phan Hồng Phúc)</td>
+                                        <td>Windows 11 · Chrome 131</td>
+                                        <td><span class="code-pill">10.24.18.42</span></td>
+                                        <td>Vừa xong (Phiên hiện tại)</td>
+                                        <td><span class="badge badge-active">Đang hoạt động</span></td>
+                                        <td class="text-right"><span class="text-muted">Phiên hiện tại</span></td>
+                                    </tr>
+                                    <tr data-demo-device-row="DEV-02">
+                                        <td><strong>claims</strong> (Okada)</td>
+                                        <td>macOS 15 · Edge 130</td>
+                                        <td><span class="code-pill">10.24.19.105</span></td>
+                                        <td>14 phút trước</td>
+                                        <td><span class="badge badge-active">Đang hoạt động</span></td>
+                                        <td class="text-right">
+                                            <button type="button" class="btn btn-danger-ghost btn-sm"
+                                                data-action="revoke-demo-device" data-device-id="DEV-02">Thu hồi phiên</button>
+                                        </td>
+                                    </tr>
+                                    <tr data-demo-device-row="DEV-03">
+                                        <td><strong>senior_tuan</strong> (Nguyễn Minh Tuấn)</td>
+                                        <td>Windows 11 · Chrome 131</td>
+                                        <td><span class="code-pill">10.24.20.88</span></td>
+                                        <td>1 giờ trước</td>
+                                        <td><span class="badge badge-active">Đang hoạt động</span></td>
+                                        <td class="text-right">
+                                            <button type="button" class="btn btn-danger-ghost btn-sm"
+                                                data-action="revoke-demo-device" data-device-id="DEV-03">Thu hồi phiên</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </section>
             </main>
-        </div>
-    </div>
-
-    <!-- ====================================================================
-         MODAL ĐĂNG NHẬP (#login-modal)
-         ==================================================================== -->
-    <div id="login-modal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-        aria-labelledby="login-modal-title">
-        <div class="modal-container modal-md">
-            <div class="modal-header">
-                <h2 id="login-modal-title" class="modal-title">Đăng nhập</h2>
-                <button type="button" id="btn-close-login-modal" class="modal-close-btn" data-close-modal="login-modal"
-                    aria-label="Đóng">✕</button>
-            </div>
-
-            <div class="modal-body">
-                <form id="login-form" class="portal-form">
-                    <div id="login-error-msg" class="alert-error hidden"></div>
-
-                    <div class="form-field">
-                        <label for="login-username" class="form-label">Tên đăng nhập <span
-                                class="required">*</span></label>
-                        <input type="text" id="login-username" name="username" class="form-input" value="admin"
-                            required />
-                    </div>
-
-                    <div class="form-field mt-12">
-                        <label for="login-password" class="form-label">Mật khẩu <span class="required">*</span></label>
-                        <input type="password" id="login-password" name="password" class="form-input" value="123456"
-                            required />
-                    </div>
-
-                    <div class="form-actions mt-16">
-                        <button type="button" class="btn btn-outline" data-close-modal="login-modal">Hủy</button>
-                        <button type="submit" id="btn-submit-login" class="btn btn-primary">Đăng nhập</button>
-                    </div>
-                </form>
-
-                <div class="demo-accounts-box">
-                    <div class="demo-accounts-title">Tài khoản mẫu:</div>
-                    <div class="demo-accounts-grid">
-                        <button type="button" class="demo-account-btn" data-username="admin" data-password="123456">
-                            <strong>admin</strong><span>Quản trị viên</span>
-                        </button>
-                        <button type="button" class="demo-account-btn" data-username="claims" data-password="123456">
-                            <strong>claims</strong><span>Thẩm định</span>
-                        </button>
-                        <button type="button" class="demo-account-btn" data-username="catalog" data-password="123456">
-                            <strong>catalog</strong><span>Danh mục</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
         </div>
     </div>
 

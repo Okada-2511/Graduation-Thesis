@@ -536,6 +536,48 @@
         },
 
         /**
+         * Lấy thông tin chi tiết một tài khoản kèm hồ sơ nhân viên (/api/auth/accounts/:id)
+         * @param {string} accountId Mã tài khoản hoặc Username
+         * @returns {Promise<Object>}
+         */
+        async getAccountById(accountId) {
+            try {
+                const res = await this.request(`/api/auth/accounts/${encodeURIComponent(accountId)}`, {
+                    method: 'GET'
+                });
+                const account = normalizeRecord(res.account || res.data);
+                return {
+                    success: true,
+                    data: account
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Thay đổi mật khẩu tài khoản (/api/auth/accounts/:id/password)
+         * @param {string} accountId Mã tài khoản hoặc Username
+         * @param {string} newPassword Mật khẩu mới
+         * @returns {Promise<Object>}
+         */
+        async changeAccountPassword(accountId, newPassword) {
+            try {
+                const res = await this.request(`/api/auth/accounts/${encodeURIComponent(accountId)}/password`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ newPassword, password: newPassword })
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã cập nhật mật khẩu thành công.',
+                    data: res.data || null
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
          * Lấy danh sách vai trò (/api/auth/roles)
          * @returns {Promise<Object>}
          */

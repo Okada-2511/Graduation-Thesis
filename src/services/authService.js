@@ -89,6 +89,11 @@ function normalizeAccountRecord(row) {
         username;
     const phone = row.Phone || row.phone || null;
     const department = row.Department || row.department || null;
+    const employeeFullName = row.employee_fullname || row.EmployeeFullName || fullName;
+    const employeeEmail = row.employee_email || row.EmployeeEmail || email;
+    const employeeStatus = row.employee_status || row.EmployeeStatus || row.employeestatus || null;
+    const employeeRoleId = row.employee_role_id || row.EmployeeRoleID || roleId;
+    const employeeRoleName = row.employee_rolename || row.EmployeeRoleName || roleName;
     const accountStatus = row.AccountStatus || row.accountstatus || 'ACTIVE';
     const createdAt = row.CreatedAt || row.createdat || null;
     const lastLogin = row.LastLogin || row.lastlogin || null;
@@ -102,11 +107,13 @@ function normalizeAccountRecord(row) {
     const employeeObj = employeeId
         ? {
             EmployeeID: employeeId,
-            FullName: fullName,
-            Email: email,
+            FullName: employeeFullName,
+            Email: employeeEmail,
             Phone: phone,
             Department: department,
-            RoleID: roleId
+            EmployeeStatus: employeeStatus,
+            RoleID: employeeRoleId,
+            RoleName: employeeRoleName
         }
         : null;
 
@@ -284,12 +291,18 @@ async function getAccountById(accountId) {
                 a.account_id, a.username, a.email, a.role_id,
                 a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
                 r.rolename, r.roledescription,
-                COALESCE(e.fullname,a.username) AS fullname,
+                COALESCE(e.fullname, a.username) AS fullname,
+                e.fullname AS employee_fullname,
+                e.email AS employee_email,
                 e.phone AS phone,
-                e.department
+                e.department,
+                e.employeestatus AS employee_status,
+                e.role_id AS employee_role_id,
+                er.rolename AS employee_rolename
             FROM account a
             LEFT JOIN role r ON a.role_id = r.role_id
             LEFT JOIN employee e ON a.employee_id = e.employee_id
+            LEFT JOIN role er ON e.role_id = er.role_id
             WHERE a.account_id = $1 OR LOWER(a.username) = LOWER($1)
             LIMIT 1;
         `;
@@ -524,6 +537,48 @@ async function listInternalEmployees() {
     }
 }
 
+/**
+ * Cập nhật mật khẩu cho tài khoản trong bảng Account của PostgreSQL
+ * @param {string} accountId Mã tài khoản hoặc Username
+ * @param {string} newPassword Mật khẩu mới (tối thiểu 6 ký tự)
+ * @returns {Promise<Object>}
+ */
+async function changeAccountPassword(accountId, newPassword) {
+    try {
+        const cleanId = String(accountId || '').trim();
+        const rawPassword = String(newPassword || '');
+
+        if (!cleanId) {
+            throw createHttpError('Thiếu mã tài khoản cần đổi mật khẩu.', 400);
+        }
+
+        if (rawPassword.length < 6) {
+            throw createHttpError('Mật khẩu mới phải có ít nhất 6 ký tự.', 400);
+        }
+
+        const hashedPassword = hashPassword(rawPassword);
+        const updateSql = `
+            UPDATE account
+            SET password = $1
+            WHERE account_id = $2 OR LOWER(username) = LOWER($2)
+            RETURNING account_id, username;
+        `;
+
+        const result = await db.query(updateSql, [hashedPassword, cleanId]);
+        if (result.rowCount === 0) {
+            throw createHttpError(`Không tìm thấy tài khoản với mã: ${cleanId}`, 404);
+        }
+
+        return {
+            AccountID: result.rows[0].account_id,
+            Username: result.rows[0].username
+        };
+    } catch (error) {
+        console.error('Lỗi trong changeAccountPassword:', error.message);
+        throw error;
+    }
+}
+
 module.exports = {
     hashPassword,
     verifyPassword,
@@ -534,6 +589,7 @@ module.exports = {
     listAccounts,
     createAccount,
     updateAccountStatus,
+    changeAccountPassword,
     listRoles,
     listInternalEmployees
 };

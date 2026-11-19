@@ -9,6 +9,7 @@ const router = express.Router();
 const authService = require('../services/authService');
 const { authenticate, optionalAuthenticate, authorizeRoles } = require('../middlewares/authMiddleware');
 
+
 /**
  * POST /api/auth/login
  * Đăng nhập hệ thống bằng Username/Password hoặc chuyển đổi nhanh tài khoản Demo
@@ -234,5 +235,36 @@ router.patch('/accounts/:id/status', handleUpdateAccountStatus);
  * Hỗ trợ thêm phương thức PUT tương đương PATCH để tương thích tối đa với Client
  */
 router.put('/accounts/:id/status', handleUpdateAccountStatus);
+
+/**
+ * Hàm xử lý đổi mật khẩu tài khoản
+ */
+async function handleChangeAccountPassword(req, res, next) {
+    try {
+        const accountId = req.params.id;
+        const newPassword = req.body?.newPassword || req.body?.password || '';
+        const updated = await authService.changeAccountPassword(accountId, newPassword);
+
+        res.json({
+            success: true,
+            message: `Đã cập nhật mật khẩu cho tài khoản "${updated.Username}" thành công.`,
+            data: updated
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/**
+ * PATCH /api/auth/accounts/:id/password
+ * Thay đổi mật khẩu tài khoản
+ */
+router.patch('/accounts/:id/password', handleChangeAccountPassword);
+
+/**
+ * PUT /api/auth/accounts/:id/password
+ * Hỗ trợ thêm phương thức PUT tương đương PATCH
+ */
+router.put('/accounts/:id/password', handleChangeAccountPassword);
 
 module.exports = router;

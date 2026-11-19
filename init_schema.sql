@@ -71,6 +71,7 @@ CREATE TABLE Employee (
     Phone VARCHAR(20) NOT NULL,
     Department VARCHAR(50) NOT NULL,
     EmployeeStatus VARCHAR(50) NOT NULL,
+    address varchar(255) not null,
     CONSTRAINT pk_employee PRIMARY KEY (EmployeeID),
     CONSTRAINT fk_employee_role FOREIGN KEY (RoleID) 
         REFERENCES Role(RoleID) ON DELETE NO ACTION ON UPDATE NO ACTION
