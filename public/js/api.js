@@ -866,6 +866,31 @@
             } catch (error) {
                 throw error;
             }
+        },
+
+        /**
+         * Lấy chi tiết đầy đủ một hợp đồng bảo hiểm kèm thông tin khách hàng, DNBH và hồ sơ liên quan (/api/catalogs/policies/:id)
+         * @param {string} policyId Mã hợp đồng bảo hiểm
+         * @returns {Promise<Object>}
+         */
+        async getPolicyById(policyId) {
+            try {
+                const res = await this.request(`/api/catalogs/policies/${encodeURIComponent(policyId)}`, {
+                    method: 'GET'
+                });
+                const raw = res.data || {};
+                return {
+                    success: true,
+                    data: {
+                        policy: normalizeRecord(raw.policy || {}),
+                        customer: normalizeRecord(raw.customer || {}),
+                        insurer: normalizeRecord(raw.insurer || {}),
+                        claims: Array.isArray(raw.claims) ? raw.claims.map(normalizeRecord) : []
+                    }
+                };
+            } catch (error) {
+                throw error;
+            }
         }
     };
 

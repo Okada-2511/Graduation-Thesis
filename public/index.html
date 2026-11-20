@@ -1012,37 +1012,188 @@
                     </div>
 
                     <!-- Hợp đồng bảo hiểm -->
-                    <div id="subtab-policies" class="subtab-pane panel-card">
-                        <div class="filter-bar">
-                            <div class="filter-group filter-group-grow">
-                                <input type="text" id="filter-policy-keyword" class="form-input"
-                                    placeholder="Tìm theo số hợp đồng hoặc khách hàng..." />
+                    <div id="subtab-policies" class="subtab-pane">
+                        <!-- Danh sách hợp đồng -->
+                        <div id="policies-list-view" class="panel-card">
+                            <div class="filter-bar">
+                                <div class="filter-group filter-group-grow">
+                                    <input type="text" id="filter-policy-keyword" class="form-input"
+                                        placeholder="Tìm theo số hợp đồng hoặc khách hàng..."
+                                        aria-label="Tìm theo số hợp đồng hoặc khách hàng" />
+                                </div>
+                                <div class="filter-actions">
+                                    <button type="button" id="btn-filter-policies"
+                                        class="btn btn-secondary btn-sm">Tìm</button>
+                                </div>
                             </div>
-                            <div class="filter-actions">
-                                <button type="button" id="btn-filter-policies"
-                                    class="btn btn-secondary btn-sm">Tìm</button>
+
+                            <div class="table-responsive">
+                                <table class="data-table" id="catalog-policies-table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Số hợp đồng</th>
+                                            <th scope="col">Khách hàng</th>
+                                            <th scope="col">Đơn vị bảo hiểm</th>
+                                            <th scope="col">Hiệu lực</th>
+                                            <th scope="col">Trạng thái</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="catalog-policies-tbody">
+                                        <tr>
+                                            <td colspan="5" class="text-center text-muted">Đang tải...</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div id="policies-pagination" class="pagination-bar hidden" aria-label="Phân trang hợp đồng">
                             </div>
                         </div>
 
-                        <div class="table-responsive">
-                            <table class="data-table" id="catalog-policies-table">
-                                <thead>
-                                    <tr>
-                                        <th>Số hợp đồng</th>
-                                        <th>Khách hàng</th>
-                                        <th>Đơn vị bảo hiểm</th>
-                                        <th>Hiệu lực</th>
-                                        <th>Trạng thái</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="catalog-policies-tbody">
-                                    <tr>
-                                        <td colspan="5" class="text-center text-muted">Đang tải...</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                        <div id="policies-pagination" class="pagination-bar hidden" aria-label="Phân trang hợp đồng">
+                        <!-- Màn hình Chi tiết Hợp đồng & Khách hàng toàn vùng làm việc -->
+                        <div id="policy-detail-view" class="policy-detail-workspace hidden"
+                            aria-labelledby="policy-detail-title">
+                            <!-- Thanh điều hướng gọn nhẹ: nút mũi tên quay lại + tên hợp đồng + trạng thái -->
+                            <div class="policy-detail-bar">
+                                <button type="button" id="btn-back-to-policies" class="btn-icon-back"
+                                    aria-label="Quay lại danh sách hợp đồng" title="Quay lại danh sách">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                                        aria-hidden="true">
+                                        <line x1="19" y1="12" x2="5" y2="12" />
+                                        <polyline points="12 19 5 12 12 5" />
+                                    </svg>
+                                </button>
+                                <h2 id="policy-detail-title" class="policy-detail-heading" tabindex="-1">
+                                    Hợp đồng <span id="policy-detail-number">-</span>
+                                </h2>
+                                <span id="policy-detail-status-badge" class="badge badge-active">-</span>
+                            </div>
+
+                            <!-- Lưới 3 thẻ thông tin: Hợp đồng | Khách hàng | Đơn vị bảo hiểm -->
+                            <div class="claim-info-grid-3">
+                                <!-- Thẻ 1: Thông tin Hợp đồng Bảo hiểm -->
+                                <article class="panel-card detail-info-card">
+                                    <div class="detail-info-card-header">
+                                        <span class="detail-card-badge">1</span>
+                                        <h3 class="detail-info-card-title">Thông tin Hợp đồng</h3>
+                                    </div>
+                                    <dl class="detail-dl">
+                                        <div class="detail-row">
+                                            <dt>Số hợp đồng:</dt>
+                                            <dd><strong id="pol-detail-policy-number">-</strong></dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Số HĐ tại DNBH:</dt>
+                                            <dd><span id="pol-detail-insurer-policy-number" class="code-pill">-</span></dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Thời hạn hiệu lực:</dt>
+                                            <dd id="pol-detail-period">-</dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Trạng thái:</dt>
+                                            <dd id="pol-detail-status">-</dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Đồng bộ gần nhất:</dt>
+                                            <dd id="pol-detail-last-synced">-</dd>
+                                        </div>
+                                    </dl>
+                                </article>
+
+                                <!-- Thẻ 2: Thông tin Khách hàng / Người được bảo hiểm -->
+                                <article class="panel-card detail-info-card">
+                                    <div class="detail-info-card-header">
+                                        <span class="detail-card-badge">2</span>
+                                        <h3 class="detail-info-card-title">Thông tin Khách hàng</h3>
+                                    </div>
+                                    <dl class="detail-dl">
+                                        <div class="detail-row">
+                                            <dt>Họ và tên:</dt>
+                                            <dd><strong id="pol-detail-customer-name">-</strong></dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Ngày sinh:</dt>
+                                            <dd id="pol-detail-customer-dob">-</dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>CCCD / Định danh:</dt>
+                                            <dd><span id="pol-detail-customer-identity" class="code-pill">-</span></dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Số điện thoại:</dt>
+                                            <dd id="pol-detail-customer-phone">-</dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Email:</dt>
+                                            <dd id="pol-detail-customer-email">-</dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Địa chỉ:</dt>
+                                            <dd id="pol-detail-customer-address">-</dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Đồng thuận NĐ13:</dt>
+                                            <dd id="pol-detail-customer-consent">-</dd>
+                                        </div>
+                                    </dl>
+                                </article>
+
+                                <!-- Thẻ 3: Thông tin Doanh nghiệp Bảo hiểm đối tác -->
+                                <article class="panel-card detail-info-card">
+                                    <div class="detail-info-card-header">
+                                        <span class="detail-card-badge">3</span>
+                                        <h3 class="detail-info-card-title">Đơn vị Bảo hiểm</h3>
+                                    </div>
+                                    <dl class="detail-dl">
+                                        <div class="detail-row">
+                                            <dt>Đơn vị bảo hiểm:</dt>
+                                            <dd><strong id="pol-detail-insurer-name">-</strong></dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Mã đối tác:</dt>
+                                            <dd><span id="pol-detail-insurer-code" class="code-pill">-</span></dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Email nghiệp vụ:</dt>
+                                            <dd id="pol-detail-insurer-email">-</dd>
+                                        </div>
+                                        <div class="detail-row">
+                                            <dt>Trạng thái:</dt>
+                                            <dd id="pol-detail-insurer-status">-</dd>
+                                        </div>
+                                    </dl>
+                                </article>
+                            </div>
+
+                            <!-- Bảng Hồ sơ bồi thường liên quan thuộc hợp đồng -->
+                            <div class="panel-card">
+                                <div class="panel-header">
+                                    <h3 class="panel-title">
+                                        Hồ sơ bồi thường liên quan
+                                        <span id="policy-detail-claims-count" class="badge badge-neutral">0</span>
+                                    </h3>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="data-table" id="policy-detail-claims-table">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Mã hồ sơ</th>
+                                                <th scope="col">Loại hình</th>
+                                                <th scope="col">Ngày nộp</th>
+                                                <th scope="col" class="text-right">Số tiền yêu cầu</th>
+                                                <th scope="col">Trạng thái</th>
+                                                <th scope="col" class="text-right">Thao tác</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="policy-detail-claims-tbody">
+                                            <tr>
+                                                <td colspan="6" class="text-center text-muted">Hợp đồng này chưa có hồ sơ bồi thường nào.</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </section>

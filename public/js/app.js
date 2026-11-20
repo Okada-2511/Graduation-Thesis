@@ -27,6 +27,8 @@
         providers: [],
         insurers: [],
         policies: [],
+        selectedPolicyDetail: null,
+        lastPolicyTriggerEl: null,
         accounts: [],
         selectedAccountDetail: null,
         roles: [],
@@ -350,6 +352,7 @@
             } else if (tabId === 'tab-new-claim') {
                 await prepareNewClaimForm();
             } else if (tabId === 'tab-catalogs') {
+                showPoliciesListView();
                 await loadAllCatalogs();
             } else if (tabId === 'tab-accounts') {
                 switchConfigSubTab('subtab-config-accounts');
@@ -375,6 +378,9 @@
             document.querySelectorAll('#tab-catalogs .subtab-pane').forEach((pane) => {
                 pane.classList.toggle('active', pane.id === subTabId);
             });
+            if (subTabId === 'subtab-policies') {
+                showPoliciesListView();
+            }
         } catch (error) {
             console.error('[PortalApp] Lỗi chuyển sub-tab danh mục:', error.message);
         }
@@ -1937,24 +1943,203 @@
         const meta = getPaginatedSlice(policies, 'policies');
 
         tbody.innerHTML = meta.pageItems
-            .map(
-                (pol) => `
-                <tr>
-                    <td><strong>${escapeHtml(pol.PolicyNumber)}</strong></td>
+            .map((pol) => {
+                const policyId = escapeHtml(String(pol.PolicyID || pol.policy_id || '').trim());
+                const policyNumber = escapeHtml(pol.PolicyNumber || policyId || '-');
+                const isEffective = String(pol.PolicyStatus || '').toUpperCase() === 'EFFECTIVE';
+                return `
+                <tr class="clickable-row" data-policy-row-id="${policyId}">
+                    <td>
+                        <button
+                            type="button"
+                            class="table-row-link-btn"
+                            data-action="view-policy-detail"
+                            data-policy-id="${policyId}"
+                            aria-label="Xem chi tiết hợp đồng ${policyNumber}"
+                        >
+                            ${policyNumber}
+                        </button>
+                    </td>
                     <td>${escapeHtml(pol.CustomerName || '-')}</td>
                     <td>${escapeHtml(pol.InsurerName || '-')}</td>
                     <td>${formatDate(pol.StartDate)} - ${formatDate(pol.EndDate)}</td>
                     <td>
-                        <span class="badge ${pol.PolicyStatus === 'EFFECTIVE' ? 'badge-active' : 'badge-warning'}">
-                            ${pol.PolicyStatus === 'EFFECTIVE' ? 'Còn hiệu lực' : escapeHtml(pol.PolicyStatus || 'Hiệu lực')}
+                        <span class="badge ${isEffective ? 'badge-active' : 'badge-warning'}">
+                            ${isEffective ? 'Còn hiệu lực' : escapeHtml(pol.PolicyStatus || 'Hiệu lực')}
                         </span>
                     </td>
                 </tr>
-            `
-            )
+            `;
+            })
             .join('');
 
         renderPaginationControls('policies-pagination', 'policies', meta, renderPoliciesTable);
+    }
+
+    /**
+     * Quay lại màn hình Danh sách Hợp đồng trong tab Danh mục -> Hợp đồng
+     */
+    function showPoliciesListView() {
+        try {
+            const listView = document.getElementById('policies-list-view');
+            const detailView = document.getElementById('policy-detail-view');
+            if (detailView) detailView.classList.add('hidden');
+            if (listView) listView.classList.remove('hidden');
+
+            if (AppState.lastPolicyTriggerEl && document.contains(AppState.lastPolicyTriggerEl)) {
+                AppState.lastPolicyTriggerEl.focus();
+            }
+            AppState.lastPolicyTriggerEl = null;
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi quay lại danh sách hợp đồng:', error.message);
+        }
+    }
+
+    /**
+     * Mở màn hình Chi tiết Hợp đồng & Thông tin Khách hàng từ PostgreSQL
+     * @param {string} policyId Mã hợp đồng bảo hiểm
+     * @param {HTMLElement|null} [triggerEl=null] Phần tử đã kích hoạt để khôi phục focus khi quay lại
+     */
+    async function openPolicyDetailView(policyId, triggerEl = null) {
+        try {
+            const cleanId = String(policyId || '').trim();
+            if (!cleanId) return;
+
+            AppState.lastPolicyTriggerEl = triggerEl || document.activeElement || null;
+
+            const res = await window.PortalAPI.getPolicyById(cleanId);
+            const detail = res.data;
+            if (!detail || !detail.policy || !detail.policy.PolicyID) {
+                showToast('Không tìm thấy thông tin chi tiết hợp đồng.', 'warning');
+                return;
+            }
+
+            AppState.selectedPolicyDetail = detail;
+            renderPolicyDetailView(detail);
+
+            const listView = document.getElementById('policies-list-view');
+            const detailView = document.getElementById('policy-detail-view');
+            if (listView) listView.classList.add('hidden');
+            if (detailView) detailView.classList.remove('hidden');
+
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            const titleEl = document.getElementById('policy-detail-title');
+            if (titleEl) {
+                titleEl.focus({ preventScroll: true });
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi tải chi tiết hợp đồng:', error.message);
+            showToast(`Không thể tải chi tiết hợp đồng: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Đổ dữ liệu chi tiết Hợp đồng, Khách hàng, DNBH và Hồ sơ bồi thường liên quan lên giao diện
+     * @param {Object} detail Dữ liệu chi tiết từ API ({ policy, customer, insurer, claims })
+     */
+    function renderPolicyDetailView(detail) {
+        try {
+            if (!detail) return;
+            const pol = detail.policy || {};
+            const cust = detail.customer || {};
+            const ins = detail.insurer || {};
+            const claims = Array.isArray(detail.claims) ? detail.claims : [];
+
+            const setText = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val !== null && val !== undefined && val !== '' ? String(val) : '-';
+            };
+
+            const isEffective = String(pol.PolicyStatus || '').toUpperCase() === 'EFFECTIVE';
+            const policyStatusLabel = isEffective ? 'Còn hiệu lực' : (pol.PolicyStatus || 'Chưa xác định');
+            const policyStatusClass = isEffective ? 'badge-active' : 'badge-warning';
+
+            // 1. Thanh tiêu đề gọn nhẹ
+            setText('policy-detail-number', pol.PolicyNumber || pol.PolicyID);
+
+            const statusBadgeEl = document.getElementById('policy-detail-status-badge');
+            if (statusBadgeEl) {
+                statusBadgeEl.className = `badge ${policyStatusClass}`;
+                statusBadgeEl.textContent = policyStatusLabel;
+            }
+
+            // 2. Thẻ 1: Thông tin Hợp đồng
+            setText('pol-detail-policy-number', pol.PolicyNumber);
+            setText('pol-detail-insurer-policy-number', pol.InsurerPolicyNumber);
+            setText('pol-detail-period', `${formatDate(pol.StartDate)} → ${formatDate(pol.EndDate)}`);
+            setText('pol-detail-last-synced', pol.LastSyncedAt ? formatDate(pol.LastSyncedAt, true) : 'Chưa đồng bộ');
+
+            const polStatusEl = document.getElementById('pol-detail-status');
+            if (polStatusEl) {
+                polStatusEl.innerHTML = `<span class="badge ${policyStatusClass}">${escapeHtml(policyStatusLabel)}</span>`;
+            }
+
+            // 3. Thẻ 2: Thông tin Khách hàng
+            setText('pol-detail-customer-name', cust.FullName);
+            setText('pol-detail-customer-dob', cust.DateOfBirth ? formatDate(cust.DateOfBirth) : '-');
+            setText('pol-detail-customer-identity', cust.IdentityNumber);
+            setText('pol-detail-customer-phone', cust.Phone);
+            setText('pol-detail-customer-email', cust.Email);
+            setText('pol-detail-customer-address', cust.Address);
+
+            const consentEl = document.getElementById('pol-detail-customer-consent');
+            if (consentEl) {
+                if (cust.ConsentAt) {
+                    const verText = cust.ConsentVersion ? ` (${escapeHtml(cust.ConsentVersion)})` : '';
+                    consentEl.innerHTML = `<span class="badge badge-active">Đã đồng thuận${verText}</span>`;
+                } else {
+                    consentEl.innerHTML = '<span class="badge badge-neutral">Chưa ghi nhận</span>';
+                }
+            }
+
+            // 4. Thẻ 3: Thông tin Doanh nghiệp Bảo hiểm
+            setText('pol-detail-insurer-name', ins.InsurerName);
+            setText('pol-detail-insurer-code', ins.InsurerCode);
+            setText('pol-detail-insurer-email', ins.ContactEmail);
+
+            const insStatusEl = document.getElementById('pol-detail-insurer-status');
+            if (insStatusEl) {
+                const insActive = String(ins.InsurerStatus || '').toUpperCase() === 'ACTIVE';
+                insStatusEl.innerHTML = `<span class="badge ${insActive ? 'badge-active' : 'badge-neutral'}">${insActive ? 'Hoạt động' : escapeHtml(ins.InsurerStatus || '-')}</span>`;
+            }
+
+            // 5. Bảng Hồ sơ bồi thường liên quan thuộc hợp đồng
+            setText('policy-detail-claims-count', String(claims.length));
+            const claimsTbody = document.getElementById('policy-detail-claims-tbody');
+            if (claimsTbody) {
+                if (claims.length === 0) {
+                    claimsTbody.innerHTML = `
+                        <tr>
+                            <td colspan="6" class="text-center text-muted">
+                                Hợp đồng này chưa có hồ sơ bồi thường nào.
+                            </td>
+                        </tr>
+                    `;
+                } else {
+                    claimsTbody.innerHTML = claims
+                        .map((c) => {
+                            const cid = escapeHtml(c.ClaimID);
+                            return `
+                                <tr>
+                                    <td><strong>${escapeHtml(c.ClaimNumber || c.ClaimID)}</strong></td>
+                                    <td>${escapeHtml(formatClaimTypeLabel(c.ClaimType))}</td>
+                                    <td>${formatDate(c.ClaimDate)}</td>
+                                    <td class="text-right highlight-amount">${formatCurrency(c.ClaimAmount)}</td>
+                                    <td>${renderClaimStatusBadge(c.ClaimStatus)}</td>
+                                    <td class="text-right">
+                                        <button type="button" class="btn btn-outline btn-sm" data-action="view-claim" data-claim-id="${cid}">
+                                            Chi tiết
+                                        </button>
+                                    </td>
+                                </tr>
+                            `;
+                        })
+                        .join('');
+                }
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi hiển thị chi tiết hợp đồng:', error.message);
+        }
     }
 
     // ============================================================================
@@ -2752,6 +2937,9 @@
                         handleRunPrevalidation(claimId);
                     } else if (action === 'submit-insurer' && claimId) {
                         handleSubmitToInsurer(claimId);
+                    } else if (action === 'view-policy-detail') {
+                        const polId = actionBtn.getAttribute('data-policy-id');
+                        if (polId) openPolicyDetailView(polId, actionBtn);
                     } else if (action === 'view-account-detail') {
                         const accId = actionBtn.getAttribute('data-account-id');
                         if (accId) openAccountDetailView(accId);
@@ -2778,6 +2966,15 @@
                 if (accountRow) {
                     const accId = accountRow.getAttribute('data-account-row-id');
                     if (accId) openAccountDetailView(accId);
+                    return;
+                }
+
+                // Nhấn trực tiếp vào dòng hợp đồng để mở màn hình Chi tiết hợp đồng & khách hàng
+                const policyRow = e.target.closest('tr[data-policy-row-id]');
+                if (policyRow) {
+                    const polId = policyRow.getAttribute('data-policy-row-id');
+                    const triggerBtn = policyRow.querySelector('[data-action="view-policy-detail"]');
+                    if (polId) openPolicyDetailView(polId, triggerBtn);
                 }
             });
 
@@ -2838,6 +3035,15 @@
             document.getElementById('btn-filter-providers')?.addEventListener('click', () => loadCatalogProviders());
             document.getElementById('filter-provider-cashless')?.addEventListener('change', () => loadCatalogProviders());
             document.getElementById('btn-filter-policies')?.addEventListener('click', () => loadCatalogPolicies());
+            document.getElementById('filter-policy-keyword')?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    loadCatalogPolicies();
+                }
+            });
+            document.getElementById('btn-back-to-policies')?.addEventListener('click', () => {
+                showPoliciesListView();
+            });
 
             // 9. Phân hệ Cấu hình (Sub-tabs, Quản trị Tài khoản, Chi tiết nhân viên & Đổi mật khẩu)
             document.querySelectorAll('#tab-accounts .subtab-btn[data-config-subtab]').forEach((btn) => {
