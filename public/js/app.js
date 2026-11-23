@@ -1114,12 +1114,13 @@
                 if (!documents || documents.length === 0) {
                     docTbody.innerHTML = `
                         <tr>
-                            <td colspan="5" class="text-center text-muted">
+                            <td colspan="6" class="text-center text-muted">
                                 Chưa có chứng từ đính kèm cho hồ sơ này.
                             </td>
                         </tr>
                     `;
                 } else {
+                    const currentClaimId = escapeHtml(claim.ClaimID || claimId);
                     docTbody.innerHTML = documents
                         .map((doc) => {
                             const hash = doc.FileHash || '';
@@ -1129,12 +1130,13 @@
                             const fileName = String(doc.FilePath || '-').split('/').pop();
                             const sourceLabel = formatDocSourceLabel(doc.Source);
                             const uploadedStr = doc.UploadedAt ? formatDate(doc.UploadedAt, true) : '-';
+                            const docId = escapeHtml(String(doc.DocumentID || '').trim());
 
                             return `
                                 <tr>
                                     <td>
                                         <div><strong>${escapeHtml(formatDocTypeLabel(doc.DocumentType))}</strong></div>
-                                        <div class="text-muted" style="font-size: 11.5px;">Mã: ${escapeHtml(doc.DocumentID || '-')}</div>
+                                        <div class="text-muted" style="font-size: 11.5px;">Mã: ${docId || '-'}</div>
                                     </td>
                                     <td title="${escapeHtml(doc.FilePath || '')}">
                                         <div><strong>${escapeHtml(fileName)}</strong></div>
@@ -1148,6 +1150,24 @@
                                         <span class="badge ${isVerified ? 'badge-success' : 'badge-warning'}">
                                             ${isVerified ? 'Đã xác thực' : 'Chờ xác minh'}
                                         </span>
+                                    </td>
+                                    <td class="text-right">
+                                        <div class="action-btn-group">
+                                            <button type="button" class="btn btn-outline btn-sm"
+                                                data-action="preview-document"
+                                                data-claim-id="${currentClaimId}"
+                                                data-document-id="${docId}"
+                                                aria-label="Xem chứng từ ${escapeHtml(fileName)}">
+                                                Xem
+                                            </button>
+                                            <button type="button" class="btn btn-outline btn-sm"
+                                                data-action="download-document"
+                                                data-claim-id="${currentClaimId}"
+                                                data-document-id="${docId}"
+                                                aria-label="Tải xuống ${escapeHtml(fileName)}">
+                                                Tải
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             `;
@@ -1512,6 +1532,155 @@
         } catch (error) {
             console.error('[PortalApp] Lỗi tải lên chứng từ:', error.message);
             showToast(`Không thể tải lên chứng từ: ${error.message}`, 'error');
+        }
+    }
+
+    // Trạng thái hiện tại của hộp thoại xem trước chứng từ
+    const DocPreviewState = {
+        objectUrl: null,
+        claimId: null,
+        documentId: null,
+        fileName: '',
+        zoom: 1
+    };
+
+    /**
+     * Thu hồi Object URL đang mở trong hộp thoại xem trước để tránh rò rỉ bộ nhớ trình duyệt
+     */
+    function revokeDocumentPreviewUrl() {
+        try {
+            if (DocPreviewState.objectUrl) {
+                URL.revokeObjectURL(DocPreviewState.objectUrl);
+                DocPreviewState.objectUrl = null;
+            }
+        } catch (error) {
+            console.warn('[PortalApp] Không thể thu hồi Object URL:', error.message);
+        }
+    }
+
+    /**
+     * Áp dụng tỷ lệ phóng to / thu nhỏ cho hình ảnh chứng từ đang xem trước
+     * @param {number} nextZoom Tỷ lệ phóng đại (0.5 -> 3.0)
+     */
+    function applyDocumentPreviewZoom(nextZoom) {
+        const clamped = Math.min(3, Math.max(0.5, Math.round(nextZoom * 100) / 100));
+        DocPreviewState.zoom = clamped;
+        const img = document.querySelector('#doc-preview-body .doc-preview-image');
+        const label = document.getElementById('doc-preview-zoom-label');
+        if (img) {
+            img.style.transform = `scale(${clamped})`;
+        }
+        if (label) {
+            label.textContent = `${Math.round(clamped * 100)}%`;
+        }
+    }
+
+    /**
+     * Mở hộp thoại xem trước hình ảnh chụp hoặc tài liệu PDF của chứng từ đính kèm
+     * @param {string} claimId Mã hồ sơ bồi thường
+     * @param {string} documentId Mã chứng từ cần xem
+     */
+    async function openDocumentPreview(claimId, documentId) {
+        try {
+            const dialog = document.getElementById('document-preview-dialog');
+            const titleEl = document.getElementById('doc-preview-title');
+            const metaEl = document.getElementById('doc-preview-meta');
+            const sampleBadge = document.getElementById('doc-preview-sample-badge');
+            const zoomControls = document.getElementById('doc-preview-zoom-controls');
+            const bodyEl = document.getElementById('doc-preview-body');
+
+            if (!dialog || !bodyEl || !claimId || !documentId) return;
+
+            revokeDocumentPreviewUrl();
+            DocPreviewState.claimId = claimId;
+            DocPreviewState.documentId = documentId;
+            DocPreviewState.zoom = 1;
+
+            // Tra cứu metadata chứng từ đang có trong AppState.selectedClaimDetail
+            const docs = (AppState.selectedClaimDetail && AppState.selectedClaimDetail.documents) || [];
+            const metaDoc = docs.find((d) => String(d.DocumentID || '').trim() === String(documentId).trim()) || {};
+            const fallbackName = String(metaDoc.FilePath || documentId).split('/').pop();
+
+            if (titleEl) titleEl.textContent = fallbackName || 'Xem chứng từ đính kèm';
+            if (metaEl) {
+                const docTypeLabel = metaDoc.DocumentType ? formatDocTypeLabel(metaDoc.DocumentType) : 'Chứng từ';
+                const sizeLabel = metaDoc.FileSize ? formatFileSize(metaDoc.FileSize) : '-';
+                metaEl.textContent = `${docTypeLabel} · Mã: ${documentId} · Dung lượng: ${sizeLabel}`;
+            }
+            if (sampleBadge) sampleBadge.classList.add('hidden');
+            if (zoomControls) zoomControls.classList.add('hidden');
+            bodyEl.innerHTML = '<div class="doc-preview-state text-muted">Đang tải nội dung chứng từ...</div>';
+
+            if (!dialog.open) {
+                dialog.showModal();
+            }
+
+            const result = await window.PortalAPI.fetchClaimDocumentBlob(claimId, documentId, { download: false });
+            const objectUrl = URL.createObjectURL(result.blob);
+            DocPreviewState.objectUrl = objectUrl;
+            DocPreviewState.fileName = result.fileName || fallbackName;
+
+            if (titleEl) titleEl.textContent = DocPreviewState.fileName;
+            if (sampleBadge) {
+                sampleBadge.classList.toggle('hidden', !result.isSample);
+            }
+
+            const mime = String(result.contentType || '').toLowerCase();
+            if (mime.startsWith('image/')) {
+                if (zoomControls) zoomControls.classList.remove('hidden');
+                bodyEl.innerHTML = `
+                    <div class="doc-preview-image-stage">
+                        <img class="doc-preview-image" src="${objectUrl}" alt="${escapeHtml(DocPreviewState.fileName)}" />
+                    </div>
+                `;
+                applyDocumentPreviewZoom(1);
+            } else if (mime.includes('pdf')) {
+                bodyEl.innerHTML = `
+                    <iframe class="doc-preview-frame" src="${objectUrl}" title="${escapeHtml(DocPreviewState.fileName)}"></iframe>
+                `;
+            } else {
+                bodyEl.innerHTML = `
+                    <div class="doc-preview-state">
+                        <strong>Trình duyệt không hỗ trợ xem trực tiếp định dạng này (${escapeHtml(mime || 'không xác định')}).</strong>
+                        <p class="text-muted">Bạn có thể nhấn nút <strong>Tải xuống</strong> để mở tệp trên thiết bị.</p>
+                    </div>
+                `;
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi mở xem trước chứng từ:', error.message);
+            const bodyEl = document.getElementById('doc-preview-body');
+            if (bodyEl) {
+                bodyEl.innerHTML = `
+                    <div class="doc-preview-state">
+                        <strong class="text-danger">Không thể tải nội dung chứng từ</strong>
+                        <p class="text-muted">${escapeHtml(error.message)}</p>
+                    </div>
+                `;
+            }
+            showToast(`Không thể xem chứng từ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Tải xuống tệp chứng từ đính kèm từ máy chủ Backend
+     * @param {string} claimId Mã hồ sơ bồi thường
+     * @param {string} documentId Mã chứng từ cần tải
+     */
+    async function handleDownloadDocument(claimId, documentId) {
+        try {
+            if (!claimId || !documentId) return;
+            const result = await window.PortalAPI.fetchClaimDocumentBlob(claimId, documentId, { download: true });
+            const blobUrl = URL.createObjectURL(result.blob);
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = result.fileName || `${documentId}`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi tải xuống chứng từ:', error.message);
+            showToast(`Không thể tải xuống chứng từ: ${error.message}`, 'error');
         }
     }
 
@@ -2899,6 +3068,12 @@
 
                     if (action === 'view-claim' && claimId) {
                         openClaimDetailModal(claimId);
+                    } else if (action === 'preview-document') {
+                        const docId = actionBtn.getAttribute('data-document-id');
+                        if (claimId && docId) openDocumentPreview(claimId, docId);
+                    } else if (action === 'download-document') {
+                        const docId = actionBtn.getAttribute('data-document-id');
+                        if (claimId && docId) handleDownloadDocument(claimId, docId);
                     } else if (action === 'validate-claim' && claimId) {
                         handleRunPrevalidation(claimId);
                     } else if (action === 'submit-insurer' && claimId) {
@@ -2960,6 +3135,51 @@
             document
                 .getElementById('claim-document-upload-form')
                 ?.addEventListener('submit', handleUploadClaimDocument);
+
+            // 6b. Hộp thoại xem trước chứng từ (Native <dialog> + fallback light-dismiss)
+            const docPreviewDialog = document.getElementById('document-preview-dialog');
+            if (docPreviewDialog) {
+                docPreviewDialog.addEventListener('close', () => {
+                    revokeDocumentPreviewUrl();
+                    docPreviewDialog.returnValue = '';
+                });
+
+                if (!('closedBy' in HTMLDialogElement.prototype)) {
+                    const isOutsideDialog = (evt, dlg) => {
+                        const r = dlg.getBoundingClientRect();
+                        return evt.clientX < r.left || evt.clientX > r.right || evt.clientY < r.top || evt.clientY > r.bottom;
+                    };
+                    let pressedOutside = false;
+                    docPreviewDialog.addEventListener('pointerdown', (evt) => {
+                        pressedOutside = isOutsideDialog(evt, docPreviewDialog);
+                    });
+                    docPreviewDialog.addEventListener('pointerup', (evt) => {
+                        if (pressedOutside && isOutsideDialog(evt, docPreviewDialog)) {
+                            docPreviewDialog.close();
+                        }
+                    });
+                }
+            }
+
+            document.getElementById('btn-doc-zoom-in')?.addEventListener('click', () => {
+                applyDocumentPreviewZoom(DocPreviewState.zoom + 0.25);
+            });
+            document.getElementById('btn-doc-zoom-out')?.addEventListener('click', () => {
+                applyDocumentPreviewZoom(DocPreviewState.zoom - 0.25);
+            });
+            document.getElementById('btn-doc-zoom-reset')?.addEventListener('click', () => {
+                applyDocumentPreviewZoom(1);
+            });
+            document.getElementById('btn-doc-preview-open-tab')?.addEventListener('click', () => {
+                if (DocPreviewState.objectUrl) {
+                    window.open(DocPreviewState.objectUrl, '_blank', 'noopener,noreferrer');
+                }
+            });
+            document.getElementById('btn-doc-preview-download')?.addEventListener('click', () => {
+                if (DocPreviewState.claimId && DocPreviewState.documentId) {
+                    handleDownloadDocument(DocPreviewState.claimId, DocPreviewState.documentId);
+                }
+            });
 
             // 7. Biểu mẫu Nộp Hồ sơ Bồi thường Mới (tab-new-claim)
             document.getElementById('btn-add-expense-row')?.addEventListener('click', () => {

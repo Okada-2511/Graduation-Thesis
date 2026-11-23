@@ -5,9 +5,9 @@
  */
 
 const crypto = require('crypto');
-const fs = require('fs');
 const path = require('path');
 const db = require('../config/database');
+const storageService = require('./storageService');
 
 /**
  * Tính toán mã băm SHA-256 từ Buffer dữ liệu file
@@ -44,15 +44,18 @@ async function checkDuplicateDocument(fileHash, currentClaimId = null) {
 
         if (result.rows.length > 0) {
             const existing = result.rows[0];
-            const isSameClaim = existing.claimid === currentClaimId;
+            const existingClaimId = String(existing.claim_id || existing.claimid || '').trim();
+            const existingDocId = String(existing.document_id || existing.documentid || '').trim();
+            const existingClaimNum = existing.claimnumber || existing.ClaimNumber || existingClaimId;
+            const isSameClaim = existingClaimId === String(currentClaimId || '').trim();
             return {
                 isDuplicate: true,
                 isSameClaim,
-                existingDocumentId: existing.documentid,
-                existingClaimNumber: existing.claimnumber,
+                existingDocumentId: existingDocId,
+                existingClaimNumber: existingClaimNum,
                 message: isSameClaim
-                    ? `Tệp này đã được tải lên trước đó cho chính hồ sơ này (Mã tài liệu: ${existing.documentid}).`
-                    : `Cảnh báo: Tệp này có nội dung trùng khớp hoàn toàn với chứng từ thuộc hồ sơ ${existing.claimnumber}!`
+                    ? `Tệp này đã được tải lên trước đó cho chính hồ sơ này (Mã tài liệu: ${existingDocId}).`
+                    : `Cảnh báo: Tệp này có nội dung trùng khớp hoàn toàn với chứng từ thuộc hồ sơ ${existingClaimNum}!`
             };
         }
 
@@ -84,19 +87,25 @@ async function saveClaimDocument(docData, fileBuffer) {
             throw new Error(duplicateCheck.message);
         }
 
-        // 3. Giả lập lưu file vào thư mục lưu trữ cục bộ (hoặc S3 Object Storage)
-        const uploadDir = process.env.UPLOAD_DIR || path.join(__dirname, '../../uploads');
-        if (!fs.existsSync(uploadDir)) {
-            fs.mkdirSync(uploadDir, { recursive: true });
-        }
+        // 3. Lưu tệp vào kho lưu trữ phân cấp theo chuẩn Object Key (claims/YYYY/MM/<ClaimID>/<timestamp>_<filename>)
+        const relativeKey = storageService.buildRelativeKey(docData.claimId, docData.originalName || 'file');
+        await storageService.saveFile(relativeKey, fileBuffer);
 
-        const fileName = `${docData.claimId}_${Date.now()}_${path.basename(docData.originalName || 'file')}`;
-        const targetPath = path.join(uploadDir, fileName);
-        fs.writeFileSync(targetPath, fileBuffer);
-
-        // 4. Sinh mã DocumentID (Dạng CHAR(6) như DOC001, DOC002...)
-        const idResult = await db.query(`SELECT COUNT(*) AS total FROM ClaimDocument;`);
-        const nextNum = parseInt(idResult.rows[0].total, 10) + 1;
+        // 4. Sinh mã DocumentID an toàn (Dạng CHAR(6) như DOC001, DOC002...)
+        const idResult = await db.query(`
+            SELECT COALESCE(
+                MAX(
+                    CASE
+                        WHEN TRIM(document_id) ~ '^DOC[0-9]+$'
+                        THEN CAST(SUBSTRING(TRIM(document_id) FROM 4) AS INTEGER)
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS max_num
+            FROM ClaimDocument;
+        `);
+        const nextNum = parseInt(idResult.rows[0].max_num, 10) + 1;
         const documentId = `DOC${String(nextNum).padStart(3, '0')}`;
 
         // 5. Ghi thông tin vào bảng ClaimDocument
@@ -113,7 +122,7 @@ async function saveClaimDocument(docData, fileBuffer) {
             documentId,
             docData.claimId,
             docData.documentType,
-            fileName,
+            relativeKey,
             docData.mimeType || 'application/octet-stream',
             fileBuffer.length,
             fileHash,
@@ -134,9 +143,64 @@ async function saveClaimDocument(docData, fileBuffer) {
     }
 }
 
+/**
+ * Tra cứu chứng từ theo mã hồ sơ & mã chứng từ và định vị tệp vật lý an toàn để xem/tải
+ * @param {string} claimId Mã hồ sơ bồi thường
+ * @param {string} documentId Mã chứng từ
+ * @returns {Promise<Object|null>} Thông tin chứng từ kèm đường dẫn tuyệt đối trên kho lưu trữ
+ */
+async function getClaimDocumentContent(claimId, documentId) {
+    try {
+        const sql = `
+            SELECT
+                document_id, claim_id, DocumentType, FilePath, MimeType,
+                FileSize, FileHash, Source, UploadedAt, VerificationStatus
+            FROM ClaimDocument
+            WHERE TRIM(claim_id) = TRIM($1) AND TRIM(document_id) = TRIM($2)
+            LIMIT 1;
+        `;
+        const result = await db.query(sql, [claimId, documentId]);
+
+        if (result.rows.length === 0) {
+            return null;
+        }
+
+        const doc = result.rows[0];
+        const storedPath = doc.filepath || doc.FilePath || '';
+        const storedMime = doc.mimetype || doc.MimeType || 'application/octet-stream';
+        const displayFileName = path.basename(String(storedPath || `${documentId}.bin`));
+
+        // Tìm tệp thật trong thư mục uploads/
+        const realAbsolutePath = await storageService.findExistingFilePath(storedPath);
+        if (realAbsolutePath) {
+            return {
+                document: doc,
+                absolutePath: realAbsolutePath,
+                mimeType: storedMime,
+                fileName: displayFileName,
+                isSample: false
+            };
+        }
+
+        // Fallback bản xem trước mẫu cho các bản ghi dữ liệu seed chưa có tệp vật lý
+        const sample = await storageService.ensureSampleDocument(storedMime);
+        return {
+            document: doc,
+            absolutePath: sample.absolutePath,
+            mimeType: sample.mimeType,
+            fileName: displayFileName,
+            isSample: true
+        };
+    } catch (error) {
+        console.error('Lỗi khi truy xuất nội dung chứng từ bồi thường:', error.message);
+        throw error;
+    }
+}
+
 module.exports = {
     calculateSHA256,
     checkDuplicateDocument,
-    saveClaimDocument
+    saveClaimDocument,
+    getClaimDocumentContent
 };
 

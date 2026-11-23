@@ -524,11 +524,12 @@
                                                     <th>Dung lượng</th>
                                                     <th>Mã băm SHA-256</th>
                                                     <th>Trạng thái</th>
+                                                    <th class="text-right">Thao tác</th>
                                                 </tr>
                                             </thead>
                                             <tbody id="detail-documents-tbody">
                                                 <tr>
-                                                    <td colspan="5" class="text-center text-muted">Chưa có chứng từ đính kèm.</td>
+                                                    <td colspan="6" class="text-center text-muted">Chưa có chứng từ đính kèm.</td>
                                                 </tr>
                                             </tbody>
                                         </table>
@@ -1624,6 +1625,35 @@
             </main>
         </div>
     </div>
+
+    <!-- Hộp thoại xem trước hình ảnh & tài liệu chứng từ (Native Dialog) -->
+    <dialog id="document-preview-dialog" class="doc-preview-dialog" closedby="any" aria-labelledby="doc-preview-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="doc-preview-title" class="doc-preview-title">Xem chứng từ đính kèm</h2>
+                    <span id="doc-preview-sample-badge" class="badge badge-warning hidden">Bản xem trước mẫu</span>
+                </div>
+                <p id="doc-preview-meta" class="doc-preview-meta">-</p>
+            </div>
+            <div class="doc-preview-actions">
+                <div id="doc-preview-zoom-controls" class="doc-preview-zoom-group hidden">
+                    <button type="button" id="btn-doc-zoom-out" class="btn btn-outline btn-sm" title="Thu nhỏ" aria-label="Thu nhỏ ảnh">−</button>
+                    <span id="doc-preview-zoom-label" class="doc-preview-zoom-label">100%</span>
+                    <button type="button" id="btn-doc-zoom-in" class="btn btn-outline btn-sm" title="Phóng to" aria-label="Phóng to ảnh">+</button>
+                    <button type="button" id="btn-doc-zoom-reset" class="btn btn-outline btn-sm" title="Kích thước mặc định">1:1</button>
+                </div>
+                <button type="button" id="btn-doc-preview-open-tab" class="btn btn-outline btn-sm">Mở tab mới</button>
+                <button type="button" id="btn-doc-preview-download" class="btn btn-primary btn-sm">Tải xuống</button>
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng cửa sổ xem chứng từ" autofocus>✕</button>
+                </form>
+            </div>
+        </header>
+        <div id="doc-preview-body" class="doc-preview-body">
+            <div class="doc-preview-state text-muted">Đang tải nội dung chứng từ...</div>
+        </div>
+    </dialog>
 
     <script src="/js/api.js"></script>
     <script src="/js/app.js"></script>

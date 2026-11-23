@@ -9,12 +9,33 @@ const router = express.Router();
 const multer = require('multer');
 const claimService = require('../services/claimService');
 const documentService = require('../services/documentService');
+const storageService = require('../services/storageService');
+const { optionalAuthenticate } = require('../middlewares/authMiddleware');
 const db = require('../config/database');
+
+// Danh sách định dạng MIME được phép tải lên cho chứng từ bồi thường
+const ALLOWED_DOCUMENT_MIMES = new Set([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+]);
 
 // Cấu hình Multer lưu tệp tạm thời trong bộ nhớ để băm SHA-256
 const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 25 * 1024 * 1024 } // Giới hạn 25MB cho tệp chứng từ
+    limits: { fileSize: 25 * 1024 * 1024 }, // Giới hạn 25MB cho tệp chứng từ
+    fileFilter: (req, file, cb) => {
+        if (!file.mimetype || ALLOWED_DOCUMENT_MIMES.has(file.mimetype.toLowerCase())) {
+            return cb(null, true);
+        }
+        const err = new Error('Định dạng tệp không được hỗ trợ. Vui lòng chọn ảnh (JPG, PNG, WEBP) hoặc tài liệu (PDF, DOC, DOCX).');
+        err.statusCode = 400;
+        return cb(err);
+    }
 });
 
 /**
@@ -142,6 +163,53 @@ router.post('/:id/documents', upload.single('file'), async (req, res, next) => {
             data: result.document,
             warning: result.warning
         });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * GET /api/claims/:id/documents/:documentId/content
+ * Xem trực tiếp (inline) hoặc tải xuống (?download=1) nội dung hình ảnh / tài liệu chứng từ
+ */
+router.get('/:id/documents/:documentId/content', optionalAuthenticate, async (req, res, next) => {
+    try {
+        const claimId = req.params.id;
+        const documentId = req.params.documentId;
+        const isDownload = String(req.query.download || '').toLowerCase() === '1' ||
+            String(req.query.download || '').toLowerCase() === 'true';
+
+        const fileInfo = await documentService.getClaimDocumentContent(claimId, documentId);
+
+        if (!fileInfo) {
+            return res.status(404).json({
+                success: false,
+                error: { message: `Không tìm thấy chứng từ ${documentId} thuộc hồ sơ ${claimId}.` }
+            });
+        }
+
+        const dispositionType = isDownload ? 'attachment' : 'inline';
+        const encodedFileName = encodeURIComponent(fileInfo.fileName);
+
+        res.setHeader('Content-Type', fileInfo.mimeType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Document-Sample', fileInfo.isSample ? 'true' : 'false');
+        res.setHeader('X-Document-Filename', encodedFileName);
+        res.setHeader(
+            'Content-Disposition',
+            `${dispositionType}; filename="${fileInfo.fileName.replace(/"/g, '')}"; filename*=UTF-8''${encodedFileName}`
+        );
+
+        const stream = storageService.createReadStream(fileInfo.absolutePath);
+        stream.on('error', (streamErr) => {
+            console.error('Lỗi khi truyền luồng tệp chứng từ:', streamErr.message);
+            if (!res.headersSent) {
+                next(streamErr);
+            } else {
+                res.end();
+            }
+        });
+        stream.pipe(res);
     } catch (error) {
         next(error);
     }

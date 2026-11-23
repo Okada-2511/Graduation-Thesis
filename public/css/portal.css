@@ -2607,6 +2607,175 @@ p,
 }
 
 /* ==========================================================================
+   11b. HỘP THOẠI XEM TRƯỚC HÌNH ẢNH & TÀI LIỆU CHỨNG TỪ (NATIVE DIALOG)
+   ========================================================================== */
+.doc-preview-dialog {
+    margin: auto;
+    padding: 0;
+    inline-size: min(94vw, 68rem);
+    block-size: min(90dvb, 54rem);
+    max-inline-size: none;
+    max-block-size: none;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+}
+
+.doc-preview-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.doc-preview-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+.doc-preview-dialog::backdrop {
+    background: var(--overlay-backdrop);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+.doc-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding-block: 0.75rem;
+    padding-inline: 1.125rem;
+    border-block-end: 1px solid var(--border-color);
+    background: var(--bg-subtle);
+}
+
+.doc-preview-heading {
+    min-inline-size: 0;
+    flex: 1 1 14rem;
+}
+
+.doc-preview-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.doc-preview-title {
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: var(--text-main);
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.doc-preview-meta {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-block-start: 0.125rem;
+}
+
+.doc-preview-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.doc-preview-zoom-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding-inline-end: 0.375rem;
+    border-inline-end: 1px solid var(--border-color);
+}
+
+.doc-preview-zoom-label {
+    min-inline-size: 2.75rem;
+    text-align: center;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+}
+
+.doc-preview-close-btn {
+    inline-size: 2rem;
+    block-size: 2rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    font-size: 0.9375rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.doc-preview-close-btn:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+    color: var(--danger-text);
+}
+
+.doc-preview-body {
+    flex: 1;
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--bg-canvas);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.doc-preview-image-stage {
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: auto;
+    display: flex;
+    align-items: safe center;
+    justify-content: safe center;
+}
+
+.doc-preview-image {
+    max-inline-size: 100%;
+    max-block-size: 100%;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-md);
+    background: #ffffff;
+    transform-origin: center center;
+    transition: transform 0.15s ease;
+}
+
+.doc-preview-frame {
+    inline-size: 100%;
+    block-size: 100%;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: #ffffff;
+}
+
+.doc-preview-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    text-align: center;
+    max-inline-size: 28rem;
+    padding: 1.5rem;
+}
+
+/* ==========================================================================
    12. HỖ TRỢ TRUY CẬP NÂNG CAO (FORCED COLORS & REDUCED MOTION)
    ========================================================================== */
 @media (forced-colors: active) {

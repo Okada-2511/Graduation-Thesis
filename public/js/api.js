@@ -796,6 +796,61 @@
             }
         },
 
+        /**
+         * Bí danh tương thích ngược cho hàm uploadDocument khi tải chứng từ bồi thường
+         * @param {string} claimId Mã hồ sơ
+         * @param {FormData} formData Dữ liệu tệp đính kèm
+         * @returns {Promise<Object>}
+         */
+        async uploadClaimDocument(claimId, formData) {
+            return this.uploadDocument(claimId, formData);
+        },
+
+        /**
+         * Tải nội dung nhị phân (Blob) của chứng từ đính kèm để xem trước hoặc tải xuống an toàn
+         * @param {string} claimId Mã hồ sơ bồi thường
+         * @param {string} documentId Mã chứng từ
+         * @param {Object} [options={}] Tùy chọn ({ download: boolean })
+         * @returns {Promise<{ blob: Blob, contentType: string, fileName: string, isSample: boolean }>}
+         */
+        async fetchClaimDocumentBlob(claimId, documentId, options = {}) {
+            try {
+                const qs = options.download ? '?download=1' : '';
+                const url = `/api/claims/${encodeURIComponent(claimId)}/documents/${encodeURIComponent(documentId)}/content${qs}`;
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: this.getHeaders(true)
+                });
+
+                if (!response.ok) {
+                    let errMsg = `Không thể tải chứng từ (HTTP ${response.status})`;
+                    try {
+                        const errJson = await response.json();
+                        errMsg =
+                            (errJson && errJson.error && errJson.error.message) ||
+                            (errJson && errJson.message) ||
+                            errMsg;
+                    } catch {
+                        // Giữ nguyên thông báo lỗi HTTP mặc định
+                    }
+                    const err = new Error(errMsg);
+                    err.statusCode = response.status;
+                    throw err;
+                }
+
+                const blob = await response.blob();
+                const contentType = response.headers.get('content-type') || blob.type || 'application/octet-stream';
+                const rawHeaderName = response.headers.get('x-document-filename') || '';
+                const fileName = rawHeaderName ? decodeURIComponent(rawHeaderName) : `${documentId}`;
+                const isSample = String(response.headers.get('x-document-sample') || '').toLowerCase() === 'true';
+
+                return { blob, contentType, fileName, isSample };
+            } catch (error) {
+                console.error(`[PortalAPI] Lỗi khi tải nội dung chứng từ ${documentId}:`, error.message);
+                throw error;
+            }
+        },
+
         // ====================================================================
         // NHÓM API DANH MỤC HỆ THỐNG (/api/catalogs/*)
         // ====================================================================
