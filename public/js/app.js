@@ -797,11 +797,11 @@
     function formatClaimTypeLabel(claimType) {
         const t = String(claimType || 'OUTPATIENT').toUpperCase();
         const map = {
-            OUTPATIENT: 'Ngoại trú (OUTPATIENT)',
-            INPATIENT: 'Nội trú (INPATIENT)',
-            DENTAL: 'Nha khoa (DENTAL)',
-            MATERNITY: 'Thai sản (MATERNITY)',
-            ACCIDENT: 'Tai nạn (ACCIDENT)'
+            OUTPATIENT: 'Ngoại trú',
+            INPATIENT: 'Nội trú',
+            DENTAL: 'Nha khoa',
+            MATERNITY: 'Thai sản',
+            ACCIDENT: 'Tai nạn'
         };
         return map[t] || t;
     }
@@ -933,22 +933,9 @@
                 if (el) el.innerHTML = html;
             };
 
-            // 1. Thanh Tiêu đề & Huy hiệu trạng thái (Tầng 1)
-            setField('detail-claim-number', claim.ClaimNumber || claim.ClaimID);
-            setField('detail-claim-id', claim.ClaimID || claimId);
+            // 1. Thanh điều hướng trên cùng (Tầng 1) đã được tối giản, chỉ giữ nút quay lại và thao tác
 
-            const statusContainer = document.getElementById('detail-claim-status-badge');
-            if (statusContainer) {
-                statusContainer.outerHTML = `<span id="detail-claim-status-badge">${renderClaimStatusBadge(claim.ClaimStatus)}</span>`;
-            }
-
-            setField('detail-received-channel-badge', formatChannelLabel(claim.ReceivedChannel));
-            setField(
-                'detail-header-summary',
-                `Khách hàng: ${customer.FullName || claim.CustomerName || '-'} · Hợp đồng: ${policy.PolicyNumber || '-'} · Đối tác: ${insurer.InsurerName || '-'}`
-            );
-
-            // 2. Tính toán tổng hợp các khoản mục chi phí (Tầng 2 & Tầng 4A)
+            // 2. Tính toán tổng hợp các khoản mục chi phí cho bảng kê và ô số tiền duyệt
             let totalReq = 0;
             let totalElig = 0;
             let totalRej = 0;
@@ -972,26 +959,6 @@
             }
 
             const finalReqAmount = totalReq || Number(claim.ClaimAmount || 0);
-            setField('detail-claim-amount', formatCurrency(finalReqAmount));
-            setField('detail-kpi-expense-count', `${expenses.length} khoản mục chi phí`);
-            setField('detail-kpi-eligible-amount', totalElig > 0 || hasEvaluatedAmounts ? formatCurrency(totalElig) : 'Chưa đối soát');
-            setField('detail-kpi-rejected-amount', totalRej > 0 || hasEvaluatedAmounts ? formatCurrency(totalRej) : '0 ₫');
-            setField('detail-kpi-approved-amount', hasEvaluatedAmounts ? formatCurrency(totalApp) : 'Chờ phê duyệt');
-
-            const normSt = String(claim.ClaimStatus || 'Received');
-            const kpiDecisionLabel = document.getElementById('detail-kpi-decision-label');
-            if (kpiDecisionLabel) {
-                if (normSt === 'Approved') {
-                    kpiDecisionLabel.textContent =
-                        totalRej > 0 ? 'Đã phê duyệt một phần' : 'Đã phê duyệt toàn bộ (100%)';
-                } else if (normSt === 'Rejected') {
-                    kpiDecisionLabel.textContent = 'Đã từ chối chi trả bồi thường';
-                } else if (normSt === 'NeedMoreInfo') {
-                    kpiDecisionLabel.textContent = 'Đang tạm dừng chờ bổ sung hồ sơ';
-                } else {
-                    kpiDecisionLabel.textContent = 'Đang trong quy trình thẩm định';
-                }
-            }
 
             // 3. Thẻ 1: Thông tin Hợp đồng Bảo hiểm & Đơn vị Bảo hiểm
             setField('detail-policy-number', policy.PolicyNumber || claim.PolicyNumber || '-');
@@ -1000,9 +967,9 @@
 
             const polSt = String(policy.PolicyStatus || 'EFFECTIVE').toUpperCase();
             if (polSt === 'EFFECTIVE') {
-                setHtml('detail-policy-status', '<span class="badge badge-active">Còn hiệu lực (EFFECTIVE)</span>');
+                setHtml('detail-policy-status', '<span class="badge badge-active">Còn hiệu lực</span>');
             } else if (polSt === 'EXPIRED') {
-                setHtml('detail-policy-status', '<span class="badge badge-danger">Đã hết hạn (EXPIRED)</span>');
+                setHtml('detail-policy-status', '<span class="badge badge-danger">Đã hết hạn</span>');
             } else {
                 setHtml('detail-policy-status', `<span class="badge badge-warning">${escapeHtml(polSt)}</span>`);
             }
@@ -1052,8 +1019,7 @@
                 const prov =
                     AppState.providers.find((p) => p.ProviderID === medicalRecord.ProviderID) || {};
                 const provName = medicalRecord.ProviderName || prov.ProviderName || medicalRecord.ProviderID || '-';
-                const provType = medicalRecord.ProviderType || prov.ProviderType || '';
-                setField('detail-provider-name', provType ? `${provName} (${provType})` : provName);
+                setField('detail-provider-name', provName);
 
                 const isCashless =
                     medicalRecord.IsCashlessNetwork !== undefined

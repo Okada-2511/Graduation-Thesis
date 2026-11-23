@@ -331,27 +331,12 @@
                     </div>
 
                     <!-- 2B. MÀN HÌNH CHI TIẾT HỒ SƠ TOÀN VÙNG LÀM VIỆC (#claim-detail-view) -->
-                    <div id="claim-detail-view" class="claim-detail-workspace hidden" aria-labelledby="detail-modal-title">
-                        <!-- Tầng 1: Thanh Tiêu đề & Điều hướng Nghiệp vụ -->
-                        <div class="panel-card claim-detail-topbar">
-                            <div class="claim-detail-topbar-left">
-                                <button type="button" id="btn-back-to-claims" class="btn btn-outline btn-sm">
-                                    ← Quay lại danh sách
-                                </button>
-                                <div class="claim-detail-title-wrap">
-                                    <div class="claim-detail-title-row">
-                                        <h2 id="detail-modal-title" class="claim-detail-heading">
-                                            Hồ sơ <span id="detail-claim-number">-</span>
-                                        </h2>
-                                        <span id="detail-claim-id" class="code-pill">-</span>
-                                        <span id="detail-claim-status-badge" class="badge badge-info">-</span>
-                                        <span id="detail-received-channel-badge" class="badge badge-neutral">-</span>
-                                    </div>
-                                    <p class="claim-detail-subtitle" id="detail-header-summary">
-                                        Chi tiết toàn diện hợp đồng bảo hiểm, hồ sơ bồi thường và các khoản mục liên quan
-                                    </p>
-                                </div>
-                            </div>
+                    <div id="claim-detail-view" class="claim-detail-workspace hidden" aria-label="Chi tiết hồ sơ bồi thường">
+                        <!-- Tầng 1: Thanh Điều hướng Nghiệp vụ tối giản -->
+                        <div class="claim-detail-topbar">
+                            <button type="button" id="btn-back-to-claims" class="btn btn-outline btn-sm">
+                                ← Quay lại danh sách
+                            </button>
 
                             <div class="claim-detail-topbar-actions">
                                 <button type="button" id="btn-run-prevalidation" class="btn btn-teal btn-sm">
@@ -379,176 +364,7 @@
                             <div id="detail-open-inforequest-body" class="info-request-alert-body"></div>
                         </div>
 
-                        <!-- Tầng 2: Dải Chỉ số Tài chính Tóm tắt (4 KPI Strips) -->
-                        <div class="claim-financial-strip">
-                            <div class="financial-metric-card metric-primary">
-                                <span class="financial-metric-label">Tổng tiền yêu cầu</span>
-                                <strong class="financial-metric-value" id="detail-claim-amount">0 ₫</strong>
-                                <span class="financial-metric-sub" id="detail-kpi-expense-count">0 khoản mục chi phí</span>
-                            </div>
-
-                            <div class="financial-metric-card metric-teal">
-                                <span class="financial-metric-label">Chi phí hợp lệ</span>
-                                <strong class="financial-metric-value text-teal" id="detail-kpi-eligible-amount">0 ₫</strong>
-                                <span class="financial-metric-sub">Theo quy tắc quyền lợi</span>
-                            </div>
-
-                            <div class="financial-metric-card metric-danger">
-                                <span class="financial-metric-label">Chi phí từ chối / giảm trừ</span>
-                                <strong class="financial-metric-value text-danger" id="detail-kpi-rejected-amount">0 ₫</strong>
-                                <span class="financial-metric-sub">Vượt hạn mức / loại trừ</span>
-                            </div>
-
-                            <div class="financial-metric-card metric-success">
-                                <span class="financial-metric-label">Tổng tiền được duyệt</span>
-                                <strong class="financial-metric-value text-success" id="detail-kpi-approved-amount">0 ₫</strong>
-                                <span class="financial-metric-sub" id="detail-kpi-decision-label">Quyết định chi trả cuối cùng</span>
-                            </div>
-                        </div>
-
-                        <!-- Tầng 3: Lưới 3 Thẻ Thông tin Nền tảng (Hợp đồng & DNBH | Khách hàng | Hồ sơ & Y tế) -->
-                        <div class="claim-info-grid-3">
-                            <!-- Thẻ 1: Thông tin Hợp đồng Bảo hiểm & Đơn vị Bảo hiểm -->
-                            <article class="panel-card detail-info-card" id="detail-policy-card">
-                                <div class="detail-info-card-header">
-                                    <span class="detail-card-badge">1</span>
-                                    <div>
-                                        <h3 class="detail-info-card-title">Hợp đồng Bảo hiểm &amp; DNBH</h3>
-                                        <p class="detail-info-card-subtitle">Căn cứ hiệu lực và đối tác bảo hiểm</p>
-                                    </div>
-                                </div>
-                                <dl class="detail-dl">
-                                    <div class="detail-row">
-                                        <dt>Số hợp đồng nội bộ:</dt>
-                                        <dd><strong id="detail-policy-number">-</strong> <span id="detail-policy-id" class="code-pill">-</span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Số HĐ tại DNBH:</dt>
-                                        <dd><span id="detail-insurer-policy-number" class="code-pill">-</span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Trạng thái hợp đồng:</dt>
-                                        <dd id="detail-policy-status">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Thời hạn hiệu lực:</dt>
-                                        <dd id="detail-policy-period">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Đơn vị bảo hiểm:</dt>
-                                        <dd><strong id="detail-insurer-name">-</strong></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Mã đối tác DNBH:</dt>
-                                        <dd><span id="detail-insurer-code" class="code-pill">-</span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Email nghiệp vụ DNBH:</dt>
-                                        <dd id="detail-insurer-email">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Đồng bộ hợp đồng cuối:</dt>
-                                        <dd id="detail-policy-synced">-</dd>
-                                    </div>
-                                </dl>
-                            </article>
-
-                            <!-- Thẻ 2: Thông tin Khách hàng / Người được bảo hiểm -->
-                            <article class="panel-card detail-info-card" id="detail-customer-card">
-                                <div class="detail-info-card-header">
-                                    <span class="detail-card-badge">2</span>
-                                    <div>
-                                        <h3 class="detail-info-card-title">Thông tin Khách hàng</h3>
-                                        <p class="detail-info-card-subtitle">Người được bảo hiểm &amp; đồng thuận dữ liệu</p>
-                                    </div>
-                                </div>
-                                <dl class="detail-dl">
-                                    <div class="detail-row">
-                                        <dt>Họ và tên:</dt>
-                                        <dd><strong id="detail-customer-name">-</strong> <span id="detail-customer-id" class="code-pill">-</span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Ngày sinh:</dt>
-                                        <dd id="detail-customer-dob">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Số CCCD / Định danh:</dt>
-                                        <dd><span id="detail-customer-identity" class="code-pill">-</span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Số điện thoại:</dt>
-                                        <dd id="detail-customer-phone">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Email liên hệ:</dt>
-                                        <dd id="detail-customer-email">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Địa chỉ thường trú:</dt>
-                                        <dd id="detail-customer-address">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Đồng thuận dữ liệu (NĐ13):</dt>
-                                        <dd id="detail-customer-consent">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Thời điểm đồng thuận:</dt>
-                                        <dd id="detail-customer-consent-at">-</dd>
-                                    </div>
-                                </dl>
-                            </article>
-
-                            <!-- Thẻ 3: Thông tin Hồ sơ Bồi thường & Điều trị Y tế -->
-                            <article class="panel-card detail-info-card" id="detail-medical-card">
-                                <div class="detail-info-card-header">
-                                    <span class="detail-card-badge">3</span>
-                                    <div>
-                                        <h3 class="detail-info-card-title">Hồ sơ &amp; Điều trị Y tế</h3>
-                                        <p class="detail-info-card-subtitle">Chẩn đoán ICD-10 và cơ sở khám chữa bệnh</p>
-                                    </div>
-                                </div>
-                                <dl class="detail-dl">
-                                    <div class="detail-row">
-                                        <dt>Loại hình điều trị:</dt>
-                                        <dd><span id="detail-claim-type" class="badge badge-info">-</span> <span id="detail-treatment-type" class="hidden"></span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Mã tham chiếu DNBH:</dt>
-                                        <dd><span id="detail-insurer-ref" class="code-pill">-</span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Ngày khám / Ngày nộp:</dt>
-                                        <dd><span id="detail-incident-date">-</span> / <strong id="detail-claim-date">-</strong></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Chuyên viên thụ lý:</dt>
-                                        <dd id="detail-assigned-to">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Cơ sở y tế điều trị:</dt>
-                                        <dd><strong id="detail-provider-name">-</strong></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Mạng lưới viện phí:</dt>
-                                        <dd id="detail-provider-network">-</dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Chẩn đoán (ICD-10):</dt>
-                                        <dd><span id="detail-diagnosis-code" class="code-pill">-</span> <span id="detail-diagnosis-desc">-</span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Nhập viện - Xuất viện:</dt>
-                                        <dd><span id="detail-admission-date">-</span> → <span id="detail-discharge-date">-</span></dd>
-                                    </div>
-                                    <div class="detail-row">
-                                        <dt>Mô tả / Ghi chú:</dt>
-                                        <dd id="detail-description">-</dd>
-                                    </div>
-                                </dl>
-                            </article>
-                        </div>
-
-                        <!-- Tầng 4A: Bảng kê chi tiết các khoản mục chi phí bồi thường (Full-width) -->
+                        <!-- Tầng 2: Bảng kê chi tiết các khoản mục chi phí bồi thường (Full-width) -->
                         <div class="panel-card">
                             <div class="panel-header">
                                 <div>
@@ -556,7 +372,6 @@
                                         Bảng kê các khoản mục chi phí liên quan
                                         <span id="detail-expenses-count-badge" class="badge badge-neutral">0</span>
                                     </h3>
-                                    <p class="panel-subtitle">Đối soát chi tiết từng hạng mục yêu cầu, số tiền hợp lệ, giảm trừ và số tiền được DNBH phê duyệt</p>
                                 </div>
                             </div>
                             <div class="table-responsive">
@@ -590,6 +405,99 @@
                                     </tfoot>
                                 </table>
                             </div>
+                        </div>
+
+                        <!-- Tầng 3: Lưới 3 Thẻ Thông tin Nền tảng tối giản (Hợp đồng | Khách hàng | Hồ sơ y tế) -->
+                        <div class="claim-info-grid-3">
+                            <!-- Thẻ 1: Thông tin Hợp đồng bảo hiểm -->
+                            <article class="panel-card detail-info-card" id="detail-policy-card">
+                                <div class="detail-info-card-header">
+                                    <span class="detail-card-badge">1</span>
+                                    <h3 class="detail-info-card-title">Hợp đồng bảo hiểm</h3>
+                                </div>
+                                <dl class="detail-dl">
+                                    <div class="detail-row">
+                                        <dt>Số hợp đồng:</dt>
+                                        <dd><strong id="detail-policy-number">-</strong></dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Đơn vị bảo hiểm:</dt>
+                                        <dd><strong id="detail-insurer-name">-</strong></dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Thời hạn hiệu lực:</dt>
+                                        <dd id="detail-policy-period">-</dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Trạng thái:</dt>
+                                        <dd id="detail-policy-status">-</dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Email DNBH:</dt>
+                                        <dd id="detail-insurer-email">-</dd>
+                                    </div>
+                                </dl>
+                            </article>
+
+                            <!-- Thẻ 2: Thông tin Khách hàng / Người được bảo hiểm -->
+                            <article class="panel-card detail-info-card" id="detail-customer-card">
+                                <div class="detail-info-card-header">
+                                    <span class="detail-card-badge">2</span>
+                                    <h3 class="detail-info-card-title">Thông tin khách hàng</h3>
+                                </div>
+                                <dl class="detail-dl">
+                                    <div class="detail-row">
+                                        <dt>Họ và tên:</dt>
+                                        <dd><strong id="detail-customer-name">-</strong></dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Ngày sinh:</dt>
+                                        <dd id="detail-customer-dob">-</dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Số CCCD:</dt>
+                                        <dd><span id="detail-customer-identity" class="code-pill">-</span></dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Số điện thoại:</dt>
+                                        <dd id="detail-customer-phone">-</dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Địa chỉ:</dt>
+                                        <dd id="detail-customer-address">-</dd>
+                                    </div>
+                                </dl>
+                            </article>
+
+                            <!-- Thẻ 3: Thông tin Hồ sơ y tế -->
+                            <article class="panel-card detail-info-card" id="detail-medical-card">
+                                <div class="detail-info-card-header">
+                                    <span class="detail-card-badge">3</span>
+                                    <h3 class="detail-info-card-title">Hồ sơ y tế</h3>
+                                </div>
+                                <dl class="detail-dl">
+                                    <div class="detail-row">
+                                        <dt>Loại hình điều trị:</dt>
+                                        <dd><span id="detail-claim-type" class="badge badge-info">-</span></dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Cơ sở y tế:</dt>
+                                        <dd><strong id="detail-provider-name">-</strong></dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Ngày khám / Ngày nộp:</dt>
+                                        <dd><span id="detail-incident-date">-</span> / <strong id="detail-claim-date">-</strong></dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Chẩn đoán (ICD-10):</dt>
+                                        <dd><span id="detail-diagnosis-code" class="code-pill">-</span> <span id="detail-diagnosis-desc">-</span></dd>
+                                    </div>
+                                    <div class="detail-row">
+                                        <dt>Mô tả / Ghi chú:</dt>
+                                        <dd id="detail-description">-</dd>
+                                    </div>
+                                </dl>
+                            </article>
                         </div>
 
                         <!-- Tầng 4B: Lưới 2 Cột Chuyên sâu (Chứng từ đính kèm | Thẩm định DNBH & Lịch sử xử lý) -->
