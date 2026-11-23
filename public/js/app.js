@@ -2766,8 +2766,8 @@
         setAccTxt('acc-detail-email', acc.Email);
         setAccTxt('acc-detail-role-badge', acc.RoleName || acc.RoleID);
         setAccTxt('acc-detail-role-desc', acc.RoleDescription || acc.RoleName || '-');
-        setAccTxt('acc-detail-created-at', acc.CreatedAt ? formatDateTime(acc.CreatedAt) : '-');
-        setAccTxt('acc-detail-last-login', acc.LastLogin ? formatDateTime(acc.LastLogin) : 'Chưa đăng nhập');
+        setAccTxt('acc-detail-created-at', acc.CreatedAt ? formatDate(acc.CreatedAt, true) : '-');
+        setAccTxt('acc-detail-last-login', acc.LastLogin ? formatDate(acc.LastLogin, true) : 'Chưa đăng nhập');
 
         // Form đổi mật khẩu
         const pwdTargetEl = document.getElementById('pwd-target-username');
