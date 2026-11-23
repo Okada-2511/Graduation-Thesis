@@ -3303,6 +3303,149 @@
         }
     }
 
+    /**
+     * Khởi tạo nút chuyển đổi giao diện Sáng / Tối (mô hình 2 trạng thái theo chuẩn color-scheme)
+     */
+    function initThemeToggle() {
+        try {
+            const STORAGE_KEY = 'keigo_color_scheme';
+            const toggleBtn = document.getElementById('btn-auth-theme-toggle');
+            const metaScheme = document.querySelector('meta[name="color-scheme"]');
+            if (!metaScheme) return;
+
+            const getSystemScheme = () =>
+                window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                    ? 'dark'
+                    : 'light';
+
+            const applyScheme = (scheme) => {
+                metaScheme.content = scheme === 'light' || scheme === 'dark' ? scheme : 'light dark';
+            };
+
+            if (toggleBtn) {
+                toggleBtn.addEventListener('click', () => {
+                    try {
+                        let stored = null;
+                        try {
+                            stored = localStorage.getItem(STORAGE_KEY);
+                        } catch (readErr) {
+                            console.warn('[PortalApp] Không thể đọc localStorage cho theme:', readErr.message);
+                        }
+
+                        const systemScheme = getSystemScheme();
+                        const currentRendered = stored === 'light' || stored === 'dark' ? stored : systemScheme;
+                        const targetScheme = currentRendered === 'dark' ? 'light' : 'dark';
+
+                        if (targetScheme === systemScheme) {
+                            try {
+                                localStorage.removeItem(STORAGE_KEY);
+                            } catch (rmErr) {
+                                console.warn('[PortalApp] Không thể xóa cấu hình theme:', rmErr.message);
+                            }
+                            applyScheme('light dark');
+                        } else {
+                            try {
+                                localStorage.setItem(STORAGE_KEY, targetScheme);
+                            } catch (saveErr) {
+                                console.warn('[PortalApp] Không thể lưu cấu hình theme:', saveErr.message);
+                            }
+                            applyScheme(targetScheme);
+                        }
+                    } catch (clickErr) {
+                        console.error('[PortalApp] Lỗi khi chuyển đổi giao diện Sáng/Tối:', clickErr.message);
+                    }
+                });
+            }
+
+            // Đồng bộ chế độ Sáng/Tối khi thay đổi từ tab trình duyệt khác
+            window.addEventListener('storage', (e) => {
+                try {
+                    if (e.key === STORAGE_KEY) {
+                        applyScheme(e.newValue);
+                    }
+                } catch (syncErr) {
+                    console.warn('[PortalApp] Lỗi đồng bộ theme giữa các tab:', syncErr.message);
+                }
+            });
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khởi tạo nút chuyển đổi Sáng/Tối:', error.message);
+        }
+    }
+
+    /**
+     * Khởi tạo nút ẩn / hiện mật khẩu và đồng bộ trạng thái ARIA cho form đăng nhập
+     */
+    function initPasswordToggle() {
+        try {
+            const toggleBtn = document.getElementById('btn-toggle-password');
+            const passwordInput = document.getElementById('auth-password');
+            if (toggleBtn && passwordInput) {
+                const eyeOpen = toggleBtn.querySelector('.icon-eye-open');
+                const eyeClosed = toggleBtn.querySelector('.icon-eye-closed');
+
+                toggleBtn.addEventListener('click', () => {
+                    try {
+                        const isCurrentlyHidden = passwordInput.type === 'password';
+                        passwordInput.type = isCurrentlyHidden ? 'text' : 'password';
+                        toggleBtn.setAttribute('aria-pressed', isCurrentlyHidden ? 'true' : 'false');
+                        const nextLabel = isCurrentlyHidden ? 'Ẩn mật khẩu' : 'Hiện mật khẩu';
+                        toggleBtn.setAttribute('aria-label', nextLabel);
+                        toggleBtn.setAttribute('title', nextLabel);
+                        if (eyeOpen) eyeOpen.classList.toggle('hidden', isCurrentlyHidden);
+                        if (eyeClosed) eyeClosed.classList.toggle('hidden', !isCurrentlyHidden);
+                    } catch (toggleErr) {
+                        console.error('[PortalApp] Lỗi ẩn/hiện mật khẩu:', toggleErr.message);
+                    }
+                });
+            }
+
+            // Đồng bộ aria-invalid và aria-describedby cho các trường đăng nhập sau tương tác
+            const authForm = document.getElementById('auth-login-form');
+            if (authForm) {
+                const syncAuthFieldAria = (el) => {
+                    if (!el || !el.matches?.('input')) return;
+                    const supportsUserInvalid = window.CSS && CSS.supports && CSS.supports('selector(:user-invalid)');
+                    const isInvalid = supportsUserInvalid
+                        ? el.matches(':user-invalid')
+                        : el.classList.contains('user-invalid-fallback');
+                    el.setAttribute('aria-invalid', isInvalid ? 'true' : 'false');
+                    const errId = el.dataset?.error;
+                    if (errId) {
+                        if (isInvalid) {
+                            el.setAttribute('aria-describedby', errId);
+                        } else {
+                            el.removeAttribute('aria-describedby');
+                        }
+                    }
+                };
+
+                authForm.querySelectorAll('input').forEach((input) => {
+                    input.setAttribute('aria-invalid', 'false');
+                    input.addEventListener('blur', () => {
+                        if (!(window.CSS && CSS.supports && CSS.supports('selector(:user-invalid)'))) {
+                            input.classList.toggle('user-invalid-fallback', !input.validity.valid);
+                        }
+                        syncAuthFieldAria(input);
+                    });
+                    input.addEventListener('input', () => {
+                        if (input.classList.contains('user-invalid-fallback')) {
+                            input.classList.toggle('user-invalid-fallback', !input.validity.valid);
+                        }
+                        syncAuthFieldAria(input);
+                    });
+                    input.addEventListener('invalid', () => {
+                        if (!(window.CSS && CSS.supports && CSS.supports('selector(:user-invalid)'))) {
+                            input.classList.add('user-invalid-fallback');
+                        }
+                        syncAuthFieldAria(input);
+                    });
+                });
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khởi tạo tương tác ô mật khẩu:', error.message);
+        }
+    }
+
     // ============================================================================
     // 9. ĐĂNG KÝ SỰ KIỆN GIAO DIỆN & KHỞI CHẠY ỨNG DỤNG (EVENT BINDINGS & INIT)
     // ============================================================================
@@ -3745,6 +3888,10 @@
             });
 
             document.getElementById('btn-logout')?.addEventListener('click', performLogout);
+
+            // 11. Khởi tạo nút chuyển đổi Sáng/Tối và ẩn/hiện mật khẩu màn hình đăng nhập
+            initThemeToggle();
+            initPasswordToggle();
         } catch (error) {
             console.error('[PortalApp] Lỗi khi đăng ký sự kiện DOM:', error.message);
         }

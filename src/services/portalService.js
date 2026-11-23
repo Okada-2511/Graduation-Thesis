@@ -279,7 +279,7 @@ async function createClaim(payload = {}) {
             notFoundErr.statusCode = 404;
             throw notFoundErr;
         }
-        const resolvedInsurerId = (insurerId || InsurerID || policyRow.insurerid).trim();
+        const resolvedInsurerId = String(insurerId || InsurerID || policyRow.insurer_id || policyRow.insurerid || '').trim();
 
         // 2. Sinh mã định danh CHAR(6) cho ClaimID
         const maxClaimRes = await client.query(
@@ -441,7 +441,7 @@ async function createClaim(payload = {}) {
  * @returns {Promise<Object>} Kết quả chuyển hồ sơ
  */
 async function submitClaimToInsurer(claimId, options = {}) {
-    const actorId = (options.actorId || options.employeeId || 'EMP003').trim();
+    const actorId = String(options.actorId || options.employeeId || 'EMP003').trim();
     const noteInput = options.note || '';
 
     let client = null;
@@ -465,7 +465,7 @@ async function submitClaimToInsurer(claimId, options = {}) {
 
         const claimRow = claimRes.rows[0];
         const oldStatus = claimRow.claimstatus || claimRow.ClaimStatus;
-        const insurerId = (claimRow.insurerid || claimRow.InsurerID).trim();
+        const insurerId = String(claimRow.insurer_id || claimRow.insurerid || claimRow.InsurerID || '').trim();
         const insurerCode = claimRow.insurercode || 'INS';
         const insurerName = claimRow.insurername || 'Doanh nghiệp bảo hiểm';
 
@@ -488,7 +488,7 @@ async function submitClaimToInsurer(claimId, options = {}) {
             RETURNING submission_id, SubmittedAt;`,
             [claimId, insurerId, insurerClaimRef, idempotencyKey, payloadHash]
         );
-        const submissionId = subRes.rows[0]?.submissionid;
+        const submissionId = subRes.rows[0]?.submission_id ?? subRes.rows[0]?.submissionid;
 
         // 2. Cập nhật trạng thái hồ sơ sang SubmittedToInsurer và lưu InsurerClaimRef
         const newStatus = 'SubmittedToInsurer';
@@ -596,7 +596,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         const claimRow = claimRes.rows[0];
         const oldStatus = claimRow.claimstatus || claimRow.ClaimStatus;
         const claimAmount = Number(claimRow.claimamount || claimRow.ClaimAmount || 0);
-        const insurerId = (claimRow.insurerid || claimRow.InsurerID).trim();
+        const insurerId = String(claimRow.insurer_id || claimRow.insurerid || claimRow.InsurerID || '').trim();
 
         const approvedAmount = normalizedDecision === 'APPROVED'
             ? Number(decisionData.approvedAmount ?? decisionData.ApprovedAmount ?? claimAmount)
@@ -609,7 +609,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
             `SELECT submission_id FROM ClaimSubmission WHERE claim_id = $1 ORDER BY submission_id DESC LIMIT 1;`,
             [claimId]
         );
-        let submissionId = subRes.rows[0]?.submissionid;
+        let submissionId = subRes.rows[0]?.submission_id ?? subRes.rows[0]?.submissionid;
 
         if (!submissionId) {
             const autoSub = await client.query(
@@ -624,7 +624,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
                     `AUTO-IDEMP-${claimId}-${Date.now()}`
                 ]
             );
-            submissionId = autoSub.rows[0].submissionid;
+            submissionId = autoSub.rows[0]?.submission_id ?? autoSub.rows[0]?.submissionid;
         } else {
             await client.query(
                 `UPDATE ClaimSubmission SET CallbackReceivedAt = CURRENT_TIMESTAMP, SubmissionStatus = 'Acknowledged' WHERE submission_id = $1;`,
@@ -718,7 +718,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
             approvedAmount,
             rejectedAmount,
             reason: reason || historyNote,
-            responseId: respRes.rows[0]?.responseid,
+            responseId: respRes.rows[0]?.response_id ?? respRes.rows[0]?.responseid,
             receivedAt: respRes.rows[0]?.receivedat || new Date().toISOString(),
             message: `Đã cập nhật phán quyết từ DNBH (${newStatus}) cho hồ sơ ${claimId}.`
         };

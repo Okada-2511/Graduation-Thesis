@@ -11,6 +11,15 @@
     /* Khai báo hỗ trợ giao diện Sáng / Tối cho các thành phần gốc của trình duyệt */
     color-scheme: light dark;
 
+    /* Đồng bộ thuộc tính color-scheme khi người dùng chủ động chuyển đổi Sáng / Tối qua meta */
+    &:has(> head > meta[name="color-scheme"][content="dark"]) {
+        color-scheme: dark;
+    }
+
+    &:has(> head > meta[name="color-scheme"][content="light"]) {
+        color-scheme: light;
+    }
+
     /* Tông màu thương hiệu & điểm nhấn (Enterprise Indigo & Teal) */
     --navy-950: #0b1120;
     --navy-900: #0f172a;
@@ -105,9 +114,9 @@
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-/* Chế độ Tối tự động theo hệ điều hành */
+/* Chế độ Tối tự động theo hệ điều hành (trừ khi người dùng chọn cố định chế độ Sáng) */
 @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
         --navy-950: #f8fafc;
         --navy-900: #f1f5f9;
         --navy-800: #e2e8f0;
@@ -182,6 +191,83 @@
         --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35);
         --shadow-lg: 0 20px 44px -12px rgba(0, 0, 0, 0.55);
     }
+}
+
+/* Chế độ Tối khi người dùng chủ động bật qua nút chuyển đổi giao diện */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+    --navy-950: #f8fafc;
+    --navy-900: #f1f5f9;
+    --navy-800: #e2e8f0;
+    --navy-700: #cbd5e1;
+
+    --brand-primary: #3b82f6;
+    --brand-primary-hover: #60a5fa;
+    --brand-primary-light: rgba(59, 130, 246, 0.16);
+    --brand-primary-ring: rgba(96, 165, 250, 0.32);
+
+    --brand-teal: #14b8a6;
+    --brand-teal-hover: #2dd4bf;
+    --brand-teal-light: rgba(20, 184, 166, 0.18);
+    --brand-teal-text: #5eead4;
+    --brand-teal-border: rgba(45, 212, 191, 0.38);
+
+    --bg-canvas: #0b1120;
+    --bg-surface: #111827;
+    --bg-subtle: #1e293b;
+    --bg-hover: #1e293b;
+    --border-color: #273449;
+    --border-strong: #3b4b63;
+
+    --sidebar-bg: #0f172a;
+    --sidebar-border: #273449;
+    --sidebar-item-hover: #1e293b;
+    --sidebar-item-active-bg: rgba(59, 130, 246, 0.18);
+    --sidebar-item-active-border: rgba(96, 165, 250, 0.4);
+    --sidebar-item-active-text: #93c5fd;
+
+    --text-main: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --text-on-brand: #ffffff;
+
+    --success-bg: rgba(22, 163, 74, 0.18);
+    --success-text: #86efac;
+    --success-border: rgba(74, 222, 128, 0.35);
+    --success-accent: #4ade80;
+
+    --warning-bg: rgba(217, 119, 6, 0.2);
+    --warning-text: #fde68a;
+    --warning-border: rgba(251, 191, 36, 0.35);
+    --warning-accent: #fbbf24;
+
+    --danger-bg: rgba(220, 38, 38, 0.2);
+    --danger-text: #fca5a5;
+    --danger-border: rgba(248, 113, 113, 0.35);
+    --danger-accent: #f87171;
+
+    --info-bg: rgba(14, 165, 233, 0.18);
+    --info-text: #7dd3fc;
+    --info-border: rgba(56, 189, 248, 0.35);
+
+    --purple-bg: rgba(139, 92, 246, 0.2);
+    --purple-text: #ddd6fe;
+    --purple-border: rgba(167, 139, 250, 0.35);
+
+    --neutral-bg: #1e293b;
+    --neutral-text: #cbd5e1;
+    --neutral-border: #475569;
+
+    --scrollbar-track: #0f172a;
+    --scrollbar-thumb: #475569;
+    --overlay-backdrop: rgba(2, 6, 23, 0.78);
+    --header-backdrop: rgba(17, 24, 39, 0.88);
+    --auth-bg: radial-gradient(circle at top left, #1e293b 0%, #0b1120 55%, #020617 100%);
+    --workflow-bg: linear-gradient(90deg, rgba(37, 99, 235, 0.14) 0%, rgba(20, 184, 166, 0.14) 100%);
+    --workflow-border: rgba(96, 165, 250, 0.32);
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 20px 44px -12px rgba(0, 0, 0, 0.55);
 }
 
 /* ==========================================================================
@@ -2609,15 +2695,65 @@ p,
 }
 
 /* ==========================================================================
-   11. MÀN HÌNH ĐĂNG NHẬP TOÀN TRANG (AUTH SCREEN)
+   11. MÀN HÌNH ĐĂNG NHẬP TOÀN TRANG (AUTH SCREEN - SPLIT SCREEN & AMBER THEME)
    ========================================================================== */
 .auth-screen {
+    /* Biến màu điểm nhấn Vàng mật ong / Hổ phách cục bộ cho màn hình đăng nhập */
+    --auth-accent: #d97706;
+    --auth-accent-hover: #b45309;
+    --auth-accent-text: #b45309;
+    --auth-accent-on-solid: #ffffff;
+    --auth-accent-ring: rgba(217, 119, 6, 0.26);
+    --auth-pane-bg: var(--bg-surface);
+    --auth-divider-color: var(--border-color);
+    --auth-showcase-bg: rgba(255, 255, 255, 0.86);
+    --auth-showcase-border: rgba(217, 119, 6, 0.24);
+    --auth-brand-overlay: linear-gradient(
+        160deg,
+        rgba(255, 251, 235, 0.12) 0%,
+        rgba(254, 243, 199, 0.24) 55%,
+        rgba(217, 119, 6, 0.14) 100%
+    );
+
     min-block-size: 100dvb;
     display: grid;
-    place-items: center;
-    padding-block: 1.5rem;
-    padding-inline: 1rem;
-    background: var(--auth-bg);
+    grid-template-columns: minmax(0, 1.55fr) minmax(22rem, 1fr);
+    background: var(--auth-pane-bg);
+}
+
+/* Điều chỉnh tông hổ phách & lớp phủ trong Chế độ Tối */
+@media (prefers-color-scheme: dark) {
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .auth-screen {
+        --auth-accent: #f59e0b;
+        --auth-accent-hover: #fbbf24;
+        --auth-accent-text: #fbbf24;
+        --auth-accent-on-solid: #1c1917;
+        --auth-accent-ring: rgba(251, 191, 36, 0.3);
+        --auth-showcase-bg: rgba(15, 23, 42, 0.82);
+        --auth-showcase-border: rgba(251, 191, 36, 0.32);
+        --auth-brand-overlay: linear-gradient(
+            160deg,
+            rgba(15, 23, 42, 0.62) 0%,
+            rgba(15, 23, 42, 0.5) 55%,
+            rgba(120, 53, 15, 0.45) 100%
+        );
+    }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .auth-screen {
+    --auth-accent: #f59e0b;
+    --auth-accent-hover: #fbbf24;
+    --auth-accent-text: #fbbf24;
+    --auth-accent-on-solid: #1c1917;
+    --auth-accent-ring: rgba(251, 191, 36, 0.3);
+    --auth-showcase-bg: rgba(15, 23, 42, 0.82);
+    --auth-showcase-border: rgba(251, 191, 36, 0.32);
+    --auth-brand-overlay: linear-gradient(
+        160deg,
+        rgba(15, 23, 42, 0.62) 0%,
+        rgba(15, 23, 42, 0.5) 55%,
+        rgba(120, 53, 15, 0.45) 100%
+    );
 }
 
 .auth-screen.hidden,
@@ -2625,60 +2761,365 @@ p,
     display: none;
 }
 
-.auth-card {
-    inline-size: 100%;
-    max-inline-size: 26.25rem;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
-    padding-block: 2rem;
-    padding-inline: 1.75rem;
+/* Cột trái: Form đăng nhập */
+.auth-form-pane {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 100dvb;
+    background: var(--auth-pane-bg);
+    border-inline-end: 1px solid var(--auth-divider-color);
+    padding-block: 1.25rem 2rem;
+    padding-inline: clamp(1.25rem, 3vw, 2.5rem);
 }
 
-.auth-header {
-    text-align: center;
-    margin-block-end: 1.5rem;
+.auth-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-block-size: 2.5rem;
 }
 
-.auth-logo {
-    inline-size: 3rem;
-    block-size: 3rem;
-    margin-block-end: 0.75rem;
-    margin-inline: auto;
-    border-radius: var(--radius-md);
-    background: linear-gradient(135deg, var(--brand-primary), var(--brand-teal));
-    color: var(--text-on-brand);
+/* Nút chuyển đổi giao diện Sáng / Tối (góc trên bên phải cột form) */
+.auth-theme-toggle {
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 6px 16px var(--brand-primary-ring);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.auth-theme-toggle:hover {
+    background: var(--bg-hover);
+    color: var(--text-main);
+    border-color: var(--border-color);
+}
+
+.auth-theme-toggle:focus-visible {
+    outline: 2px solid var(--auth-accent);
+    outline-offset: 2px;
+}
+
+/* Hiển thị đúng biểu tượng Sáng/Tối theo trạng thái giao diện hiện tại */
+.auth-theme-toggle .theme-icon-to-light,
+.auth-theme-toggle .theme-label-to-light {
+    display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .auth-theme-toggle .theme-icon-to-dark,
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .auth-theme-toggle .theme-label-to-dark {
+        display: none;
+    }
+
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .auth-theme-toggle .theme-icon-to-light {
+        display: inline-flex;
+    }
+
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .auth-theme-toggle .theme-label-to-light {
+        display: inline;
+    }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .auth-theme-toggle .theme-icon-to-dark,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .auth-theme-toggle .theme-label-to-dark {
+    display: none;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .auth-theme-toggle .theme-icon-to-light {
+    display: inline-flex;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .auth-theme-toggle .theme-label-to-light {
+    display: inline;
+}
+
+.auth-form-center {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-block: 1.5rem 2.5rem;
+}
+
+.auth-form-shell {
+    inline-size: 100%;
+    max-inline-size: 24rem;
+}
+
+.auth-header {
+    text-align: start;
+    margin-block-end: 1.25rem;
+}
+
+.auth-welcome {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text-main);
+    margin-block-end: 0.2rem;
 }
 
 .auth-title {
-    font-size: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+    font-size: clamp(1.375rem, 1.15rem + 0.65vw, 1.625rem);
     font-weight: 800;
-    color: var(--text-main);
+    color: var(--auth-accent-text);
     letter-spacing: -0.02em;
-    margin-block-end: 0.25rem;
+    line-height: 1.25;
 }
 
-.auth-subtitle {
-    font-size: 0.875rem;
-    color: var(--text-muted);
+.auth-divider {
+    block-size: 1px;
+    background: var(--border-color);
+    opacity: 0.7;
+    margin-block-end: 1.5rem;
 }
 
 .auth-form .form-field {
-    margin-block-end: 1rem;
+    margin-block-end: 1.125rem;
+}
+
+.auth-form .form-label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-main);
+    margin-block-end: 0.4rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+}
+
+.auth-input {
+    min-block-size: 2.75rem;
+    padding-block: 0.625rem;
+    padding-inline: 0.875rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.auth-input:focus {
+    outline: none;
+    border-color: var(--auth-accent);
+    box-shadow: 0 0 0 3px var(--auth-accent-ring);
+}
+
+/* Validation sau khi người dùng tương tác (:user-invalid) */
+.auth-input:is(:user-invalid, .user-invalid-fallback) {
+    border-color: var(--danger-accent);
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+}
+
+.auth-field-error {
+    display: none;
+    margin-block-start: 0.35rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--danger-text);
+}
+
+.auth-input:is(:user-invalid, .user-invalid-fallback) + .auth-field-error,
+.password-input-wrap:has(.auth-input:is(:user-invalid, .user-invalid-fallback)) + .auth-field-error {
+    display: block;
+}
+
+/* Ô nhập mật khẩu kèm nút ẩn / hiện con mắt */
+.password-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.auth-password-input {
+    inline-size: 100%;
+    padding-inline-end: 2.75rem;
+}
+
+.password-toggle-btn {
+    position: absolute;
+    inset-inline-end: 0.35rem;
+    inline-size: 2.125rem;
+    block-size: 2.125rem;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.password-toggle-btn:hover {
+    color: var(--text-main);
+    background: var(--bg-hover);
+}
+
+.password-toggle-btn:focus-visible {
+    outline: 2px solid var(--auth-accent);
+    outline-offset: 1px;
+}
+
+/* Nút Đăng nhập chính tông vàng mật ong / hổ phách */
+.auth-submit-btn {
+    margin-block-start: 0.5rem;
+    background: var(--auth-accent);
+    color: var(--auth-accent-on-solid);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    font-weight: 600;
+    gap: 0.5rem;
+    box-shadow: 0 4px 14px var(--auth-accent-ring);
+    transition: background-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+}
+
+.auth-submit-btn:hover {
+    background: var(--auth-accent-hover);
+    box-shadow: 0 6px 18px var(--auth-accent-ring);
+}
+
+.auth-submit-btn:active {
+    transform: translateY(1px);
+}
+
+.auth-submit-btn:focus-visible {
+    outline: 2px solid var(--auth-accent);
+    outline-offset: 2px;
+}
+
+.auth-submit-arrow {
+    transition: transform 0.18s ease;
+}
+
+.auth-submit-btn:hover .auth-submit-arrow {
+    transform: translateX(3px);
 }
 
 .btn-block {
     inline-size: 100%;
     justify-content: center;
-    min-block-size: 2.625rem;
+    min-block-size: 2.75rem;
     padding-block: 0.625rem;
     padding-inline: 1rem;
     font-size: 0.9375rem;
+}
+
+/* Cột phải: Hình minh họa tổ ong & Thương hiệu Keigo Portal */
+.auth-brand-pane {
+    position: relative;
+    min-block-size: 100dvb;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2.5rem 2rem;
+    background-color: #fef9e7;
+    background-image: url('/images/auth-honeycomb-bg.jpg');
+    background-size: cover;
+    background-position: left center;
+    background-repeat: no-repeat;
+    overflow: hidden;
+}
+
+.auth-brand-overlay {
+    position: absolute;
+    inset: 0;
+    background: var(--auth-brand-overlay);
+    pointer-events: none;
+}
+
+.auth-brand-showcase {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    max-inline-size: 19rem;
+    padding-block: 2rem;
+    padding-inline: 1.75rem;
+    border-radius: 1.25rem;
+    background: var(--auth-showcase-bg);
+    border: 1px solid var(--auth-showcase-border);
+    box-shadow: 0 18px 38px -14px rgba(120, 53, 15, 0.24);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+.auth-brand-emblem {
+    inline-size: 4.5rem;
+    block-size: 4.5rem;
+    margin-block-end: 1rem;
+    border-radius: 1.125rem;
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 60%, #b45309 100%);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 10px 24px -6px rgba(217, 119, 6, 0.45);
+}
+
+.auth-brand-name {
+    font-size: 1.375rem;
+    font-weight: 800;
+    color: var(--text-main);
+    letter-spacing: -0.02em;
+    margin-block-end: 0.35rem;
+}
+
+.auth-brand-tagline {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    line-height: 1.45;
+}
+
+.auth-brand-footer {
+    position: absolute;
+    inset-block-end: 1.5rem;
+    inset-inline: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+}
+
+.auth-brand-mark {
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+    border-radius: 9999px;
+    background: #1c1917;
+    color: #fef3c7;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 16px rgba(28, 25, 23, 0.25);
+}
+
+/* Responsive cho Tablet & Mobile: Chuyển về 1 cột gọn gàng để bàn phím ảo không che nút Đăng nhập */
+@media (max-width: 959px) {
+    .auth-screen {
+        grid-template-columns: 1fr;
+    }
+
+    .auth-form-pane {
+        border-inline-end: none;
+        min-block-size: 100dvb;
+        padding-block: 1rem 1.5rem;
+    }
+
+    .auth-brand-pane {
+        display: none;
+    }
 }
 
 .demo-accounts-box {
