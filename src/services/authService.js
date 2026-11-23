@@ -389,10 +389,6 @@ async function createAccount(payload = {}) {
             throw createHttpError('Tên đăng nhập và Email là bắt buộc.', 400);
         }
 
-        if (roleId === 'ROL004') {
-            throw createHttpError('Portal nội bộ không hỗ trợ tạo tài khoản khách hàng.', 400);
-        }
-
         const allowedStatuses = new Set(['ACTIVE', 'LOCKED', 'INACTIVE']);
         if (!allowedStatuses.has(accountStatus)) {
             throw createHttpError('Trạng thái tài khoản không hợp lệ', 400);
@@ -490,7 +486,7 @@ async function updateAccountStatus(accountId, status) {
 async function listRoles() {
     try {
         const result = await db.query(
-            "SELECT role_id, rolename, roledescription, rolestatus FROM role WHERE role_id <> 'ROL004' ORDER BY role_id ASC;"
+            'SELECT role_id, rolename, roledescription, rolestatus FROM role ORDER BY role_id ASC;'
         );
         return result.rows.map((r) => ({
             RoleID: r.role_id || r.RoleID || r.roleid,

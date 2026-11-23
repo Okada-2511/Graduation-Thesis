@@ -159,7 +159,11 @@ function authorizeRoles(...roles) {
             const userRoleName = String(req.user.RoleName || req.user.roleName || '').trim().toUpperCase();
 
             // Quản trị viên (ROL001) luôn có quyền truy cập toàn hệ thống
-            const isAdmin = userRoleId === 'ROL001' || userRoleName === 'QUẢN TRỊ VIÊN' || userRoleName === 'ADMIN';
+            const isAdmin =
+                userRoleId === 'ROL001' ||
+                userRoleName === 'QUẢN TRỊ VIÊN' ||
+                userRoleName === 'QUẢN TRỊ VIÊN HỆ THỐNG' ||
+                userRoleName === 'ADMIN';
             const isAllowed = isAdmin || allowedSet.has(userRoleId) || allowedSet.has(userRoleName);
 
             if (!isAllowed) {

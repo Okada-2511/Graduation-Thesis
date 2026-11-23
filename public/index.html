@@ -1115,7 +1115,8 @@
                                     <option value="">Tất cả vai trò</option>
                                     <option value="ROL001">Quản trị viên</option>
                                     <option value="ROL002">Nhân viên danh mục</option>
-                                    <option value="ROL003">Nhân viên thẩm định</option>
+                                    <option value="ROL003">Chuyên viên thẩm định sơ bộ</option>
+                                    <option value="ROL004">Chuyên viên thẩm định cao cấp</option>
                                 </select>
                             </div>
 
@@ -1226,7 +1227,8 @@
                                                     class="required" aria-hidden="true">*</span></label>
                                             <select id="account-role-id" name="roleId" class="form-select"
                                                 aria-invalid="false" required>
-                                                <option value="ROL003">Nhân viên thẩm định</option>
+                                                <option value="ROL003">Chuyên viên thẩm định sơ bộ</option>
+                                                <option value="ROL004">Chuyên viên thẩm định cao cấp</option>
                                                 <option value="ROL002">Nhân viên danh mục</option>
                                                 <option value="ROL001">Quản trị viên</option>
                                             </select>
@@ -1454,13 +1456,13 @@
                     </div>
                     </div>
 
-                    <!-- Sub-tab 2: Phân quyền (Demo) -->
+                    <!-- Sub-tab 2: Phân quyền -->
                     <div id="subtab-config-permissions" class="subtab-pane panel-card">
                         <div class="panel-header">
                             <div class="account-create-heading">
                                 <div class="account-detail-title-row">
                                     <h2 class="panel-title">Ma trận phân quyền nội bộ</h2>
-                                    <span class="badge badge-warning">Bản xem trước (Demo)</span>
+                                    <span class="badge badge-active">Đang áp dụng</span>
                                 </div>
                                 <p class="form-hint">Tổng quan quyền truy cập các phân hệ theo từng vai trò nhân sự trong Keigo / Affina Portal.</p>
                             </div>
@@ -1498,13 +1500,6 @@
                                         <td class="text-center"><span class="perm-deny">— Không</span></td>
                                         <td class="text-center"><span class="perm-check">✓ Thực hiện</span></td>
                                         <td class="text-center"><span class="perm-check">✓ Thực hiện</span></td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Phê duyệt bồi thường giá trị cao</strong></td>
-                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
-                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
-                                        <td class="text-center"><span class="perm-deny">— Giới hạn</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Phê duyệt</span></td>
                                     </tr>
                                     <tr>
                                         <td><strong>Quản trị Danh mục (CSYT, Đối tác, HĐ)</strong></td>

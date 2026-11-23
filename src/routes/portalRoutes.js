@@ -15,6 +15,7 @@ const express = require('express');
 const router = express.Router();
 const portalService = require('../services/portalService');
 const db = require('../config/database');
+const { optionalAuthenticate, authorizeRoles } = require('../middlewares/authMiddleware');
 
 /**
  * GET /api/portal/dashboard
@@ -148,11 +149,12 @@ router.post('/claims', async (req, res, next) => {
 /**
  * POST /api/portal/claims/:id/validate
  * Kích hoạt Pre-validation Engine trên PostgreSQL
+ * Phân quyền: Chỉ Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/claims/:id/validate', async (req, res, next) => {
+router.post('/claims/:id/validate', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
-        const actorId = (req.body && (req.body.actorId || req.body.employeeId)) || 'EMP003';
+        const actorId = (req.body && (req.body.actorId || req.body.employeeId)) || (req.user && (req.user.EmployeeID || req.user.AccountID)) || 'EMP003';
         const result = await portalService.validatePortalClaim(claimId, actorId);
 
         return res.json({
@@ -177,8 +179,9 @@ router.post('/claims/:id/validate', async (req, res, next) => {
 /**
  * POST /api/portal/claims/:id/submit-insurer
  * Gửi hồ sơ đã qua tiền kiểm sang Doanh nghiệp bảo hiểm (ClaimSubmission)
+ * Phân quyền: Chỉ Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/claims/:id/submit-insurer', async (req, res, next) => {
+router.post('/claims/:id/submit-insurer', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const options = req.body || {};
@@ -204,8 +207,9 @@ router.post('/claims/:id/submit-insurer', async (req, res, next) => {
 /**
  * POST /api/portal/claims/:id/insurer-decision
  * Ghi nhận kết quả phản hồi thẩm định từ DNBH (InsurerResponse)
+ * Phân quyền: Chỉ Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/claims/:id/insurer-decision', async (req, res, next) => {
+router.post('/claims/:id/insurer-decision', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const decisionPayload = req.body || {};

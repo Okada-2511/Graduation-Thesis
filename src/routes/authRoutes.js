@@ -77,10 +77,55 @@ router.get('/me', optionalAuthenticate, async (req, res, next) => {
 });
 
 /**
+ * Middleware kiểm tra người dùng hiện tại là Quản trị viên (ROL001) hoặc là chính chủ của tài khoản đang thao tác (:id)
+ */
+function authorizeAdminOrSelf(req, res, next) {
+    try {
+        if (!req.user) {
+            return res.status(401).json({
+                success: false,
+                error: {
+                    message: 'Chưa xác thực người dùng. Vui lòng đăng nhập.',
+                    statusCode: 401
+                }
+            });
+        }
+
+        const userRoleId = String(req.user.RoleID || req.user.roleId || '').trim().toUpperCase();
+        const userRoleName = String(req.user.RoleName || req.user.roleName || '').trim().toUpperCase();
+        const isAdmin =
+            userRoleId === 'ROL001' ||
+            userRoleName === 'QUẢN TRỊ VIÊN' ||
+            userRoleName === 'QUẢN TRỊ VIÊN HỆ THỐNG' ||
+            userRoleName === 'ADMIN';
+
+        const targetId = String(req.params.id || '').trim().toLowerCase();
+        const currentAccId = String(req.user.AccountID || '').trim().toLowerCase();
+        const currentUsername = String(req.user.Username || '').trim().toLowerCase();
+        const isSelf = Boolean(targetId && (targetId === currentAccId || targetId === currentUsername));
+
+        if (!isAdmin && !isSelf) {
+            return res.status(403).json({
+                success: false,
+                error: {
+                    message: `Tài khoản "${req.user.Username}" (${req.user.RoleName || userRoleId}) không có quyền truy cập hoặc chỉnh sửa thông tin tài khoản khác.`,
+                    statusCode: 403
+                }
+            });
+        }
+
+        next();
+    } catch (error) {
+        console.error('Lỗi trong middleware authorizeAdminOrSelf:', error.message);
+        next(error);
+    }
+}
+
+/**
  * GET /api/auth/roles
  * Lấy danh sách các vai trò (Role) nội bộ trong hệ thống
  */
-router.get('/roles', async (req, res, next) => {
+router.get('/roles', optionalAuthenticate, async (req, res, next) => {
     try {
         const roles = await authService.listRoles();
 
@@ -99,7 +144,7 @@ router.get('/roles', async (req, res, next) => {
  * GET /api/auth/employees
  * Lấy danh sách nhân viên nội bộ để liên kết khi tạo tài khoản
  */
-router.get('/employees', async (req, res, next) => {
+router.get('/employees', optionalAuthenticate, authorizeRoles('ROL001'), async (req, res, next) => {
     try {
         const employees = await authService.listInternalEmployees();
 
@@ -117,8 +162,9 @@ router.get('/employees', async (req, res, next) => {
 /**
  * GET /api/auth/accounts
  * Lấy danh sách toàn bộ tài khoản trong hệ thống (kèm RoleName, FullName)
+ * Chỉ Quản trị viên (ROL001) mới có quyền xem danh sách tài khoản hệ thống
  */
-router.get('/accounts', async (req, res, next) => {
+router.get('/accounts', optionalAuthenticate, authorizeRoles('ROL001'), async (req, res, next) => {
     try {
         const { status, roleId, keyword, search } = req.query;
         const accounts = await authService.listAccounts({
@@ -141,8 +187,9 @@ router.get('/accounts', async (req, res, next) => {
 /**
  * GET /api/auth/accounts/:id
  * Lấy thông tin chi tiết của một tài khoản theo AccountID hoặc Username
+ * Cho phép Quản trị viên (ROL001) hoặc chính chủ tài khoản xem
  */
-router.get('/accounts/:id', async (req, res, next) => {
+router.get('/accounts/:id', optionalAuthenticate, authorizeAdminOrSelf, async (req, res, next) => {
     try {
         const account = await authService.getAccountById(req.params.id);
         if (!account) {
@@ -167,9 +214,9 @@ router.get('/accounts/:id', async (req, res, next) => {
 
 /**
  * POST /api/auth/accounts
- * Tạo mới tài khoản người dùng trong hệ thống
+ * Tạo mới tài khoản người dùng trong hệ thống (Chỉ Quản trị viên ROL001)
  */
-router.post('/accounts', async (req, res, next) => {
+router.post('/accounts', optionalAuthenticate, authorizeRoles('ROL001'), async (req, res, next) => {
     try {
         const newAccount = await authService.createAccount(req.body || {});
 
@@ -226,15 +273,15 @@ async function handleUpdateAccountStatus(req, res, next) {
 
 /**
  * PATCH /api/auth/accounts/:id/status
- * Cập nhật trạng thái tài khoản (ACTIVE, LOCKED, INACTIVE)
+ * Cập nhật trạng thái tài khoản (ACTIVE, LOCKED, INACTIVE) - Chỉ Quản trị viên ROL001
  */
-router.patch('/accounts/:id/status', handleUpdateAccountStatus);
+router.patch('/accounts/:id/status', optionalAuthenticate, authorizeRoles('ROL001'), handleUpdateAccountStatus);
 
 /**
  * PUT /api/auth/accounts/:id/status
  * Hỗ trợ thêm phương thức PUT tương đương PATCH để tương thích tối đa với Client
  */
-router.put('/accounts/:id/status', handleUpdateAccountStatus);
+router.put('/accounts/:id/status', optionalAuthenticate, authorizeRoles('ROL001'), handleUpdateAccountStatus);
 
 /**
  * Hàm xử lý đổi mật khẩu tài khoản
@@ -257,14 +304,14 @@ async function handleChangeAccountPassword(req, res, next) {
 
 /**
  * PATCH /api/auth/accounts/:id/password
- * Thay đổi mật khẩu tài khoản
+ * Thay đổi mật khẩu tài khoản (Quản trị viên ROL001 hoặc chính chủ tài khoản)
  */
-router.patch('/accounts/:id/password', handleChangeAccountPassword);
+router.patch('/accounts/:id/password', optionalAuthenticate, authorizeAdminOrSelf, handleChangeAccountPassword);
 
 /**
  * PUT /api/auth/accounts/:id/password
  * Hỗ trợ thêm phương thức PUT tương đương PATCH
  */
-router.put('/accounts/:id/password', handleChangeAccountPassword);
+router.put('/accounts/:id/password', optionalAuthenticate, authorizeAdminOrSelf, handleChangeAccountPassword);
 
 module.exports = router;

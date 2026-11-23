@@ -10,7 +10,7 @@ const multer = require('multer');
 const claimService = require('../services/claimService');
 const documentService = require('../services/documentService');
 const storageService = require('../services/storageService');
-const { optionalAuthenticate } = require('../middlewares/authMiddleware');
+const { optionalAuthenticate, authorizeRoles } = require('../middlewares/authMiddleware');
 const db = require('../config/database');
 
 // Danh sách định dạng MIME được phép tải lên cho chứng từ bồi thường
@@ -112,8 +112,9 @@ router.get('/:id', async (req, res, next) => {
 /**
  * POST /api/claims/:id/validate
  * Kích hoạt Pre-validation Engine và tự động chuyển đổi trạng thái (UC27)
+ * Phân quyền: Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/:id/validate', async (req, res, next) => {
+router.post('/:id/validate', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const actorId = req.body.employeeId || 'System';

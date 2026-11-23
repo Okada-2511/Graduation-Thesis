@@ -238,8 +238,154 @@
     }
 
     // ============================================================================
-    // 3. QUẢN LÝ PHIÊN ĐĂNG NHẬP, HEADER & ĐIỀU HƯỚNG TAB
+    // 3. QUẢN LÝ PHIÊN ĐĂNG NHẬP, PHÂN QUYỀN (RBAC), HEADER & ĐIỀU HƯỚNG TAB
     // ============================================================================
+
+    /**
+     * Ma trận quyền hạn theo vai trò nội bộ (Role-Based Access Control)
+     */
+    const ROLE_PERMISSIONS = {
+        VIEW_DASHBOARD: new Set(['ROL001', 'ROL002', 'ROL003', 'ROL004', 'ROL005']),
+        CREATE_AND_VIEW_CLAIMS: new Set(['ROL001', 'ROL002', 'ROL003', 'ROL004', 'ROL005']),
+        ASSESS_CLAIMS: new Set(['ROL001', 'ROL003', 'ROL004']),
+        VIEW_CATALOGS: new Set(['ROL001', 'ROL002', 'ROL003', 'ROL004', 'ROL005']),
+        MANAGE_CATALOGS: new Set(['ROL001', 'ROL002']),
+        MANAGE_SYSTEM_CONFIG: new Set(['ROL001'])
+    };
+
+    /**
+     * Lấy mã vai trò (RoleID) chuẩn hóa của tài khoản đang đăng nhập
+     * @param {Object} [user] Đối tượng người dùng (mặc định lấy từ AppState hoặc PortalAPI)
+     * @returns {string} Mã vai trò (VD: 'ROL001', 'ROL002', 'ROL003', 'ROL004')
+     */
+    function getUserRoleId(user) {
+        try {
+            const targetUser = user || AppState.currentUser || window.PortalAPI.getCurrentUser();
+            if (!targetUser) return '';
+
+            const rawRoleId = String(
+                targetUser.RoleID ||
+                    targetUser.roleId ||
+                    targetUser.role_id ||
+                    (targetUser.role && (targetUser.role.RoleID || targetUser.role.roleId)) ||
+                    ''
+            )
+                .trim()
+                .toUpperCase();
+
+            if (rawRoleId) return rawRoleId;
+
+            const rawRoleName = String(targetUser.RoleName || targetUser.roleName || '').trim().toUpperCase();
+            if (rawRoleName.includes('QUẢN TRỊ')) return 'ROL001';
+            if (rawRoleName.includes('DANH MỤC')) return 'ROL002';
+            if (rawRoleName.includes('CAO CẤP')) return 'ROL004';
+            if (rawRoleName.includes('THẨM ĐỊNH')) return 'ROL003';
+
+            return 'ROL003';
+        } catch (error) {
+            console.warn('[PortalApp] Lỗi khi xác định RoleID người dùng:', error.message);
+            return 'ROL003';
+        }
+    }
+
+    /**
+     * Kiểm tra người dùng hiện tại có quyền thực hiện chức năng hay không
+     * @param {string} permissionKey Khóa quyền hạn trong ROLE_PERMISSIONS
+     * @param {Object} [user] Đối tượng tài khoản cần kiểm tra
+     * @returns {boolean}
+     */
+    function hasPermission(permissionKey, user) {
+        try {
+            const roleId = getUserRoleId(user);
+            if (!roleId) return false;
+            if (roleId === 'ROL001') return true; // Quản trị viên có toàn quyền
+            const allowedRoles = ROLE_PERMISSIONS[permissionKey];
+            return allowedRoles ? allowedRoles.has(roleId) : false;
+        } catch (error) {
+            console.warn(`[PortalApp] Lỗi khi kiểm tra quyền ${permissionKey}:`, error.message);
+            return false;
+        }
+    }
+
+    /**
+     * Kiểm tra xem người dùng hiện tại có được phép mở một Tab điều hướng hay không
+     * @param {string} tabId Mã tab ('tab-dashboard', 'tab-claims', 'tab-new-claim', 'tab-catalogs', 'tab-accounts')
+     * @param {Object} [user] Đối tượng tài khoản
+     * @returns {boolean}
+     */
+    function canAccessTab(tabId, user) {
+        if (tabId === 'tab-dashboard') return hasPermission('VIEW_DASHBOARD', user);
+        if (tabId === 'tab-claims' || tabId === 'tab-new-claim') return hasPermission('CREATE_AND_VIEW_CLAIMS', user);
+        if (tabId === 'tab-catalogs') return hasPermission('VIEW_CATALOGS', user);
+        if (tabId === 'tab-accounts') return hasPermission('MANAGE_SYSTEM_CONFIG', user);
+        return true;
+    }
+
+    /**
+     * Áp dụng phân quyền giao diện (Ẩn hoàn toàn các Tab trên Sidebar và các nút chức năng không có quyền)
+     * @param {Object} [user] Đối tượng tài khoản đang đăng nhập
+     */
+    function applyRolePermissionsUI(user) {
+        try {
+            const targetUser = user || AppState.currentUser || window.PortalAPI.getCurrentUser();
+            if (!targetUser) return;
+
+            const canConfig = hasPermission('MANAGE_SYSTEM_CONFIG', targetUser);
+            const canAssess = hasPermission('ASSESS_CLAIMS', targetUser);
+            const canCreateClaim = hasPermission('CREATE_AND_VIEW_CLAIMS', targetUser);
+            const canViewCatalogs = hasPermission('VIEW_CATALOGS', targetUser);
+
+            // 1. Ẩn / Hiện các Tab trên Sidebar theo quyền truy cập
+            const navAccountsBtn = document.getElementById('nav-tab-accounts');
+            if (navAccountsBtn) {
+                navAccountsBtn.classList.toggle('hidden', !canConfig);
+            }
+
+            const navCatalogsBtn = document.getElementById('nav-tab-catalogs');
+            if (navCatalogsBtn) {
+                navCatalogsBtn.classList.toggle('hidden', !canViewCatalogs);
+            }
+
+            const navClaimsBtn = document.getElementById('nav-tab-claims');
+            if (navClaimsBtn) {
+                navClaimsBtn.classList.toggle('hidden', !canCreateClaim);
+            }
+
+            const navNewClaimBtn = document.getElementById('nav-tab-new-claim');
+            if (navNewClaimBtn) {
+                navNewClaimBtn.classList.toggle('hidden', !canCreateClaim);
+            }
+
+            // 2. Ẩn / Hiện các nút chức năng Thẩm định sơ bộ & Kiểm tra chứng từ (khi vai trò là ROL002 - Nhân viên danh mục)
+            const prevalBtn = document.getElementById('btn-run-prevalidation');
+            const submitInsurerBtn = document.getElementById('btn-submit-to-insurer');
+            const openDecisionBtn = document.getElementById('btn-open-insurer-decision-dialog');
+            const uploadDocForm = document.getElementById('claim-document-upload-form');
+            const uploadDocPanelBody = uploadDocForm ? uploadDocForm.closest('.panel-body') : null;
+
+            if (prevalBtn) prevalBtn.classList.toggle('hidden', !canAssess);
+            if (submitInsurerBtn) submitInsurerBtn.classList.toggle('hidden', !canAssess);
+            if (openDecisionBtn) openDecisionBtn.classList.toggle('hidden', !canAssess);
+            if (uploadDocPanelBody) {
+                uploadDocPanelBody.classList.toggle('hidden', !canAssess);
+            } else if (uploadDocForm) {
+                uploadDocForm.classList.toggle('hidden', !canAssess);
+            }
+
+            // 3. Ẩn / Hiện các nút Quản trị tài khoản trong tab Cấu hình nếu không phải Admin
+            const openCreateAccBtn = document.getElementById('btn-open-create-account');
+            const detailToggleStatusBtn = document.getElementById('btn-detail-toggle-account-status');
+            const backFromAccDetailBtn = document.getElementById('btn-back-from-account-detail');
+            const configSubtabBar = document.querySelector('#tab-accounts .subtab-bar');
+
+            if (openCreateAccBtn) openCreateAccBtn.classList.toggle('hidden', !canConfig);
+            if (detailToggleStatusBtn) detailToggleStatusBtn.classList.toggle('hidden', !canConfig);
+            if (backFromAccDetailBtn) backFromAccDetailBtn.classList.toggle('hidden', !canConfig);
+            if (configSubtabBar) configSubtabBar.classList.toggle('hidden', !canConfig);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi áp dụng phân quyền giao diện:', error.message);
+        }
+    }
 
     /**
      * Cập nhật giao diện Header hiển thị thông tin người dùng hiện tại
@@ -278,6 +424,9 @@
                     switcherEl.value = username;
                 }
             }
+
+            // Đồng bộ ẩn/hiện các Tab và nút chức năng theo vai trò người dùng
+            applyRolePermissionsUI(user);
         } catch (error) {
             console.error('[PortalApp] Lỗi cập nhật thông tin người dùng trên Header:', error.message);
         }
@@ -312,10 +461,26 @@
     /**
      * Chuyển đổi giữa 5 phân hệ nghiệp vụ chính (Tab Navigation)
      * @param {string} tabId Mã tab cần chuyển tới (VD: 'tab-dashboard', 'tab-claims', ...)
+     * @param {Object} [options={}] Tùy chọn ({ allowSelfProfile: boolean })
      */
-    async function switchTab(tabId) {
+    async function switchTab(tabId, options = {}) {
         try {
             if (!tabId) return;
+
+            // Kiểm tra quyền truy cập phân hệ trước khi chuyển tab
+            if (!options.allowSelfProfile && !canAccessTab(tabId)) {
+                const currentUser = AppState.currentUser || window.PortalAPI.getCurrentUser();
+                const roleLabel = currentUser?.RoleName || getUserRoleId(currentUser) || 'Hiện tại';
+                showToast(
+                    `Từ chối truy cập: Vai trò "${roleLabel}" không có quyền truy cập phân hệ này.`,
+                    'error'
+                );
+                if (tabId !== 'tab-dashboard') {
+                    return await switchTab('tab-dashboard');
+                }
+                return;
+            }
+
             AppState.currentTab = tabId;
 
             // Cập nhật trạng thái active cho nút điều hướng trên Sidebar
@@ -335,7 +500,12 @@
             if (meta) {
                 const titleEl = document.getElementById('current-page-title');
                 const subEl = document.getElementById('current-page-subtitle');
-                if (titleEl) titleEl.textContent = meta.title;
+                if (titleEl) {
+                    titleEl.textContent =
+                        options.allowSelfProfile && !hasPermission('MANAGE_SYSTEM_CONFIG')
+                            ? 'Thông tin tài khoản cá nhân'
+                            : meta.title;
+                }
                 if (subEl) subEl.textContent = meta.subtitle;
             }
 
@@ -356,8 +526,10 @@
                 await loadAllCatalogs();
             } else if (tabId === 'tab-accounts') {
                 switchConfigSubTab('subtab-config-accounts');
-                showAccountsListView();
-                await loadAccountsList();
+                if (hasPermission('MANAGE_SYSTEM_CONFIG')) {
+                    showAccountsListView();
+                    await loadAccountsList();
+                }
             }
         } catch (error) {
             console.error(`[PortalApp] Lỗi khi chuyển sang phân hệ ${tabId}:`, error.message);
@@ -710,13 +882,14 @@
         }
 
         const meta = getPaginatedSlice(claims, 'claims');
+        const canAssess = hasPermission('ASSESS_CLAIMS');
 
         tbody.innerHTML = meta.pageItems
             .map((c) => {
                 const claimId = escapeHtml(c.ClaimID);
                 const status = String(c.ClaimStatus || 'Received');
                 const canSubmitInsurer =
-                    status === 'PreValidationOk' || status === 'Ready to Submit';
+                    canAssess && (status === 'PreValidationOk' || status === 'Ready to Submit');
 
                 return `
                     <tr>
@@ -731,9 +904,13 @@
                                 <button type="button" class="btn btn-outline btn-sm" data-action="view-claim" data-claim-id="${claimId}">
                                     Chi tiết
                                 </button>
-                                <button type="button" class="btn btn-teal btn-sm" data-action="validate-claim" data-claim-id="${claimId}">
-                                    Tiền kiểm
-                                </button>
+                                ${
+                                    canAssess
+                                        ? `<button type="button" class="btn btn-teal btn-sm" data-action="validate-claim" data-claim-id="${claimId}">
+                                               Tiền kiểm
+                                           </button>`
+                                        : ''
+                                }
                                 ${
                                     canSubmitInsurer
                                         ? `<button type="button" class="btn btn-primary btn-sm" data-action="submit-insurer" data-claim-id="${claimId}">
@@ -1216,6 +1393,9 @@
 
             // 10. Hiển thị hộp kết quả Pre-validation nếu có
             renderPrevalidationBox(validationBanner);
+
+            // 11. Đồng bộ ẩn/hiện các nút nghiệp vụ thẩm định theo quyền của người dùng hiện tại
+            applyRolePermissionsUI();
         } catch (error) {
             console.error('[PortalApp] Lỗi khi mở chi tiết hồ sơ:', error.message);
             showToast(`Không thể mở chi tiết hồ sơ: ${error.message}`, 'error');
@@ -1492,6 +1672,10 @@
      */
     async function handleRunPrevalidation(claimId) {
         try {
+            if (!hasPermission('ASSESS_CLAIMS')) {
+                showToast('Tài khoản của bạn không có quyền thực hiện Tiền kiểm tra hồ sơ.', 'error');
+                return;
+            }
             const targetId = claimId || AppState.selectedClaimId;
             if (!targetId) return;
 
@@ -1528,6 +1712,10 @@
      */
     async function handleSubmitToInsurer(claimId) {
         try {
+            if (!hasPermission('ASSESS_CLAIMS')) {
+                showToast('Tài khoản của bạn không có quyền gửi hồ sơ sang Doanh nghiệp bảo hiểm.', 'error');
+                return;
+            }
             const targetId = claimId || AppState.selectedClaimId;
             if (!targetId) return;
 
@@ -1561,6 +1749,10 @@
      */
     function openInsurerDecisionDialog() {
         try {
+            if (!hasPermission('ASSESS_CLAIMS')) {
+                showToast('Tài khoản của bạn không có quyền ghi nhận kết quả thẩm định từ DNBH.', 'error');
+                return;
+            }
             const dialog = document.getElementById('insurer-decision-dialog');
             const noticeEl = document.getElementById('insurer-decision-dialog-notice');
             if (!dialog) return;
@@ -1593,6 +1785,10 @@
      */
     async function handleRecordInsurerDecision() {
         try {
+            if (!hasPermission('ASSESS_CLAIMS')) {
+                showToast('Tài khoản của bạn không có quyền lưu kết quả thẩm định từ DNBH.', 'error');
+                return;
+            }
             const claimId = AppState.selectedClaimId;
             if (!claimId) return;
 
@@ -1635,6 +1831,10 @@
     async function handleUploadClaimDocument(event) {
         event.preventDefault();
         try {
+            if (!hasPermission('ASSESS_CLAIMS')) {
+                showToast('Tài khoản của bạn không có quyền tải lên và đối chiếu chứng từ trong màn hình thẩm định.', 'error');
+                return;
+            }
             const claimId = AppState.selectedClaimId;
             if (!claimId) return;
 
@@ -2519,15 +2719,24 @@
             perms: [
                 'Tra cứu và cập nhật danh mục Cơ sở y tế, Đối tác, Hợp đồng',
                 'Nộp và theo dõi hồ sơ bồi thường phát sinh',
-                'Không có quyền quản trị tài khoản người dùng'
+                'Không có quyền thẩm định hồ sơ và quản trị tài khoản'
             ]
         },
         ROL003: {
-            name: 'Nhân viên thẩm định',
+            name: 'Chuyên viên thẩm định sơ bộ',
             desc: 'Tiếp nhận, kiểm tra chứng từ và thực hiện quyết định thẩm định (Duyệt / Từ chối / Yêu cầu bổ sung) cho hồ sơ bồi thường.',
             perms: [
                 'Xem & xử lý danh sách hồ sơ bồi thường',
-                'Cập nhật quyết định thẩm định & số tiền duyệt',
+                'Thực hiện tiền kiểm, gửi DNBH & ghi nhận phản hồi thẩm định',
+                'Tải lên và đối chiếu chứng từ y tế'
+            ]
+        },
+        ROL004: {
+            name: 'Chuyên viên thẩm định cao cấp',
+            desc: 'Thẩm định hồ sơ nội trú, phẫu thuật và xử lý toàn bộ nghiệp vụ thẩm định bồi thường.',
+            perms: [
+                'Xem & xử lý danh sách hồ sơ bồi thường',
+                'Thực hiện tiền kiểm, gửi DNBH & ghi nhận phản hồi thẩm định',
                 'Tải lên và đối chiếu chứng từ y tế'
             ]
         }
@@ -2613,6 +2822,10 @@
      * Hiển thị màn hình Tạo tài khoản nội bộ rộng toàn vùng làm việc
      */
     async function showCreateAccountView() {
+        if (!hasPermission('MANAGE_SYSTEM_CONFIG')) {
+            showToast('Chỉ Quản trị viên mới có quyền tạo tài khoản nội bộ mới.', 'error');
+            return;
+        }
         const listView = document.getElementById('accounts-list-view');
         const createView = document.getElementById('account-create-view');
         const detailView = document.getElementById('account-detail-view');
@@ -2714,8 +2927,9 @@
 
         const toggleStatusBtn = document.getElementById('btn-detail-toggle-account-status');
         if (toggleStatusBtn) {
+            const canConfig = hasPermission('MANAGE_SYSTEM_CONFIG');
             toggleStatusBtn.textContent = isLocked ? 'Mở khóa tài khoản' : 'Khóa tài khoản';
-            toggleStatusBtn.className = `btn ${isLocked ? 'btn-teal' : 'btn-danger-ghost'} btn-sm`;
+            toggleStatusBtn.className = `btn ${isLocked ? 'btn-teal' : 'btn-danger-ghost'} btn-sm${canConfig ? '' : ' hidden'}`;
             toggleStatusBtn.setAttribute('data-account-id', acc.AccountID || '');
             toggleStatusBtn.setAttribute('data-next-status', nextStatus);
         }
@@ -2904,6 +3118,10 @@
      */
     async function handleCreateAccount(event) {
         event.preventDefault();
+        if (!hasPermission('MANAGE_SYSTEM_CONFIG')) {
+            showToast('Chỉ Quản trị viên mới có quyền tạo tài khoản mới.', 'error');
+            return;
+        }
         const form = event.currentTarget || document.getElementById('create-account-form');
         const submitBtn = document.getElementById('btn-submit-account');
 
@@ -2978,6 +3196,10 @@
      */
     async function handleToggleAccountStatus(accountId, nextStatus) {
         try {
+            if (!hasPermission('MANAGE_SYSTEM_CONFIG')) {
+                showToast('Chỉ Quản trị viên mới có quyền khóa hoặc mở khóa tài khoản.', 'error');
+                return;
+            }
             if (!accountId) return;
             const res = await window.PortalAPI.updateAccountStatus(accountId, nextStatus);
             showToast(res.message || `Đã cập nhật trạng thái tài khoản ${accountId}.`, 'success');
@@ -3040,11 +3262,16 @@
                 'success'
             );
 
+            // Nếu tab hiện tại không thuộc quyền của tài khoản mới đăng nhập, tự động chuyển về Tổng quan
+            const targetTab = canAccessTab(AppState.currentTab, acc)
+                ? AppState.currentTab
+                : 'tab-dashboard';
+
             // Kiểm tra trạng thái Server/DB và làm mới dữ liệu phân hệ hiện tại
             await Promise.all([
                 checkAndRenderServerStatus(),
                 prepareNewClaimForm(),
-                switchTab(AppState.currentTab)
+                switchTab(targetTab)
             ]);
         } catch (error) {
             console.error('[PortalApp] Lỗi đăng nhập:', error.message);
@@ -3146,7 +3373,7 @@
                     const currentUser = AppState.currentUser || window.PortalAPI.getCurrentUser();
                     const targetId = currentUser?.AccountID || currentUser?.Username;
                     if (!targetId) return;
-                    await switchTab('tab-accounts');
+                    await switchTab('tab-accounts', { allowSelfProfile: true });
                     await openAccountDetailView(targetId);
                 });
             }
