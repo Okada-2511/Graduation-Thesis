@@ -1229,11 +1229,106 @@
      * @param {Object} claim Đối tượng hồ sơ bồi thường
      */
     function renderClaimInsurerFeedback(insurerResponses = [], infoRequests = [], claim = {}) {
+        const flowTracker = document.getElementById('detail-insurer-flow-tracker');
         const respContainer = document.getElementById('detail-insurer-responses-list');
         const infoSection = document.getElementById('detail-info-requests-section');
         const infoList = document.getElementById('detail-info-requests-list');
         const openBanner = document.getElementById('detail-open-inforequest-banner');
         const openBannerBody = document.getElementById('detail-open-inforequest-body');
+        const openDialogBtn = document.getElementById('btn-open-insurer-decision-dialog');
+
+        const normStatus = String(claim.ClaimStatus || 'Received');
+        const hasInsurerRef = Boolean(claim.InsurerClaimRef);
+        const hasResponses = Array.isArray(insurerResponses) && insurerResponses.length > 0;
+        const isSentToInsurer =
+            hasInsurerRef ||
+            hasResponses ||
+            normStatus === 'SubmittedToInsurer' ||
+            normStatus === 'Approved' ||
+            normStatus === 'Rejected';
+
+        // 1. Render thanh tiến trình 3 bước Gửi – Nhận (Tiền kiểm -> Outbound -> Inbound)
+        if (flowTracker) {
+            let step1Class = 'step-active';
+            let step1Sub = 'Chờ chạy tiền kiểm';
+            if (normStatus === 'PreValidationOk' || isSentToInsurer) {
+                step1Class = 'step-done';
+                step1Sub = 'Đã đạt 5 quy tắc';
+            } else if (normStatus === 'NeedMoreInfo' && !isSentToInsurer) {
+                step1Class = 'step-warning';
+                step1Sub = 'Cần bổ sung hồ sơ';
+            }
+
+            let step2Class = 'step-pending';
+            let step2Sub = 'Chưa gửi sang DNBH';
+            if (isSentToInsurer) {
+                step2Class = 'step-done';
+                step2Sub = hasInsurerRef ? `Mã: ${escapeHtml(claim.InsurerClaimRef)}` : 'Đã chuyển giao API';
+            } else if (normStatus === 'PreValidationOk' || normStatus === 'Ready to Submit') {
+                step2Class = 'step-active';
+                step2Sub = 'Sẵn sàng bấm Gửi DNBH';
+            }
+
+            let step3Class = 'step-pending';
+            let step3Sub = 'Chờ kết quả từ DNBH';
+            if (normStatus === 'Approved') {
+                step3Class = 'step-done';
+                step3Sub = 'DNBH đã chấp thuận';
+            } else if (normStatus === 'Rejected') {
+                step3Class = 'step-warning';
+                step3Sub = 'DNBH đã từ chối';
+            } else if (normStatus === 'NeedMoreInfo' && isSentToInsurer) {
+                step3Class = 'step-warning';
+                step3Sub = 'DNBH yêu cầu bổ sung';
+            } else if (normStatus === 'SubmittedToInsurer') {
+                step3Class = 'step-active';
+                step3Sub = 'Đang chờ DNBH phản hồi';
+            }
+
+            let guideHtml = '';
+            if (normStatus === 'Received') {
+                guideHtml = '<strong>Bước hiện tại (1/3):</strong> Hồ sơ mới tiếp nhận. Hãy nhấn <strong>Tiền kiểm tra</strong> ở góc trên để kiểm tra tự động trước khi gửi sang DNBH.';
+            } else if (normStatus === 'PreValidationOk' || normStatus === 'Ready to Submit') {
+                guideHtml = '<strong>Bước hiện tại (2/3 - Chiều gửi Outbound):</strong> Hồ sơ đã đạt tiền kiểm nội bộ. Hãy nhấn <strong>Gửi DNBH</strong> ở góc trên để đẩy hồ sơ sang hệ thống Doanh nghiệp bảo hiểm.';
+            } else if (normStatus === 'SubmittedToInsurer') {
+                guideHtml = `<strong>Bước hiện tại (3/3 - Chiều nhận Inbound):</strong> Hồ sơ đã gửi sang DNBH${hasInsurerRef ? ` (Mã tham chiếu: <code>${escapeHtml(claim.InsurerClaimRef)}</code>)` : ''}. Khi nhận được kết quả từ DNBH, nhấn <strong>Ghi nhận phản hồi DNBH</strong>.`;
+            } else if (normStatus === 'NeedMoreInfo') {
+                guideHtml = '<strong>Trạng thái:</strong> Hồ sơ đang tạm dừng để chờ bổ sung chứng từ / thông tin theo yêu cầu.';
+            } else if (normStatus === 'Approved' || normStatus === 'Rejected') {
+                guideHtml = '<strong>Hoàn tất chu trình Gửi – Nhận:</strong> Đã nhận và đối soát phán quyết chính thức từ Doanh nghiệp bảo hiểm.';
+            }
+
+            flowTracker.innerHTML = `
+                <div class="insurer-flow-steps">
+                    <div class="insurer-flow-step ${step1Class}">
+                        <span class="flow-step-index">1</span>
+                        <div class="flow-step-text">
+                            <strong>Tiền kiểm nội bộ</strong>
+                            <span>${step1Sub}</span>
+                        </div>
+                    </div>
+                    <div class="insurer-flow-step ${step2Class}">
+                        <span class="flow-step-index">2</span>
+                        <div class="flow-step-text">
+                            <strong>Gửi DNBH (Outbound)</strong>
+                            <span>${step2Sub}</span>
+                        </div>
+                    </div>
+                    <div class="insurer-flow-step ${step3Class}">
+                        <span class="flow-step-index">3</span>
+                        <div class="flow-step-text">
+                            <strong>Phản hồi DNBH (Inbound)</strong>
+                            <span>${step3Sub}</span>
+                        </div>
+                    </div>
+                </div>
+                ${guideHtml ? `<div class="insurer-flow-guide">${guideHtml}</div>` : ''}
+            `;
+        }
+
+        if (openDialogBtn) {
+            openDialogBtn.textContent = hasResponses ? 'Cập nhật phản hồi DNBH' : 'Ghi nhận phản hồi DNBH';
+        }
 
         // Cảnh báo nổi bật phía trên nếu có yêu cầu bổ sung đang mở (Open)
         const openRequests = (infoRequests || []).filter(
@@ -1267,8 +1362,8 @@
                         <div class="text-muted">
                             ${
                                 claim.InsurerClaimRef
-                                    ? `Hồ sơ đã gửi sang DNBH (Mã tham chiếu: <strong>${escapeHtml(claim.InsurerClaimRef)}</strong>), đang chờ kết quả phản hồi thẩm định.`
-                                    : 'Hồ sơ chưa có phản hồi thẩm định chính thức từ Doanh nghiệp bảo hiểm.'
+                                    ? `Đã gửi hồ sơ sang DNBH (Mã tham chiếu: <strong>${escapeHtml(claim.InsurerClaimRef)}</strong>), hiện đang chờ kết quả phản hồi thẩm định (Inbound).`
+                                    : 'Chưa có phản hồi từ DNBH (hồ sơ cần được Tiền kiểm và Gửi DNBH trước khi nhận phán quyết).'
                             }
                         </div>
                     </div>
@@ -1462,6 +1557,38 @@
     }
 
     /**
+     * Mở hộp thoại ghi nhận kết quả phản hồi thẩm định từ DNBH (Inbound)
+     */
+    function openInsurerDecisionDialog() {
+        try {
+            const dialog = document.getElementById('insurer-decision-dialog');
+            const noticeEl = document.getElementById('insurer-decision-dialog-notice');
+            if (!dialog) return;
+
+            const detail = AppState.selectedClaimDetail || {};
+            const claim = detail.claim || {};
+            const insurer = detail.insurer || {};
+            const normStatus = String(claim.ClaimStatus || 'Received');
+            const hasRef = Boolean(claim.InsurerClaimRef);
+            const insurerName = escapeHtml(insurer.InsurerName || claim.InsurerName || 'Doanh nghiệp bảo hiểm');
+
+            if (noticeEl) {
+                if (hasRef || normStatus === 'SubmittedToInsurer') {
+                    noticeEl.innerHTML = `Đang ghi nhận kết quả phản hồi (Inbound) từ <strong>${insurerName}</strong> cho lượt gửi mã tham chiếu <code>${escapeHtml(claim.InsurerClaimRef || claim.ClaimID)}</code>.`;
+                } else {
+                    noticeEl.innerHTML = `<strong>Lưu ý quy trình:</strong> Hồ sơ này hiện ở trạng thái <strong>${escapeHtml(normStatus)}</strong> (chưa bấm <em>Gửi DNBH</em>). Nếu lưu phản hồi ngay, hệ thống sẽ tự động khởi tạo bản ghi gửi và cập nhật luôn phán quyết từ <strong>${insurerName}</strong>.`;
+                }
+            }
+
+            if (!dialog.open) {
+                dialog.showModal();
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi mở hộp thoại ghi nhận phán quyết DNBH:', error.message);
+        }
+    }
+
+    /**
      * Ghi nhận phán quyết bồi thường từ Doanh nghiệp bảo hiểm (Approved / Rejected / NeedMoreInfo)
      */
     async function handleRecordInsurerDecision() {
@@ -1483,6 +1610,11 @@
                 reason: note,
                 note
             });
+
+            const dialog = document.getElementById('insurer-decision-dialog');
+            if (dialog && dialog.open) {
+                dialog.close();
+            }
 
             showToast(res.message || 'Đã lưu phán quyết từ DNBH thành công!', 'success');
             if (noteInput) noteInput.value = '';
@@ -3129,6 +3261,13 @@
             document.getElementById('btn-submit-to-insurer')?.addEventListener('click', () => {
                 handleSubmitToInsurer(AppState.selectedClaimId);
             });
+            document.getElementById('btn-open-insurer-decision-dialog')?.addEventListener('click', () => {
+                openInsurerDecisionDialog();
+            });
+            document.getElementById('btn-cancel-insurer-decision')?.addEventListener('click', () => {
+                const dlg = document.getElementById('insurer-decision-dialog');
+                if (dlg && dlg.open) dlg.close();
+            });
             document.getElementById('btn-record-insurer-decision')?.addEventListener('click', () => {
                 handleRecordInsurerDecision();
             });
@@ -3136,26 +3275,35 @@
                 .getElementById('claim-document-upload-form')
                 ?.addEventListener('submit', handleUploadClaimDocument);
 
-            // 6b. Hộp thoại xem trước chứng từ (Native <dialog> + fallback light-dismiss)
+            // 6b. Hộp thoại xem trước chứng từ & Hộp thoại ghi nhận phản hồi DNBH (Native <dialog> + fallback light-dismiss)
             const docPreviewDialog = document.getElementById('document-preview-dialog');
             if (docPreviewDialog) {
                 docPreviewDialog.addEventListener('close', () => {
                     revokeDocumentPreviewUrl();
                     docPreviewDialog.returnValue = '';
                 });
+            }
 
-                if (!('closedBy' in HTMLDialogElement.prototype)) {
-                    const isOutsideDialog = (evt, dlg) => {
-                        const r = dlg.getBoundingClientRect();
-                        return evt.clientX < r.left || evt.clientX > r.right || evt.clientY < r.top || evt.clientY > r.bottom;
-                    };
+            const insurerDecisionDialog = document.getElementById('insurer-decision-dialog');
+            if (insurerDecisionDialog) {
+                insurerDecisionDialog.addEventListener('close', () => {
+                    insurerDecisionDialog.returnValue = '';
+                });
+            }
+
+            if (!('closedBy' in HTMLDialogElement.prototype)) {
+                const isOutsideDialog = (evt, dlg) => {
+                    const r = dlg.getBoundingClientRect();
+                    return evt.clientX < r.left || evt.clientX > r.right || evt.clientY < r.top || evt.clientY > r.bottom;
+                };
+                for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
                     let pressedOutside = false;
-                    docPreviewDialog.addEventListener('pointerdown', (evt) => {
-                        pressedOutside = isOutsideDialog(evt, docPreviewDialog);
+                    dlg.addEventListener('pointerdown', (evt) => {
+                        pressedOutside = isOutsideDialog(evt, dlg);
                     });
-                    docPreviewDialog.addEventListener('pointerup', (evt) => {
-                        if (pressedOutside && isOutsideDialog(evt, docPreviewDialog)) {
-                            docPreviewDialog.close();
+                    dlg.addEventListener('pointerup', (evt) => {
+                        if (pressedOutside && isOutsideDialog(evt, dlg)) {
+                            dlg.close();
                         }
                     });
                 }

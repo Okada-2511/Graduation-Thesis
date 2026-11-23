@@ -2343,12 +2343,135 @@ p,
     padding-block: 0.875rem;
 }
 
-/* Tầng 4B: Lưới 2 Cột Chuyên sâu (Chứng từ | Thẩm định & Lịch sử) */
+/* Tầng 4C: Lưới 2 Cột Cân đối (Liên thông & Kết quả Thẩm định DNBH | Lịch sử xử lý) */
 .claim-bottom-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
     align-items: start;
+}
+
+.insurer-flow-tracker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    margin-block-end: 0.875rem;
+}
+
+.insurer-flow-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.insurer-flow-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background: var(--bg-subtle);
+    font-size: 0.75rem;
+}
+
+.flow-step-index {
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+    border-radius: 50%;
+    background: var(--neutral-bg);
+    color: var(--text-secondary);
+    font-weight: 700;
+    font-size: 0.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 1px solid var(--border-strong);
+}
+
+.flow-step-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-inline-size: 0;
+}
+
+.flow-step-text strong {
+    color: var(--text-main);
+    font-size: 0.78125rem;
+    line-height: 1.25;
+}
+
+.flow-step-text span {
+    color: var(--text-muted);
+    font-size: 0.71875rem;
+    overflow-wrap: anywhere;
+}
+
+.insurer-flow-step.step-done {
+    border-color: var(--success-border);
+    background: var(--success-bg);
+}
+
+.insurer-flow-step.step-done .flow-step-index {
+    background: var(--success-accent);
+    border-color: var(--success-accent);
+    color: #ffffff;
+}
+
+.insurer-flow-step.step-active {
+    border-color: var(--brand-primary);
+    background: var(--brand-primary-light);
+}
+
+.insurer-flow-step.step-active .flow-step-index {
+    background: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: #ffffff;
+}
+
+.insurer-flow-step.step-warning {
+    border-color: var(--warning-border);
+    background: var(--warning-bg);
+}
+
+.insurer-flow-step.step-warning .flow-step-index {
+    background: var(--warning-accent);
+    border-color: var(--warning-accent);
+    color: #ffffff;
+}
+
+.insurer-flow-guide {
+    padding: 0.625rem 0.875rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--info-border);
+    background: var(--info-bg);
+    color: var(--info-text);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+}
+
+.modal-decision-dialog {
+    inline-size: min(92vw, 36rem);
+    block-size: auto;
+}
+
+.modal-decision-body {
+    padding: 1.125rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    background: var(--bg-surface);
+}
+
+.modal-decision-footer {
+    margin-block-start: 0.875rem;
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
 }
 
 .claim-bottom-col {
@@ -2431,6 +2554,7 @@ p,
     .detail-info-grid,
     .config-kpi-strip,
     .claim-info-grid-3,
+    .insurer-flow-steps,
     .upload-inline-grid {
         grid-template-columns: 1fr;
     }

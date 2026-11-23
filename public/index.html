@@ -500,91 +500,96 @@
                             </article>
                         </div>
 
-                        <!-- Tầng 4B: Lưới 2 Cột Chuyên sâu (Chứng từ đính kèm | Thẩm định DNBH & Lịch sử xử lý) -->
-                        <div class="claim-bottom-grid">
-                            <!-- Cột Trái: Chứng từ đính kèm & Form Tải lên -->
-                            <div class="claim-bottom-col">
-                                <div class="panel-card">
-                                    <div class="panel-header">
-                                        <div>
-                                            <h3 class="panel-title">
-                                                Chứng từ &amp; Tài liệu đính kèm
-                                                <span id="detail-documents-count-badge" class="badge badge-neutral">0</span>
-                                            </h3>
-                                            <p class="panel-subtitle">Hóa đơn tài chính, toa thuốc, giấy ra viện và xác thực toàn vẹn SHA-256</p>
-                                        </div>
-                                    </div>
-
-                                    <div class="table-responsive">
-                                        <table class="data-table">
-                                            <thead>
-                                                <tr>
-                                                    <th>Loại chứng từ</th>
-                                                    <th>Tệp đính kèm &amp; Nguồn</th>
-                                                    <th>Dung lượng</th>
-                                                    <th>Mã băm SHA-256</th>
-                                                    <th>Trạng thái</th>
-                                                    <th class="text-right">Thao tác</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody id="detail-documents-tbody">
-                                                <tr>
-                                                    <td colspan="6" class="text-center text-muted">Chưa có chứng từ đính kèm.</td>
-                                                </tr>
-                                            </tbody>
-                                        </table>
-                                    </div>
-
-                                    <div class="panel-body border-top-subtle">
-                                        <h4 class="decision-box-title">Bổ sung chứng từ mới cho hồ sơ</h4>
-                                        <form id="claim-document-upload-form" class="upload-inline-form">
-                                            <div class="upload-inline-grid">
-                                                <div>
-                                                    <label for="upload-doc-type" class="form-label">Loại chứng từ</label>
-                                                    <select id="upload-doc-type" name="documentType" class="form-select form-select-sm">
-                                                        <option value="FINANCIAL_INVOICE">Hóa đơn tài chính</option>
-                                                        <option value="MEDICAL_PRESCRIPTION">Toa thuốc</option>
-                                                        <option value="DISCHARGE_SUMMARY">Giấy ra viện</option>
-                                                        <option value="DIAGNOSIS_REPORT">Chẩn đoán hình ảnh</option>
-                                                        <option value="TEST_RESULT">Kết quả xét nghiệm</option>
-                                                        <option value="OTHER">Chứng từ khác</option>
-                                                    </select>
-                                                </div>
-                                                <div>
-                                                    <label for="upload-doc-source" class="form-label">Nguồn cung cấp</label>
-                                                    <select id="upload-doc-source" name="source" class="form-select form-select-sm">
-                                                        <option value="customer">Khách hàng</option>
-                                                        <option value="provider">Cơ sở y tế</option>
-                                                        <option value="employee">Chuyên viên</option>
-                                                    </select>
-                                                </div>
-                                                <div>
-                                                    <label for="upload-doc-file" class="form-label">Chọn tệp (PDF/JPG/PNG)</label>
-                                                    <input type="file" id="upload-doc-file" name="file" class="form-input form-input-sm"
-                                                        required />
-                                                </div>
-                                                <div class="upload-inline-action">
-                                                    <button type="submit" id="btn-upload-document" class="btn btn-teal btn-sm">
-                                                        + Tải lên
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </form>
-                                    </div>
+                        <!-- Tầng 4B: Bảng Chứng từ & Tài liệu đính kèm (Toàn chiều ngang - Full-width) -->
+                        <div class="panel-card">
+                            <div class="panel-header">
+                                <div>
+                                    <h3 class="panel-title">
+                                        Chứng từ &amp; Tài liệu đính kèm
+                                        <span id="detail-documents-count-badge" class="badge badge-neutral">0</span>
+                                    </h3>
+                                    <p class="panel-subtitle">Hóa đơn tài chính, toa thuốc, giấy ra viện và xác thực toàn vẹn SHA-256</p>
                                 </div>
                             </div>
 
-                            <!-- Cột Phải: Kết quả Thẩm định DNBH, Yêu cầu bổ sung & Lịch sử xử lý -->
+                            <div class="table-responsive">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Loại chứng từ</th>
+                                            <th>Tệp đính kèm &amp; Nguồn</th>
+                                            <th>Dung lượng</th>
+                                            <th>Mã băm SHA-256</th>
+                                            <th>Trạng thái</th>
+                                            <th class="text-right">Thao tác</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="detail-documents-tbody">
+                                        <tr>
+                                            <td colspan="6" class="text-center text-muted">Chưa có chứng từ đính kèm.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="panel-body border-top-subtle">
+                                <h4 class="decision-box-title">Bổ sung chứng từ mới cho hồ sơ</h4>
+                                <form id="claim-document-upload-form" class="upload-inline-form">
+                                    <div class="upload-inline-grid">
+                                        <div>
+                                            <label for="upload-doc-type" class="form-label">Loại chứng từ</label>
+                                            <select id="upload-doc-type" name="documentType" class="form-select form-select-sm">
+                                                <option value="FINANCIAL_INVOICE">Hóa đơn tài chính</option>
+                                                <option value="MEDICAL_PRESCRIPTION">Toa thuốc</option>
+                                                <option value="DISCHARGE_SUMMARY">Giấy ra viện</option>
+                                                <option value="DIAGNOSIS_REPORT">Chẩn đoán hình ảnh</option>
+                                                <option value="TEST_RESULT">Kết quả xét nghiệm</option>
+                                                <option value="OTHER">Chứng từ khác</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label for="upload-doc-source" class="form-label">Nguồn cung cấp</label>
+                                            <select id="upload-doc-source" name="source" class="form-select form-select-sm">
+                                                <option value="customer">Khách hàng</option>
+                                                <option value="provider">Cơ sở y tế</option>
+                                                <option value="employee">Chuyên viên</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label for="upload-doc-file" class="form-label">Chọn tệp (PDF/JPG/PNG)</label>
+                                            <input type="file" id="upload-doc-file" name="file" class="form-input form-input-sm"
+                                                required />
+                                        </div>
+                                        <div class="upload-inline-action">
+                                            <button type="submit" id="btn-upload-document" class="btn btn-teal btn-sm">
+                                                + Tải lên
+                                            </button>
+                                        </div>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+
+                        <!-- Tầng 4C: Lưới 2 Cột Cân đối (Liên thông & Kết quả Thẩm định DNBH | Lịch sử xử lý hồ sơ) -->
+                        <div class="claim-bottom-grid">
+                            <!-- Cột Trái: Liên thông Gửi – Nhận & Kết quả Thẩm định từ DNBH -->
                             <div class="claim-bottom-col">
-                                <!-- Khối Phán quyết từ DNBH & Yêu cầu bổ sung -->
                                 <div class="panel-card">
                                     <div class="panel-header">
                                         <div>
-                                            <h3 class="panel-title">Kết quả Thẩm định &amp; Phản hồi DNBH</h3>
-                                            <p class="panel-subtitle">Quyết định chi trả và các yêu cầu bổ sung hồ sơ từ nhà bảo hiểm</p>
+                                            <h3 class="panel-title">Kết quả Thẩm định &amp; Liên thông DNBH</h3>
+                                            <p class="panel-subtitle">Tiến trình gửi hồ sơ sang DNBH (Outbound) và kết quả phản hồi thẩm định (Inbound)</p>
+                                        </div>
+                                        <div class="panel-actions">
+                                            <button type="button" id="btn-open-insurer-decision-dialog" class="btn btn-outline btn-sm">
+                                                Ghi nhận phản hồi DNBH
+                                            </button>
                                         </div>
                                     </div>
                                     <div class="panel-body">
+                                        <!-- Thanh tiến trình 3 bước Gửi – Nhận (Pre-validation -> Outbound -> Inbound) -->
+                                        <div id="detail-insurer-flow-tracker" class="insurer-flow-tracker"></div>
+
                                         <!-- Danh sách phản hồi từ DNBH (InsurerResponse) -->
                                         <div id="detail-insurer-responses-list" class="insurer-responses-stack"></div>
 
@@ -593,39 +598,12 @@
                                             <h4 class="decision-box-title">Danh sách yêu cầu bổ sung chứng từ (InfoRequest)</h4>
                                             <div id="detail-info-requests-list" class="info-requests-stack"></div>
                                         </div>
-
-                                        <!-- Form Ghi nhận phán quyết DNBH -->
-                                        <div class="insurer-decision-box" id="insurer-decision-panel">
-                                            <h4 class="decision-box-title">Cập nhật phán quyết thẩm định từ DNBH</h4>
-                                            <div class="decision-form-grid">
-                                                <div>
-                                                    <label for="decision-status-select" class="form-label">Quyết định thẩm định</label>
-                                                    <select id="decision-status-select" class="form-select form-select-sm">
-                                                        <option value="APPROVED">Chấp thuận bồi thường</option>
-                                                        <option value="REJECTED">Từ chối bồi thường</option>
-                                                        <option value="NEED_MORE_INFO">Yêu cầu bổ sung chứng từ</option>
-                                                    </select>
-                                                </div>
-                                                <div>
-                                                    <label for="decision-approved-amount" class="form-label">Số tiền phê duyệt (VNĐ)</label>
-                                                    <input type="number" id="decision-approved-amount" class="form-input form-input-sm"
-                                                        min="0" step="10000" />
-                                                </div>
-                                            </div>
-                                            <div class="mt-8">
-                                                <label for="decision-note-input" class="form-label">Lý do thẩm định / Nội dung yêu cầu</label>
-                                                <div class="decision-action-row">
-                                                    <input type="text" id="decision-note-input" class="form-input form-input-sm"
-                                                        placeholder="Nhập ghi chú phán quyết hoặc yêu cầu bổ sung..." />
-                                                    <button type="button" id="btn-record-insurer-decision"
-                                                        class="btn btn-secondary btn-sm">Lưu phán quyết</button>
-                                                </div>
-                                            </div>
-                                        </div>
                                     </div>
                                 </div>
+                            </div>
 
-                                <!-- Khối Lịch sử xử lý hồ sơ (Audit Trail Timeline) -->
+                            <!-- Cột Phải: Lịch sử xử lý hồ sơ (Audit Trail Timeline) -->
+                            <div class="claim-bottom-col">
                                 <div class="panel-card">
                                     <div class="panel-header">
                                         <div>
@@ -1652,6 +1630,49 @@
         </header>
         <div id="doc-preview-body" class="doc-preview-body">
             <div class="doc-preview-state text-muted">Đang tải nội dung chứng từ...</div>
+        </div>
+    </dialog>
+
+    <!-- Hộp thoại ghi nhận phản hồi thẩm định từ DNBH (Inbound Callback / Đối soát) -->
+    <dialog id="insurer-decision-dialog" class="doc-preview-dialog modal-decision-dialog" closedby="any" aria-labelledby="insurer-decision-dialog-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="insurer-decision-dialog-title" class="doc-preview-title">Ghi nhận phản hồi thẩm định từ DNBH (Inbound)</h2>
+                </div>
+                <p id="insurer-decision-dialog-subtitle" class="doc-preview-meta">Cập nhật kết quả đối soát hoặc giả lập Webhook phản hồi từ Doanh nghiệp bảo hiểm</p>
+            </div>
+            <div class="doc-preview-actions">
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng cửa sổ ghi nhận phản hồi">✕</button>
+                </form>
+            </div>
+        </header>
+        <div class="modal-decision-body">
+            <div id="insurer-decision-dialog-notice" class="insurer-flow-guide"></div>
+            <div class="decision-form-grid">
+                <div>
+                    <label for="decision-status-select" class="form-label">Quyết định thẩm định của DNBH</label>
+                    <select id="decision-status-select" class="form-select">
+                        <option value="APPROVED">Chấp thuận bồi thường (Approved)</option>
+                        <option value="REJECTED">Từ chối bồi thường (Rejected)</option>
+                        <option value="NEED_MORE_INFO">Yêu cầu bổ sung chứng từ (Need More Info)</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="decision-approved-amount" class="form-label">Số tiền DNBH phê duyệt (VNĐ)</label>
+                    <input type="number" id="decision-approved-amount" class="form-input" min="0" step="10000" />
+                </div>
+            </div>
+            <div class="mt-12">
+                <label for="decision-note-input" class="form-label">Lý do thẩm định / Nội dung yêu cầu bổ sung từ DNBH</label>
+                <input type="text" id="decision-note-input" class="form-input"
+                    placeholder="Nhập ghi chú phán quyết hoặc nội dung chứng từ DNBH yêu cầu bổ sung..." />
+            </div>
+            <div class="modal-decision-footer">
+                <button type="button" id="btn-cancel-insurer-decision" class="btn btn-outline btn-sm">Hủy</button>
+                <button type="button" id="btn-record-insurer-decision" class="btn btn-primary btn-sm" autofocus>Lưu phản hồi DNBH</button>
+            </div>
         </div>
     </dialog>
 
