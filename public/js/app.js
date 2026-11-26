@@ -434,7 +434,7 @@
             const username = user.Username || 'admin';
 
             if (nameEl) nameEl.textContent = fullName;
-            if (roleEl) roleEl.textContent = `${roleName} (${roleId})`;
+            if (roleEl) roleEl.textContent = roleName;
 
             if (avatarEl) {
                 const parts = String(fullName).trim().split(/\s+/);
@@ -639,6 +639,11 @@
             const elApprovedAmt = document.getElementById('kpi-approved-amount');
 
             if (elTotalClaims) elTotalClaims.textContent = totalClaims.toLocaleString('vi-VN');
+            const navClaimsCountEl = document.getElementById('nav-claims-count');
+            if (navClaimsCountEl) {
+                navClaimsCountEl.textContent = String(totalClaims);
+                navClaimsCountEl.classList.toggle('hidden', totalClaims <= 0);
+            }
             if (elTotalAmt) elTotalAmt.textContent = formatCurrency(totalReqAmt);
             if (elPrevalOk) elPrevalOk.textContent = prevalOk.toLocaleString('vi-VN');
             if (elNeedInfo) elNeedInfo.textContent = needInfo.toLocaleString('vi-VN');
@@ -881,6 +886,14 @@
 
             const badgeEl = document.getElementById('claims-count-badge');
             if (badgeEl) badgeEl.textContent = String(claims.length);
+
+            if (!filters.status && !filters.keyword) {
+                const navClaimsCountEl = document.getElementById('nav-claims-count');
+                if (navClaimsCountEl) {
+                    navClaimsCountEl.textContent = String(claims.length);
+                    navClaimsCountEl.classList.toggle('hidden', claims.length <= 0);
+                }
+            }
 
             renderClaimsTable();
         } catch (error) {

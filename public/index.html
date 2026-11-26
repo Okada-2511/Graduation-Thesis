@@ -175,18 +175,21 @@
                 </div>
                 <div class="brand-text">
                     <span class="brand-title">Keigo Portal</span>
+                    <span class="brand-subtitle">Quản lý bồi thường</span>
                 </div>
-                <button type="button" id="btn-collapse-sidebar" class="sidebar-collapse-btn" title="Thu gọn menu"
-                    aria-label="Thu gọn menu">
+                <button type="button" id="btn-collapse-sidebar" class="sidebar-collapse-btn" title="Thu gọn / Mở rộng menu"
+                    aria-label="Thu gọn hoặc mở rộng menu">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="15 18 9 12 15 6" />
                     </svg>
                 </button>
             </div>
 
-            <!-- Danh sách 5 phân hệ điều hướng -->
+            <!-- Danh sách phân hệ điều hướng -->
             <nav class="sidebar-nav" aria-label="Điều hướng chính">
-                <button type="button" class="nav-item active" data-tab="tab-dashboard" id="nav-tab-dashboard">
+                <div class="nav-section-label">Nghiệp vụ</div>
+
+                <button type="button" class="nav-item active" data-tab="tab-dashboard" id="nav-tab-dashboard" title="Tổng quan">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -199,7 +202,7 @@
                     <span class="nav-title">Tổng quan</span>
                 </button>
 
-                <button type="button" class="nav-item" data-tab="tab-claims" id="nav-tab-claims">
+                <button type="button" class="nav-item" data-tab="tab-claims" id="nav-tab-claims" title="Hồ sơ bồi thường">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -211,9 +214,10 @@
                         </svg>
                     </span>
                     <span class="nav-title">Hồ sơ bồi thường</span>
+                    <span id="nav-claims-count" class="nav-badge hidden" aria-label="Tổng số hồ sơ">0</span>
                 </button>
 
-                <button type="button" class="nav-item" data-tab="tab-new-claim" id="nav-tab-new-claim">
+                <button type="button" class="nav-item" data-tab="tab-new-claim" id="nav-tab-new-claim" title="Nộp hồ sơ mới">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -226,7 +230,7 @@
                     <span class="nav-title">Nộp hồ sơ mới</span>
                 </button>
 
-                <button type="button" class="nav-item" data-tab="tab-claim-history" id="nav-tab-claim-history">
+                <button type="button" class="nav-item" data-tab="tab-claim-history" id="nav-tab-claim-history" title="Lịch sử xử lý">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -239,8 +243,9 @@
                 </button>
 
                 <div class="nav-divider"></div>
+                <div class="nav-section-label">Hệ thống</div>
 
-                <button type="button" class="nav-item" data-tab="tab-catalogs" id="nav-tab-catalogs">
+                <button type="button" class="nav-item" data-tab="tab-catalogs" id="nav-tab-catalogs" title="Danh mục">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -252,7 +257,7 @@
                     <span class="nav-title">Danh mục</span>
                 </button>
 
-                <button type="button" class="nav-item" data-tab="tab-accounts" id="nav-tab-accounts">
+                <button type="button" class="nav-item" data-tab="tab-accounts" id="nav-tab-accounts" title="Cấu hình">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -264,23 +269,27 @@
                 </button>
             </nav>
 
-            <!-- Thông tin người dùng & nút đăng xuất ở cuối thanh menu -->
+            <!-- Thông tin người dùng & nút đăng xuất gọn trên 1 hàng ở cuối thanh menu -->
             <div class="sidebar-footer">
-                <button type="button" id="user-profile-trigger" class="user-profile-btn" title="Xem chi tiết tài khoản">
-                    <div class="user-avatar" id="current-user-avatar">AD</div>
-                    <span id="current-user-name" class="user-name">Phan Hồng Phúc</span>
-                </button>
+                <div class="sidebar-footer-card">
+                    <button type="button" id="user-profile-trigger" class="user-profile-btn" title="Xem chi tiết tài khoản">
+                        <div class="user-avatar" id="current-user-avatar">AD</div>
+                        <div class="user-meta">
+                            <span id="current-user-name" class="user-name">Phan Hồng Phúc</span>
+                            <span id="current-user-role" class="user-role">Quản trị viên</span>
+                        </div>
+                    </button>
 
-                <button type="button" id="btn-logout" class="btn btn-outline btn-sm sidebar-logout-btn"
-                    title="Đăng xuất">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                        <polyline points="16 17 21 12 16 7" />
-                        <line x1="21" y1="12" x2="9" y2="12" />
-                    </svg>
-                    <span>Đăng xuất</span>
-                </button>
+                    <button type="button" id="btn-logout" class="sidebar-logout-btn"
+                        title="Đăng xuất" aria-label="Đăng xuất">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                            <polyline points="16 17 21 12 16 7" />
+                            <line x1="21" y1="12" x2="9" y2="12" />
+                        </svg>
+                    </button>
+                </div>
             </div>
         </aside>
 
