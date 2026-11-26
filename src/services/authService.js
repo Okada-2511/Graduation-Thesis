@@ -11,6 +11,236 @@ const db = require('../config/database');
 const TOKEN_SECRET = process.env.AUTH_TOKEN_SECRET || 'affina-reimbursement-portal-secret-key-2026';
 
 /**
+ * Định nghĩa 5 nhóm phân hệ & các mức độ quyền hợp lệ cho Ma trận phân quyền linh hoạt
+ */
+const PERMISSION_MODULES = [
+    {
+        key: 'DASHBOARD',
+        label: 'Tổng quan & Báo cáo KPI',
+        description: 'Xem bảng điều khiển tổng quan KPI và thống kê bồi thường theo DNBH.',
+        levels: [
+            { value: 'NONE', label: 'Không' },
+            { value: 'VIEW', label: 'Xem' },
+            { value: 'FULL', label: 'Toàn quyền' }
+        ]
+    },
+    {
+        key: 'CLAIMS_INTAKE',
+        label: 'Tiếp nhận & Nộp hồ sơ mới',
+        description: 'Xem danh sách/chi tiết hồ sơ, lịch sử xử lý và nộp hồ sơ bồi thường mới.',
+        levels: [
+            { value: 'NONE', label: 'Không' },
+            { value: 'VIEW', label: 'Chỉ xem' },
+            { value: 'CREATE', label: 'Tạo & Xem' },
+            { value: 'FULL', label: 'Toàn quyền' }
+        ]
+    },
+    {
+        key: 'CLAIMS_ASSESSMENT',
+        label: 'Thẩm định sơ bộ & Kiểm tra chứng từ',
+        description: 'Tải lên/xác thực chứng từ, chạy tiền kiểm Pre-validation, gửi DNBH và ghi nhận kết quả DNBH.',
+        levels: [
+            { value: 'NONE', label: 'Không' },
+            { value: 'EXECUTE', label: 'Thực hiện' },
+            { value: 'FULL', label: 'Toàn quyền' }
+        ]
+    },
+    {
+        key: 'CATALOGS',
+        label: 'Quản trị Danh mục (CSYT, Đối tác, HĐ)',
+        description: 'Tra cứu và quản trị danh mục Cơ sở y tế, Doanh nghiệp bảo hiểm và Hợp đồng.',
+        levels: [
+            { value: 'NONE', label: 'Không' },
+            { value: 'VIEW', label: 'Chỉ xem' },
+            { value: 'FULL', label: 'Toàn quyền' }
+        ]
+    },
+    {
+        key: 'SYSTEM_CONFIG',
+        label: 'Cấu hình hệ thống & Tài khoản nội bộ',
+        description: 'Quản lý tài khoản nội bộ, đổi vai trò, tùy chỉnh ma trận phân quyền và giám sát thiết bị.',
+        levels: [
+            { value: 'NONE', label: 'Không' },
+            { value: 'FULL', label: 'Toàn quyền' }
+        ]
+    }
+];
+
+const PERMISSION_MODULE_MAP = new Map(PERMISSION_MODULES.map((m) => [m.key, m]));
+
+const PERMISSION_LEVEL_RANK = {
+    NONE: 0,
+    VIEW: 1,
+    CREATE: 2,
+    EXECUTE: 2,
+    FULL: 3
+};
+
+/**
+ * Ma trận quyền mặc định theo từng vai trò nội bộ (dùng làm giá trị khởi tạo & khôi phục mặc định)
+ */
+const DEFAULT_ROLE_PERMISSIONS = {
+    ROL001: {
+        DASHBOARD: 'FULL',
+        CLAIMS_INTAKE: 'FULL',
+        CLAIMS_ASSESSMENT: 'FULL',
+        CATALOGS: 'FULL',
+        SYSTEM_CONFIG: 'FULL'
+    },
+    ROL002: {
+        DASHBOARD: 'VIEW',
+        CLAIMS_INTAKE: 'CREATE',
+        CLAIMS_ASSESSMENT: 'NONE',
+        CATALOGS: 'FULL',
+        SYSTEM_CONFIG: 'NONE'
+    },
+    ROL003: {
+        DASHBOARD: 'VIEW',
+        CLAIMS_INTAKE: 'CREATE',
+        CLAIMS_ASSESSMENT: 'EXECUTE',
+        CATALOGS: 'VIEW',
+        SYSTEM_CONFIG: 'NONE'
+    },
+    ROL004: {
+        DASHBOARD: 'VIEW',
+        CLAIMS_INTAKE: 'CREATE',
+        CLAIMS_ASSESSMENT: 'EXECUTE',
+        CATALOGS: 'VIEW',
+        SYSTEM_CONFIG: 'NONE'
+    },
+    ROL005: {
+        DASHBOARD: 'VIEW',
+        CLAIMS_INTAKE: 'CREATE',
+        CLAIMS_ASSESSMENT: 'NONE',
+        CATALOGS: 'VIEW',
+        SYSTEM_CONFIG: 'NONE'
+    }
+};
+
+let permissionSchemaChecked = false;
+
+/**
+ * Đảm bảo cột permissions (JSONB) trên bảng role và custom_permissions (JSONB) trên bảng account đã sẵn sàng
+ * @returns {Promise<void>}
+ */
+async function ensurePermissionSchema() {
+    if (permissionSchemaChecked) return;
+    try {
+        await db.query(`ALTER TABLE role ADD COLUMN IF NOT EXISTS permissions JSONB;`);
+        await db.query(`ALTER TABLE account ADD COLUMN IF NOT EXISTS custom_permissions JSONB NOT NULL DEFAULT '{}'::jsonb;`);
+        for (const [roleId, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
+            await db.query(
+                `UPDATE role SET permissions = $1::jsonb WHERE role_id = $2 AND permissions IS NULL;`,
+                [JSON.stringify(perms), roleId]
+            );
+        }
+        permissionSchemaChecked = true;
+    } catch (error) {
+        console.warn('Cảnh báo khi kiểm tra schema phân quyền JSONB:', error.message);
+    }
+}
+
+/**
+ * Chuẩn hóa đối tượng quyền (JSONB/Object) về các khóa và mức quyền hợp lệ
+ * @param {Object|string|null} rawPerms Dữ liệu quyền đầu vào
+ * @param {boolean} [allowPartial=false] Cho phép chỉ chứa các khóa ghi đè (custom_permissions)
+ * @returns {Object}
+ */
+function sanitizePermissionsMap(rawPerms, allowPartial = false) {
+    let parsed = rawPerms;
+    if (typeof rawPerms === 'string') {
+        try {
+            parsed = JSON.parse(rawPerms);
+        } catch {
+            parsed = {};
+        }
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        parsed = {};
+    }
+
+    const result = {};
+    for (const mod of PERMISSION_MODULES) {
+        const rawVal = parsed[mod.key];
+        if (rawVal === undefined || rawVal === null || rawVal === '') {
+            continue;
+        }
+        const upperVal = String(rawVal).trim().toUpperCase();
+        if (allowPartial && upperVal === 'INHERIT') {
+            continue;
+        }
+        const validLevels = new Set(mod.levels.map((l) => l.value));
+        if (validLevels.has(upperVal)) {
+            result[mod.key] = upperVal;
+        }
+    }
+    return result;
+}
+
+/**
+ * Hợp nhất quyền gốc của Vai trò và quyền ghi đè riêng của Tài khoản thành Quyền hiệu lực (EffectivePermissions)
+ * @param {string} roleId Mã vai trò
+ * @param {Object|string|null} rolePermsRaw Cột role.permissions
+ * @param {Object|string|null} customPermsRaw Cột account.custom_permissions
+ * @returns {{ rolePermissions: Object, customPermissions: Object, effectivePermissions: Object }}
+ */
+function resolveAccountPermissions(roleId, rolePermsRaw, customPermsRaw) {
+    const cleanRoleId = String(roleId || 'ROL003').trim().toUpperCase();
+    const fallbackDefaults = DEFAULT_ROLE_PERMISSIONS[cleanRoleId] || DEFAULT_ROLE_PERMISSIONS.ROL003;
+    const rolePerms = {
+        ...fallbackDefaults,
+        ...sanitizePermissionsMap(rolePermsRaw, false)
+    };
+    if (cleanRoleId === 'ROL001') {
+        rolePerms.SYSTEM_CONFIG = 'FULL';
+    }
+
+    const customPerms = sanitizePermissionsMap(customPermsRaw, true);
+    const effectivePerms = {
+        ...rolePerms,
+        ...customPerms
+    };
+
+    return {
+        rolePermissions: rolePerms,
+        customPermissions: customPerms,
+        effectivePermissions: effectivePerms
+    };
+}
+
+/**
+ * Kiểm tra một tài khoản đã chuẩn hóa có đủ mức quyền yêu cầu trên phân hệ hay không
+ * @param {Object|null} account Tài khoản (req.user)
+ * @param {string} moduleKey Mã phân hệ (VD: 'CLAIMS_ASSESSMENT', 'SYSTEM_CONFIG')
+ * @param {string} [minLevel='VIEW'] Mức quyền tối thiểu ('VIEW' | 'CREATE' | 'EXECUTE' | 'FULL')
+ * @returns {boolean}
+ */
+function hasEffectivePermission(account, moduleKey, minLevel = 'VIEW') {
+    try {
+        if (!account || !moduleKey) return false;
+        const modKey = String(moduleKey).trim().toUpperCase();
+        const requiredLevel = String(minLevel || 'VIEW').trim().toUpperCase();
+        const requiredRank = PERMISSION_LEVEL_RANK[requiredLevel] ?? 1;
+
+        let effective = account.EffectivePermissions || account.effectivePermissions || null;
+        if (!effective || typeof effective !== 'object') {
+            effective = resolveAccountPermissions(
+                account.RoleID || account.roleId || account.role_id,
+                account.RolePermissions || account.rolePermissions,
+                account.CustomPermissions || account.customPermissions
+            ).effectivePermissions;
+        }
+
+        const currentLevel = String(effective[modKey] || 'NONE').trim().toUpperCase();
+        const currentRank = PERMISSION_LEVEL_RANK[currentLevel] ?? 0;
+        return currentRank >= requiredRank;
+    } catch (error) {
+        console.error('Lỗi khi kiểm tra hasEffectivePermission:', error.message);
+        return false;
+    }
+}
+
+/**
  * Tạo đối tượng lỗi có gắn mã HTTP statusCode
  * @param {string} message Thông báo lỗi
  * @param {number} [statusCode=400] Mã HTTP
@@ -98,10 +328,17 @@ function normalizeAccountRecord(row) {
     const createdAt = row.CreatedAt || row.createdat || null;
     const lastLogin = row.LastLogin || row.lastlogin || null;
 
+    const { rolePermissions, customPermissions, effectivePermissions } = resolveAccountPermissions(
+        roleId,
+        row.role_permissions ?? row.RolePermissions ?? row.permissions,
+        row.custom_permissions ?? row.CustomPermissions
+    );
+
     const roleObj = {
         RoleID: roleId,
         RoleName: roleName,
-        RoleDescription: roleDescription
+        RoleDescription: roleDescription,
+        Permissions: rolePermissions
     };
 
     const employeeObj = employeeId
@@ -142,6 +379,10 @@ function normalizeAccountRecord(row) {
         AccountStatus: accountStatus,
         CreatedAt: createdAt,
         LastLogin: lastLogin,
+        RolePermissions: rolePermissions,
+        CustomPermissions: customPermissions,
+        EffectivePermissions: effectivePermissions,
+        HasCustomPermissions: Object.keys(customPermissions).length > 0,
         role: roleObj,
         employee: employeeObj,
         customer: customerObj
@@ -220,6 +461,7 @@ function verifyToken(token) {
 
 async function login(username, password) {
     try {
+        await ensurePermissionSchema();
         const cleanUsername = String(username || '').trim();
         if (!cleanUsername) {
             throw createHttpError('Vui lòng nhập tên đăng nhập.', 400);
@@ -229,7 +471,8 @@ async function login(username, password) {
             SELECT
                 a.account_id, a.username, a.password, a.email, a.role_id,
                 a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
-                r.rolename, r.roledescription,
+                a.custom_permissions,
+                r.rolename, r.roledescription, r.permissions AS role_permissions,
                 COALESCE(e.fullname,a.username) AS fullname,
                 e.phone AS phone,
                 e.department
@@ -284,6 +527,7 @@ async function login(username, password) {
  */
 async function getAccountById(accountId) {
     try {
+        await ensurePermissionSchema();
         const cleanId = String(accountId || '').trim();
         if (!cleanId) return null;
 
@@ -291,7 +535,8 @@ async function getAccountById(accountId) {
             SELECT
                 a.account_id, a.username, a.email, a.role_id,
                 a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
-                r.rolename, r.roledescription,
+                a.custom_permissions,
+                r.rolename, r.roledescription, r.permissions AS role_permissions,
                 COALESCE(e.fullname, a.username) AS fullname,
                 e.fullname AS employee_fullname,
                 e.email AS employee_email,
@@ -324,13 +569,15 @@ async function getAccountById(accountId) {
  */
 async function listAccounts(filters = {}) {
     try {
+        await ensurePermissionSchema();
         const { status, roleId, keyword } = filters || {};
 
         let sql = `
             SELECT
                 a.account_id, a.username, a.email, a.role_id,
                 a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
-                r.rolename, r.roledescription,
+                a.custom_permissions,
+                r.rolename, r.roledescription, r.permissions AS role_permissions,
                 COALESCE(e.fullname, a.username) AS fullname,
                 e.phone AS phone,
                 e.department
@@ -414,12 +661,18 @@ async function createAccount(payload = {}) {
             newAccountId = `ACC${String(nextNum).padStart(3, '0')}`;
         }
 
+        await ensurePermissionSchema();
         const hashedPassword = hashPassword(password);
+        const customPermissions = sanitizePermissionsMap(
+            payload.customPermissions || payload.CustomPermissions || {},
+            true
+        );
+
         const insertSql = `
             INSERT INTO account (
                 account_id, username, password, email, role_id,
-                employee_id, accountstatus, createdat
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+                employee_id, accountstatus, custom_permissions, createdat
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, CURRENT_TIMESTAMP)
             RETURNING account_id;
         `;
 
@@ -430,8 +683,21 @@ async function createAccount(payload = {}) {
             email,
             roleId,
             employeeId || null,
-            accountStatus
+            accountStatus,
+            JSON.stringify(customPermissions)
         ]);
+
+        // Nếu tạo tài khoản gắn với nhân viên và bật đồng bộ vai trò
+        if (employeeId && payload.syncEmployeeRole !== false) {
+            try {
+                await db.query('UPDATE employee SET role_id = $1 WHERE employee_id = $2;', [
+                    roleId,
+                    String(employeeId).trim()
+                ]);
+            } catch (syncErr) {
+                console.warn('Cảnh báo khi đồng bộ vai trò sang bảng employee khi tạo tài khoản:', syncErr.message);
+            }
+        }
 
         return await getAccountById(newAccountId);
     } catch (error) {
@@ -485,18 +751,241 @@ async function updateAccountStatus(accountId, status) {
  */
 async function listRoles() {
     try {
+        await ensurePermissionSchema();
         const result = await db.query(
-            'SELECT role_id, rolename, roledescription, rolestatus FROM role ORDER BY role_id ASC;'
+            'SELECT role_id, rolename, roledescription, rolestatus, permissions FROM role ORDER BY role_id ASC;'
         );
-        return result.rows.map((r) => ({
-            RoleID: r.role_id || r.RoleID || r.roleid,
-            RoleName: r.RoleName || r.rolename,
-            RoleDescription: r.RoleDescription || r.roledescription,
-            RoleStatus: r.RoleStatus || r.rolestatus
-        }));
+        return result.rows.map((r) => {
+            const roleId = String(r.role_id || r.RoleID || r.roleid || '').trim();
+            const { rolePermissions } = resolveAccountPermissions(roleId, r.permissions, null);
+            return {
+                RoleID: roleId,
+                RoleName: r.RoleName || r.rolename,
+                RoleDescription: r.RoleDescription || r.roledescription,
+                RoleStatus: r.RoleStatus || r.rolestatus,
+                Permissions: rolePermissions
+            };
+        });
     } catch (error) {
         console.error('Lỗi trong listRoles:', error.message);
         throw error;
+    }
+}
+
+/**
+ * Lấy định nghĩa 5 phân hệ và Ma trận phân quyền hiện hành của toàn bộ vai trò từ PostgreSQL
+ * @returns {Promise<{ modules: Array<Object>, roles: Array<Object>, defaultRolePermissions: Object }>}
+ */
+async function getPermissionsMatrix() {
+    try {
+        await ensurePermissionSchema();
+        const roles = await listRoles();
+        return {
+            modules: PERMISSION_MODULES,
+            roles,
+            defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS
+        };
+    } catch (error) {
+        console.error('Lỗi trong getPermissionsMatrix:', error.message);
+        throw error;
+    }
+}
+
+/**
+ * Cập nhật Ma trận phân quyền mặc định theo từng Vai trò trực tiếp vào PostgreSQL (Transaction)
+ * @param {Array<Object>|Object} rolesInput Danh sách hoặc bản đồ { [roleId]: { MODULE: LEVEL } }
+ * @returns {Promise<{ modules: Array<Object>, roles: Array<Object>, defaultRolePermissions: Object }>}
+ */
+async function updateRolePermissionsMatrix(rolesInput) {
+    let client = null;
+    try {
+        await ensurePermissionSchema();
+        const entries = [];
+
+        if (Array.isArray(rolesInput)) {
+            for (const item of rolesInput) {
+                const roleId = String(item?.roleId || item?.RoleID || '').trim().toUpperCase();
+                if (!roleId) continue;
+                entries.push([roleId, item.permissions || item.Permissions || {}]);
+            }
+        } else if (rolesInput && typeof rolesInput === 'object') {
+            for (const [roleId, perms] of Object.entries(rolesInput)) {
+                const cleanRoleId = String(roleId || '').trim().toUpperCase();
+                if (!cleanRoleId) continue;
+                entries.push([cleanRoleId, perms]);
+            }
+        }
+
+        if (entries.length === 0) {
+            throw createHttpError('Vui lòng cung cấp dữ liệu ma trận phân quyền cần cập nhật.', 400);
+        }
+
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        for (const [roleId, rawPerms] of entries) {
+            // Bảo vệ an toàn: Vai trò Quản trị viên gốc ROL001 luôn giữ Toàn quyền ở mọi phân hệ
+            let nextPerms;
+            if (roleId === 'ROL001') {
+                nextPerms = { ...DEFAULT_ROLE_PERMISSIONS.ROL001 };
+            } else {
+                const fallback = DEFAULT_ROLE_PERMISSIONS[roleId] || DEFAULT_ROLE_PERMISSIONS.ROL003;
+                nextPerms = {
+                    ...fallback,
+                    ...sanitizePermissionsMap(rawPerms, false)
+                };
+            }
+
+            await client.query(
+                `UPDATE role SET permissions = $1::jsonb WHERE role_id = $2;`,
+                [JSON.stringify(nextPerms), roleId]
+            );
+        }
+
+        await client.query('COMMIT');
+        return await getPermissionsMatrix();
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi khi ROLLBACK giao dịch cập nhật ma trận phân quyền:', rbErr.message);
+            }
+        }
+        console.error('Lỗi trong updateRolePermissionsMatrix:', error.message);
+        throw error;
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+}
+
+/**
+ * Cập nhật Vai trò (RoleID) và/hoặc Quyền ghi đè riêng (custom_permissions) cho một tài khoản cụ thể
+ * Đồng thời đồng bộ vai trò sang bảng Employee trong cùng Transaction nếu được bật
+ * @param {string} accountId Mã tài khoản hoặc Username
+ * @param {Object} payload ({ roleId, customPermissions, resetCustomPermissions, syncEmployeeRole })
+ * @param {Object|null} [actorUser=null] Người thực hiện thao tác (chống tự tước quyền Cấu hình)
+ * @returns {Promise<Object>} Thông tin tài khoản sau khi cập nhật
+ */
+async function updateAccountRoleAndPermissions(accountId, payload = {}, actorUser = null) {
+    let client = null;
+    try {
+        await ensurePermissionSchema();
+        const cleanId = String(accountId || '').trim();
+        if (!cleanId) {
+            throw createHttpError('Thiếu mã tài khoản cần phân quyền.', 400);
+        }
+
+        const currentAccount = await getAccountById(cleanId);
+        if (!currentAccount) {
+            throw createHttpError(`Không tìm thấy tài khoản với mã: ${cleanId}`, 404);
+        }
+
+        const nextRoleId = String(
+            payload.roleId || payload.RoleID || currentAccount.RoleID || 'ROL003'
+        )
+            .trim()
+            .toUpperCase();
+
+        // Kiểm tra vai trò đích tồn tại trong bảng role
+        const roleCheck = await db.query(
+            'SELECT role_id, rolename, permissions FROM role WHERE role_id = $1 LIMIT 1;',
+            [nextRoleId]
+        );
+        if (roleCheck.rowCount === 0) {
+            throw createHttpError(`Vai trò "${nextRoleId}" không tồn tại trong hệ thống.`, 400);
+        }
+
+        let nextCustomPerms;
+        if (payload.resetCustomPermissions === true) {
+            nextCustomPerms = {};
+        } else if (payload.customPermissions !== undefined || payload.CustomPermissions !== undefined) {
+            nextCustomPerms = sanitizePermissionsMap(
+                payload.customPermissions ?? payload.CustomPermissions,
+                true
+            );
+        } else {
+            nextCustomPerms = { ...(currentAccount.CustomPermissions || {}) };
+        }
+
+        // Tính quyền hiệu lực dự kiến để áp dụng chốt chặn chống tự khóa quyền Quản trị
+        const previewResolved = resolveAccountPermissions(
+            nextRoleId,
+            roleCheck.rows[0].permissions,
+            nextCustomPerms
+        );
+
+        const isSelfTarget =
+            actorUser &&
+            (String(actorUser.AccountID || '').trim().toUpperCase() ===
+                String(currentAccount.AccountID || '').trim().toUpperCase() ||
+                String(actorUser.Username || '').trim().toLowerCase() ===
+                String(currentAccount.Username || '').trim().toLowerCase());
+
+        if (isSelfTarget && previewResolved.effectivePermissions.SYSTEM_CONFIG !== 'FULL') {
+            throw createHttpError(
+                'Không thể tự tước quyền "Cấu hình hệ thống & Tài khoản nội bộ" của chính tài khoản đang đăng nhập.',
+                400
+            );
+        }
+
+        // Nếu đang hạ quyền SYSTEM_CONFIG của một tài khoản quản trị, đảm bảo vẫn còn ít nhất 1 tài khoản quản trị ACTIVE khác
+        if (
+            currentAccount.EffectivePermissions?.SYSTEM_CONFIG === 'FULL' &&
+            previewResolved.effectivePermissions.SYSTEM_CONFIG !== 'FULL'
+        ) {
+            const allAccounts = await listAccounts({ status: 'ACTIVE' });
+            const remainingAdmins = allAccounts.filter(
+                (acc) =>
+                    String(acc.AccountID).trim().toUpperCase() !==
+                        String(currentAccount.AccountID).trim().toUpperCase() &&
+                    acc.EffectivePermissions?.SYSTEM_CONFIG === 'FULL'
+            );
+            if (remainingAdmins.length === 0) {
+                throw createHttpError(
+                    'Hệ thống phải duy trì ít nhất một tài khoản đang hoạt động có toàn quyền Cấu hình hệ thống.',
+                    400
+                );
+            }
+        }
+
+        const shouldSyncEmployee = payload.syncEmployeeRole !== false;
+
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        await client.query(
+            `UPDATE account
+             SET role_id = $1, custom_permissions = $2::jsonb
+             WHERE account_id = $3;`,
+            [nextRoleId, JSON.stringify(nextCustomPerms), currentAccount.AccountID]
+        );
+
+        if (shouldSyncEmployee && currentAccount.EmployeeID) {
+            await client.query(
+                `UPDATE employee SET role_id = $1 WHERE employee_id = $2;`,
+                [nextRoleId, currentAccount.EmployeeID]
+            );
+        }
+
+        await client.query('COMMIT');
+        return await getAccountById(currentAccount.AccountID);
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi khi ROLLBACK giao dịch cập nhật phân quyền tài khoản:', rbErr.message);
+            }
+        }
+        console.error('Lỗi trong updateAccountRoleAndPermissions:', error.message);
+        throw error;
+    } finally {
+        if (client) {
+            client.release();
+        }
     }
 }
 
@@ -577,6 +1066,13 @@ async function changeAccountPassword(accountId, newPassword) {
 }
 
 module.exports = {
+    PERMISSION_MODULES,
+    PERMISSION_MODULE_MAP,
+    PERMISSION_LEVEL_RANK,
+    DEFAULT_ROLE_PERMISSIONS,
+    ensurePermissionSchema,
+    resolveAccountPermissions,
+    hasEffectivePermission,
     hashPassword,
     verifyPassword,
     generateToken,
@@ -588,5 +1084,8 @@ module.exports = {
     updateAccountStatus,
     changeAccountPassword,
     listRoles,
-    listInternalEmployees
+    listInternalEmployees,
+    getPermissionsMatrix,
+    updateRolePermissionsMatrix,
+    updateAccountRoleAndPermissions
 };

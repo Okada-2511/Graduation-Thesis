@@ -15,13 +15,13 @@ const express = require('express');
 const router = express.Router();
 const portalService = require('../services/portalService');
 const db = require('../config/database');
-const { optionalAuthenticate, authorizeRoles } = require('../middlewares/authMiddleware');
+const { optionalAuthenticate, authorizePermission } = require('../middlewares/authMiddleware');
 
 /**
  * GET /api/portal/dashboard
  * Thống kê tổng quan cho Portal từ PostgreSQL
  */
-router.get('/dashboard', async (req, res, next) => {
+router.get('/dashboard', optionalAuthenticate, authorizePermission('DASHBOARD', 'VIEW'), async (req, res, next) => {
     try {
         const stats = await portalService.getDashboardStats();
         return res.json({
@@ -38,7 +38,7 @@ router.get('/dashboard', async (req, res, next) => {
  * GET /api/portal/claims
  * Lấy danh sách hồ sơ bồi thường từ PostgreSQL có lọc theo trạng thái và từ khóa
  */
-router.get('/claims', async (req, res, next) => {
+router.get('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW'), async (req, res, next) => {
     try {
         const { status, keyword } = req.query;
         let sql = `
@@ -120,7 +120,7 @@ router.get('/claims', async (req, res, next) => {
  * GET /api/portal/claims/:id
  * Lấy chi tiết đầy đủ của một hồ sơ bồi thường từ PostgreSQL
  */
-router.get('/claims/:id', async (req, res, next) => {
+router.get('/claims/:id', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const details = await portalService.getPortalClaimById(claimId);
@@ -144,7 +144,7 @@ router.get('/claims/:id', async (req, res, next) => {
  * POST /api/portal/claims
  * Tạo mới hồ sơ bồi thường trong PostgreSQL
  */
-router.post('/claims', async (req, res, next) => {
+router.post('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'CREATE'), async (req, res, next) => {
     try {
         const payload = req.body || {};
         const createdClaim = await portalService.createClaim(payload);
@@ -165,7 +165,7 @@ router.post('/claims', async (req, res, next) => {
  * Kích hoạt Pre-validation Engine trên PostgreSQL
  * Phân quyền: Chỉ Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/claims/:id/validate', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
+router.post('/claims/:id/validate', optionalAuthenticate, authorizePermission('CLAIMS_ASSESSMENT', 'EXECUTE'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const actorId = (req.body && (req.body.actorId || req.body.employeeId)) || (req.user && (req.user.EmployeeID || req.user.AccountID)) || 'EMP003';
@@ -195,7 +195,7 @@ router.post('/claims/:id/validate', optionalAuthenticate, authorizeRoles('ROL001
  * Gửi hồ sơ đã qua tiền kiểm sang Doanh nghiệp bảo hiểm (ClaimSubmission)
  * Phân quyền: Chỉ Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/claims/:id/submit-insurer', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
+router.post('/claims/:id/submit-insurer', optionalAuthenticate, authorizePermission('CLAIMS_ASSESSMENT', 'EXECUTE'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const options = req.body || {};
@@ -223,7 +223,7 @@ router.post('/claims/:id/submit-insurer', optionalAuthenticate, authorizeRoles('
  * Ghi nhận kết quả phản hồi thẩm định từ DNBH (InsurerResponse)
  * Phân quyền: Chỉ Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/claims/:id/insurer-decision', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
+router.post('/claims/:id/insurer-decision', optionalAuthenticate, authorizePermission('CLAIMS_ASSESSMENT', 'EXECUTE'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const decisionPayload = req.body || {};
@@ -250,7 +250,7 @@ router.post('/claims/:id/insurer-decision', optionalAuthenticate, authorizeRoles
  * GET /api/portal/claim-history
  * Lấy danh sách hồ sơ bồi thường kèm thông tin tổng hợp lịch sử xử lý và số lượng log kỹ thuật
  */
-router.get('/claim-history', async (req, res, next) => {
+router.get('/claim-history', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW'), async (req, res, next) => {
     try {
         const { status, keyword } = req.query;
         const rows = await portalService.getClaimHistorySummaryList({ status, keyword });
@@ -269,7 +269,7 @@ router.get('/claim-history', async (req, res, next) => {
  * GET /api/portal/claim-history/:id
  * Lấy chi tiết lịch sử xử lý, lượt gửi DNBH, phản hồi thẩm định và nhật ký kỹ thuật API của một hồ sơ
  */
-router.get('/claim-history/:id', async (req, res, next) => {
+router.get('/claim-history/:id', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const details = await portalService.getClaimHistoryDetail(claimId);

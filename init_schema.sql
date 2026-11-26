@@ -57,6 +57,7 @@ CREATE TABLE Role (
     RoleName VARCHAR(255) NOT NULL,
     RoleDescription VARCHAR(255) NOT NULL,
     RoleStatus VARCHAR(50) NOT NULL,
+    Permissions JSONB,                        -- Ma trận quyền hạn mặc định theo 5 phân hệ (JSONB)
     CONSTRAINT pk_role PRIMARY KEY (RoleID)
 );
 
@@ -89,6 +90,7 @@ CREATE TABLE Account (
     EmployeeID CHAR(6),
     customer_id CHAR(6),
     AccountStatus VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
+    CustomPermissions JSONB NOT NULL DEFAULT '{}'::jsonb, -- Quyền ghi đè ngoại lệ riêng của tài khoản
     CreatedAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     LastLogin TIMESTAMPTZ,
     CONSTRAINT pk_account PRIMARY KEY (AccountID),

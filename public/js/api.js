@@ -79,6 +79,13 @@
             rolename: 'RoleName',
             roledescription: 'RoleDescription',
             rolestatus: 'RoleStatus',
+            permissions: 'Permissions',
+            rolepermissions: 'RolePermissions',
+            role_permissions: 'RolePermissions',
+            custompermissions: 'CustomPermissions',
+            custom_permissions: 'CustomPermissions',
+            effectivepermissions: 'EffectivePermissions',
+            hascustompermissions: 'HasCustomPermissions',
             employeeid: 'EmployeeID',
             employee_id: 'EmployeeID',
             customer_id: 'customer_id',
@@ -618,6 +625,76 @@
                 return {
                     success: true,
                     data: list.map(normalizeRecord)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Lấy định nghĩa 5 phân hệ và Ma trận phân quyền hiện hành từ PostgreSQL (/api/auth/permissions/matrix)
+         * @returns {Promise<Object>}
+         */
+        async getPermissionsMatrix() {
+            try {
+                const res = await this.request('/api/auth/permissions/matrix', { method: 'GET' });
+                const raw = res.data || res;
+                return {
+                    success: true,
+                    data: {
+                        modules: Array.isArray(raw.modules) ? raw.modules : [],
+                        roles: Array.isArray(raw.roles) ? raw.roles.map(normalizeRecord) : [],
+                        defaultRolePermissions: raw.defaultRolePermissions || {}
+                    }
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Lưu Ma trận phân quyền theo Vai trò vào PostgreSQL (/api/auth/permissions/matrix)
+         * @param {Object|Array} rolesPayload Bản đồ { [roleId]: { MODULE: LEVEL } } hoặc mảng vai trò
+         * @returns {Promise<Object>}
+         */
+        async updatePermissionsMatrix(rolesPayload) {
+            try {
+                const res = await this.request('/api/auth/permissions/matrix', {
+                    method: 'PUT',
+                    body: JSON.stringify({ roles: rolesPayload })
+                });
+                const raw = res.data || res;
+                return {
+                    success: true,
+                    message: res.message || 'Đã lưu Ma trận phân quyền nội bộ thành công.',
+                    data: {
+                        modules: Array.isArray(raw.modules) ? raw.modules : [],
+                        roles: Array.isArray(raw.roles) ? raw.roles.map(normalizeRecord) : [],
+                        defaultRolePermissions: raw.defaultRolePermissions || {}
+                    }
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Cập nhật Vai trò và Quyền ghi đè riêng của một tài khoản (/api/auth/accounts/:id/permissions)
+         * @param {string} accountId Mã tài khoản hoặc Username
+         * @param {Object} payload ({ roleId, customPermissions, resetCustomPermissions, syncEmployeeRole })
+         * @returns {Promise<Object>}
+         */
+        async updateAccountPermissions(accountId, payload) {
+            try {
+                const res = await this.request(`/api/auth/accounts/${encodeURIComponent(accountId)}/permissions`, {
+                    method: 'PATCH',
+                    body: JSON.stringify(payload || {})
+                });
+                const updated = normalizeRecord(res.account || res.data);
+                return {
+                    success: true,
+                    message: res.message || 'Đã cập nhật vai trò và phân quyền tài khoản thành công.',
+                    data: updated
                 };
             } catch (error) {
                 throw error;

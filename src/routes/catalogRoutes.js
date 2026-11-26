@@ -7,12 +7,13 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
+const { optionalAuthenticate, authorizePermission } = require('../middlewares/authMiddleware');
 
 /**
  * GET /api/catalogs/providers
  * Tra cứu danh sách cơ sở y tế (UC06)
  */
-router.get('/providers', async (req, res, next) => {
+router.get('/providers', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
     try {
         const { isCashless, keyword } = req.query;
         let sql = `SELECT * FROM HealthcareProvider WHERE 1=1`;
@@ -44,7 +45,7 @@ router.get('/providers', async (req, res, next) => {
  * GET /api/catalogs/insurers
  * Tra cứu danh mục doanh nghiệp bảo hiểm đối tác (UC10)
  */
-router.get('/insurers', async (req, res, next) => {
+router.get('/insurers', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
     try {
         // Lưu ý: Không hiển thị trường CredentialRef và WebhookSecretRef ra ngoài API công khai
         const sql = `
@@ -68,7 +69,7 @@ router.get('/insurers', async (req, res, next) => {
  * GET /api/catalogs/policies
  * Tra cứu danh mục hợp đồng bảo hiểm tham chiếu (UC22)
  */
-router.get('/policies', async (req, res, next) => {
+router.get('/policies', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
     try {
         const { customerId, keyword } = req.query;
         let sql = `
@@ -106,7 +107,7 @@ router.get('/policies', async (req, res, next) => {
  * GET /api/catalogs/policies/:id
  * Tra cứu chi tiết một hợp đồng bảo hiểm kèm thông tin khách hàng, DNBH và danh sách hồ sơ bồi thường liên quan
  */
-router.get('/policies/:id', async (req, res, next) => {
+router.get('/policies/:id', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
     try {
         const policyId = String(req.params.id || '').trim();
         if (!policyId) {

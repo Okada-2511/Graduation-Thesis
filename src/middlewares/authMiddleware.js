@@ -184,11 +184,53 @@ function authorizeRoles(...roles) {
     };
 }
 
+/**
+ * Middleware phân quyền linh hoạt theo Phân hệ (moduleKey) và Mức quyền tối thiểu (minLevel)
+ * Kiểm tra dựa trên EffectivePermissions (hợp nhất từ Role.Permissions + Account.CustomPermissions)
+ * @param {string} moduleKey Mã phân hệ ('DASHBOARD' | 'CLAIMS_INTAKE' | 'CLAIMS_ASSESSMENT' | 'CATALOGS' | 'SYSTEM_CONFIG')
+ * @param {string} [minLevel='VIEW'] Mức quyền tối thiểu ('VIEW' | 'CREATE' | 'EXECUTE' | 'FULL')
+ * @returns {Function} Middleware kiểm tra quyền của req.user
+ */
+function authorizePermission(moduleKey, minLevel = 'VIEW') {
+    return async (req, res, next) => {
+        try {
+            if (!req.user) {
+                return res.status(401).json({
+                    success: false,
+                    error: {
+                        message: 'Chưa xác thực người dùng. Vui lòng đăng nhập trước khi thực hiện thao tác này.',
+                        statusCode: 401
+                    }
+                });
+            }
+
+            const isAllowed = authService.hasEffectivePermission(req.user, moduleKey, minLevel);
+            if (!isAllowed) {
+                const modMeta = authService.PERMISSION_MODULE_MAP.get(String(moduleKey || '').toUpperCase());
+                const modLabel = modMeta ? modMeta.label : moduleKey;
+                return res.status(403).json({
+                    success: false,
+                    error: {
+                        message: `Tài khoản "${req.user.Username}" (${req.user.RoleName || req.user.RoleID}) không có quyền truy cập chức năng thuộc phân hệ "${modLabel}".`,
+                        statusCode: 403
+                    }
+                });
+            }
+
+            next();
+        } catch (error) {
+            console.error('Lỗi trong middleware kiểm tra phân quyền authorizePermission:', error.message);
+            next(error);
+        }
+    };
+}
+
 // Gắn các thuộc tính vào hàm authenticate để hỗ trợ cả import trực tiếp lẫn destructuring
 authenticate.authenticate = authenticate;
 authenticate.authMiddleware = authenticate;
 authenticate.requireAuth = authenticate;
 authenticate.optionalAuthenticate = optionalAuthenticate;
 authenticate.authorizeRoles = authorizeRoles;
+authenticate.authorizePermission = authorizePermission;
 
 module.exports = authenticate;

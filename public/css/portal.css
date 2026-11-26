@@ -2217,6 +2217,129 @@ p,
     color: var(--text-muted);
 }
 
+/* Ma trận phân quyền động & Bảng tùy chỉnh quyền theo tài khoản */
+.permissions-matrix-table th,
+.permissions-matrix-table td {
+    vertical-align: middle;
+}
+
+.matrix-module-title {
+    font-weight: 700;
+    color: var(--text-main);
+    display: block;
+}
+
+.matrix-module-desc {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-block-start: 0.125rem;
+    display: block;
+    font-weight: 400;
+}
+
+.matrix-role-header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.125rem;
+}
+
+.matrix-role-code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.matrix-perm-select {
+    min-inline-size: 7.75rem;
+    padding: 0.35rem 0.55rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.matrix-perm-select.perm-level-none {
+    color: var(--text-muted);
+    background: var(--bg-subtle);
+}
+
+.matrix-perm-select.perm-level-view {
+    color: var(--info-text, #1d4ed8);
+    border-color: var(--info-border, rgba(37, 99, 235, 0.3));
+    background: var(--info-bg, rgba(37, 99, 235, 0.08));
+}
+
+.matrix-perm-select.perm-level-action {
+    color: var(--teal-text, #0f766e);
+    border-color: var(--teal-border, rgba(13, 148, 136, 0.32));
+    background: var(--teal-bg, rgba(13, 148, 136, 0.09));
+}
+
+.matrix-perm-select.perm-level-full {
+    color: var(--success-text, #15803d);
+    border-color: var(--success-border, rgba(22, 163, 74, 0.32));
+    background: var(--success-bg, rgba(22, 163, 74, 0.09));
+}
+
+.matrix-perm-select.is-override {
+    box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.25);
+    border-color: var(--warning-accent, #d97706);
+}
+
+.account-perm-role-box {
+    padding: 0.875rem 1rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background: var(--bg-subtle);
+}
+
+.perm-sync-field {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25rem;
+}
+
+.perm-checkbox-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.84375rem;
+    font-weight: 600;
+    color: var(--text-main);
+    cursor: pointer;
+}
+
+.perm-checkbox-row input[type="checkbox"] {
+    inline-size: 1rem;
+    block-size: 1rem;
+    accent-color: var(--brand-primary);
+    cursor: pointer;
+}
+
+.account-perm-override-table td {
+    vertical-align: middle;
+}
+
+.badge-override {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+    border: 1px solid var(--warning-border);
+    font-size: 0.6875rem;
+    margin-inline-start: 0.35rem;
+}
+
+.perm-card-highlight {
+    box-shadow: 0 0 0 2px var(--brand-primary);
+    transition: box-shadow 0.35s ease;
+}
+
 .config-kpi-strip {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

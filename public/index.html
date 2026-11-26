@@ -1704,6 +1704,72 @@
                                         </div>
                                     </dl>
                                 </article>
+
+                                <!-- Phân quyền linh hoạt: Đổi Vai trò & Ghi đè quyền riêng cho tài khoản -->
+                                <article class="detail-info-card" id="account-permissions-card" aria-labelledby="account-permissions-title">
+                                    <div class="detail-card-header">
+                                        <div>
+                                            <span class="role-preview-eyebrow">Phân quyền linh hoạt</span>
+                                            <h3 id="account-permissions-title" class="detail-card-title">Vai trò &amp; Quyền truy cập phân hệ</h3>
+                                        </div>
+                                        <span id="acc-detail-custom-perm-badge" class="badge badge-neutral">Theo vai trò</span>
+                                    </div>
+
+                                    <p id="detail-permissions-readonly-hint" class="form-hint hidden">
+                                        Danh sách quyền truy cập hiện tại áp dụng cho tài khoản của bạn. Chỉ Quản trị viên mới có quyền điều chỉnh phân quyền.
+                                    </p>
+
+                                    <div id="detail-permissions-admin-controls" class="account-perm-role-box">
+                                        <div class="form-grid-2">
+                                            <div class="form-field">
+                                                <label for="detail-edit-role-select" class="form-label">Vai trò hệ thống áp dụng</label>
+                                                <select id="detail-edit-role-select" class="form-select" aria-label="Chọn vai trò hệ thống cho tài khoản">
+                                                    <option value="ROL001">Quản trị viên</option>
+                                                    <option value="ROL002">Nhân viên</option>
+                                                    <option value="ROL003">Nhân viên thẩm định sơ bộ</option>
+                                                    <option value="ROL004">Chuyên viên thẩm định cao cấp</option>
+                                                    <option value="ROL005">Chuyên viên chăm sóc khách hàng</option>
+                                                </select>
+                                            </div>
+                                            <div class="form-field perm-sync-field">
+                                                <label class="perm-checkbox-row" for="detail-sync-employee-role">
+                                                    <input type="checkbox" id="detail-sync-employee-role" checked />
+                                                    <span>Đồng bộ vai trò sang hồ sơ nhân viên (Bảng Nhân viên)</span>
+                                                </label>
+                                                <span id="detail-sync-employee-hint" class="form-hint">
+                                                    Cập nhật đồng thời vai trò nhân sự để thống nhất giữa Tài khoản và Nhân viên.
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="table-responsive mt-12">
+                                        <table class="data-table account-perm-override-table" id="detail-account-permissions-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Phân hệ / Chức năng</th>
+                                                    <th>Mặc định vai trò</th>
+                                                    <th id="detail-perm-override-col-header">Tùy chỉnh cho tài khoản</th>
+                                                    <th class="text-right">Hiệu lực</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="detail-account-permissions-tbody">
+                                                <tr>
+                                                    <td colspan="4" class="text-center text-muted">Đang tải cấu hình quyền...</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                    <div id="detail-permissions-actions" class="form-actions mt-16">
+                                        <button type="button" id="btn-reset-account-permissions" class="btn btn-outline btn-sm">
+                                            Đặt lại theo vai trò
+                                        </button>
+                                        <button type="button" id="btn-save-account-permissions" class="btn btn-primary btn-sm">
+                                            Lưu phân quyền
+                                        </button>
+                                    </div>
+                                </article>
                             </div>
 
                             <!-- Cột phải: Đổi mật khẩu -->
@@ -1769,58 +1835,31 @@
                             <div class="account-create-heading">
                                 <div class="account-detail-title-row">
                                     <h2 class="panel-title">Ma trận phân quyền nội bộ</h2>
-                                    <span class="badge badge-active">Đang áp dụng</span>
+                                    <span id="permissions-matrix-status-badge" class="badge badge-active">Đang áp dụng</span>
                                 </div>
-                                <p class="form-hint">Tổng quan quyền truy cập các phân hệ theo từng vai trò nhân sự trong Keigo / Affina Portal.</p>
+                                <p class="form-hint">Tùy chỉnh quyền mặc định theo từng vai trò trong PostgreSQL. Các tài khoản để chế độ kế thừa sẽ tự động áp dụng thay đổi này.</p>
+                            </div>
+                            <div class="panel-actions">
+                                <button type="button" id="btn-reset-permissions-matrix" class="btn btn-outline btn-sm">
+                                    Khôi phục mặc định
+                                </button>
+                                <button type="button" id="btn-save-permissions-matrix" class="btn btn-primary btn-sm">
+                                    Lưu ma trận phân quyền
+                                </button>
                             </div>
                         </div>
 
                         <div class="table-responsive">
-                            <table class="data-table">
-                                <thead>
+                            <table class="data-table permissions-matrix-table" id="permissions-matrix-table">
+                                <thead id="permissions-matrix-thead">
                                     <tr>
                                         <th>Phân hệ / Chức năng</th>
-                                        <th class="text-center">Quản trị viên</th>
-                                        <th class="text-center">Nhân viên danh mục</th>
-                                        <th class="text-center">Thẩm định sơ bộ</th>
-                                        <th class="text-center">Thẩm định cao cấp</th>
+                                        <th class="text-center">Đang tải...</th>
                                     </tr>
                                 </thead>
-                                <tbody>
+                                <tbody id="permissions-matrix-tbody">
                                     <tr>
-                                        <td><strong>Tổng quan &amp; Báo cáo KPI</strong></td>
-                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Xem</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Xem</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Xem</span></td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Tiếp nhận &amp; Nộp hồ sơ mới</strong></td>
-                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Tạo &amp; Xem</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Tạo &amp; Xem</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Tạo &amp; Xem</span></td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Thẩm định sơ bộ &amp; Kiểm tra chứng từ</strong></td>
-                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
-                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Thực hiện</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Thực hiện</span></td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Quản trị Danh mục (CSYT, Đối tác, HĐ)</strong></td>
-                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Chỉ xem</span></td>
-                                        <td class="text-center"><span class="perm-check">✓ Chỉ xem</span></td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Cấu hình hệ thống &amp; Tài khoản nội bộ</strong></td>
-                                        <td class="text-center"><span class="perm-check">✓ Toàn quyền</span></td>
-                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
-                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
-                                        <td class="text-center"><span class="perm-deny">— Không</span></td>
+                                        <td colspan="2" class="text-center text-muted">Đang tải ma trận phân quyền từ PostgreSQL...</td>
                                     </tr>
                                 </tbody>
                             </table>

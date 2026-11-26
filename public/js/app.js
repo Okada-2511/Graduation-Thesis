@@ -38,6 +38,8 @@
         selectedAccountDetail: null,
         roles: [],
         employees: [],
+        permissionsMatrix: null,
+        permissionsMatrixDirty: false,
         pagination: {
             claims: 1,
             claimHistory: 1,
@@ -260,16 +262,96 @@
     // ============================================================================
 
     /**
-     * Ma trận quyền hạn theo vai trò nội bộ (Role-Based Access Control)
+     * Ma trận quyền hạn dự phòng theo vai trò nội bộ (Fallback khi chưa có EffectivePermissions từ server)
      */
     const ROLE_PERMISSIONS = {
         VIEW_DASHBOARD: new Set(['ROL001', 'ROL002', 'ROL003', 'ROL004', 'ROL005']),
+        VIEW_CLAIMS: new Set(['ROL001', 'ROL002', 'ROL003', 'ROL004', 'ROL005']),
+        CREATE_CLAIMS: new Set(['ROL001', 'ROL002', 'ROL003', 'ROL004', 'ROL005']),
         CREATE_AND_VIEW_CLAIMS: new Set(['ROL001', 'ROL002', 'ROL003', 'ROL004', 'ROL005']),
         ASSESS_CLAIMS: new Set(['ROL001', 'ROL003', 'ROL004']),
         VIEW_CATALOGS: new Set(['ROL001', 'ROL002', 'ROL003', 'ROL004', 'ROL005']),
         MANAGE_CATALOGS: new Set(['ROL001', 'ROL002']),
         MANAGE_SYSTEM_CONFIG: new Set(['ROL001'])
     };
+
+    /**
+     * Thang điểm mức quyền tương đồng với Backend để kiểm tra linh hoạt theo phân hệ
+     */
+    const PERMISSION_LEVEL_RANK = {
+        NONE: 0,
+        VIEW: 1,
+        CREATE: 2,
+        EXECUTE: 2,
+        FULL: 3
+    };
+
+    const PERMISSION_KEY_REQUIREMENTS = {
+        VIEW_DASHBOARD: { module: 'DASHBOARD', minLevel: 'VIEW' },
+        VIEW_CLAIMS: { module: 'CLAIMS_INTAKE', minLevel: 'VIEW' },
+        CREATE_CLAIMS: { module: 'CLAIMS_INTAKE', minLevel: 'CREATE' },
+        CREATE_AND_VIEW_CLAIMS: { module: 'CLAIMS_INTAKE', minLevel: 'CREATE' },
+        ASSESS_CLAIMS: { module: 'CLAIMS_ASSESSMENT', minLevel: 'EXECUTE' },
+        VIEW_CATALOGS: { module: 'CATALOGS', minLevel: 'VIEW' },
+        MANAGE_CATALOGS: { module: 'CATALOGS', minLevel: 'FULL' },
+        MANAGE_SYSTEM_CONFIG: { module: 'SYSTEM_CONFIG', minLevel: 'FULL' }
+    };
+
+    /**
+     * Cấu hình 5 phân hệ mặc định (sử dụng khi chưa tải được danh mục từ API)
+     */
+    const FALLBACK_PERMISSION_MODULES = [
+        {
+            key: 'DASHBOARD',
+            label: 'Tổng quan & Báo cáo KPI',
+            description: 'Xem bảng điều khiển tổng quan KPI và thống kê bồi thường theo DNBH.',
+            levels: [
+                { value: 'NONE', label: 'Không' },
+                { value: 'VIEW', label: 'Xem' },
+                { value: 'FULL', label: 'Toàn quyền' }
+            ]
+        },
+        {
+            key: 'CLAIMS_INTAKE',
+            label: 'Tiếp nhận & Nộp hồ sơ mới',
+            description: 'Xem danh sách/chi tiết hồ sơ, lịch sử xử lý và nộp hồ sơ bồi thường mới.',
+            levels: [
+                { value: 'NONE', label: 'Không' },
+                { value: 'VIEW', label: 'Chỉ xem' },
+                { value: 'CREATE', label: 'Tạo & Xem' },
+                { value: 'FULL', label: 'Toàn quyền' }
+            ]
+        },
+        {
+            key: 'CLAIMS_ASSESSMENT',
+            label: 'Thẩm định sơ bộ & Kiểm tra chứng từ',
+            description: 'Tải lên/xác thực chứng từ, chạy tiền kiểm Pre-validation, gửi DNBH và ghi nhận kết quả DNBH.',
+            levels: [
+                { value: 'NONE', label: 'Không' },
+                { value: 'EXECUTE', label: 'Thực hiện' },
+                { value: 'FULL', label: 'Toàn quyền' }
+            ]
+        },
+        {
+            key: 'CATALOGS',
+            label: 'Quản trị Danh mục (CSYT, Đối tác, HĐ)',
+            description: 'Tra cứu và quản trị danh mục Cơ sở y tế, Doanh nghiệp bảo hiểm và Hợp đồng.',
+            levels: [
+                { value: 'NONE', label: 'Không' },
+                { value: 'VIEW', label: 'Chỉ xem' },
+                { value: 'FULL', label: 'Toàn quyền' }
+            ]
+        },
+        {
+            key: 'SYSTEM_CONFIG',
+            label: 'Cấu hình hệ thống & Tài khoản nội bộ',
+            description: 'Quản lý tài khoản nội bộ, đổi vai trò, tùy chỉnh ma trận phân quyền và giám sát thiết bị.',
+            levels: [
+                { value: 'NONE', label: 'Không' },
+                { value: 'FULL', label: 'Toàn quyền' }
+            ]
+        }
+    ];
 
     /**
      * Lấy mã vai trò (RoleID) chuẩn hóa của tài khoản đang đăng nhập
@@ -308,13 +390,26 @@
 
     /**
      * Kiểm tra người dùng hiện tại có quyền thực hiện chức năng hay không
-     * @param {string} permissionKey Khóa quyền hạn trong ROLE_PERMISSIONS
+     * Ưu tiên kiểm tra theo EffectivePermissions động từ PostgreSQL (Role.Permissions + Account.CustomPermissions)
+     * @param {string} permissionKey Khóa quyền hạn trong PERMISSION_KEY_REQUIREMENTS / ROLE_PERMISSIONS
      * @param {Object} [user] Đối tượng tài khoản cần kiểm tra
      * @returns {boolean}
      */
     function hasPermission(permissionKey, user) {
         try {
-            const roleId = getUserRoleId(user);
+            const targetUser = user || AppState.currentUser || window.PortalAPI.getCurrentUser();
+            if (!targetUser) return false;
+
+            const effective = targetUser.EffectivePermissions || targetUser.effectivePermissions;
+            const req = PERMISSION_KEY_REQUIREMENTS[permissionKey];
+            if (effective && typeof effective === 'object' && req) {
+                const currentLevel = String(effective[req.module] || 'NONE').trim().toUpperCase();
+                const currentRank = PERMISSION_LEVEL_RANK[currentLevel] ?? 0;
+                const requiredRank = PERMISSION_LEVEL_RANK[req.minLevel] ?? 1;
+                return currentRank >= requiredRank;
+            }
+
+            const roleId = getUserRoleId(targetUser);
             if (!roleId) return false;
             if (roleId === 'ROL001') return true; // Quản trị viên có toàn quyền
             const allowedRoles = ROLE_PERMISSIONS[permissionKey];
@@ -333,8 +428,11 @@
      */
     function canAccessTab(tabId, user) {
         if (tabId === 'tab-dashboard') return hasPermission('VIEW_DASHBOARD', user);
-        if (tabId === 'tab-claims' || tabId === 'tab-new-claim' || tabId === 'tab-claim-history') {
-            return hasPermission('CREATE_AND_VIEW_CLAIMS', user);
+        if (tabId === 'tab-claims' || tabId === 'tab-claim-history') {
+            return hasPermission('VIEW_CLAIMS', user);
+        }
+        if (tabId === 'tab-new-claim') {
+            return hasPermission('CREATE_CLAIMS', user);
         }
         if (tabId === 'tab-catalogs') return hasPermission('VIEW_CATALOGS', user);
         if (tabId === 'tab-accounts') return hasPermission('MANAGE_SYSTEM_CONFIG', user);
@@ -350,12 +448,19 @@
             const targetUser = user || AppState.currentUser || window.PortalAPI.getCurrentUser();
             if (!targetUser) return;
 
+            const canDashboard = hasPermission('VIEW_DASHBOARD', targetUser);
             const canConfig = hasPermission('MANAGE_SYSTEM_CONFIG', targetUser);
             const canAssess = hasPermission('ASSESS_CLAIMS', targetUser);
-            const canCreateClaim = hasPermission('CREATE_AND_VIEW_CLAIMS', targetUser);
+            const canViewClaims = hasPermission('VIEW_CLAIMS', targetUser);
+            const canCreateClaim = hasPermission('CREATE_CLAIMS', targetUser);
             const canViewCatalogs = hasPermission('VIEW_CATALOGS', targetUser);
 
             // 1. Ẩn / Hiện các Tab trên Sidebar theo quyền truy cập
+            const navDashboardBtn = document.getElementById('nav-tab-dashboard');
+            if (navDashboardBtn) {
+                navDashboardBtn.classList.toggle('hidden', !canDashboard);
+            }
+
             const navAccountsBtn = document.getElementById('nav-tab-accounts');
             if (navAccountsBtn) {
                 navAccountsBtn.classList.toggle('hidden', !canConfig);
@@ -368,7 +473,7 @@
 
             const navClaimsBtn = document.getElementById('nav-tab-claims');
             if (navClaimsBtn) {
-                navClaimsBtn.classList.toggle('hidden', !canCreateClaim);
+                navClaimsBtn.classList.toggle('hidden', !canViewClaims);
             }
 
             const navNewClaimBtn = document.getElementById('nav-tab-new-claim');
@@ -378,8 +483,16 @@
 
             const navClaimHistoryBtn = document.getElementById('nav-tab-claim-history');
             if (navClaimHistoryBtn) {
-                navClaimHistoryBtn.classList.toggle('hidden', !canCreateClaim);
+                navClaimHistoryBtn.classList.toggle('hidden', !canViewClaims);
             }
+
+            // Ẩn / Hiện các nút chuyển nhanh sang Nộp hồ sơ mới & Xem tất cả hồ sơ
+            document.querySelectorAll('[data-goto-tab="tab-new-claim"]').forEach((btn) => {
+                btn.classList.toggle('hidden', !canCreateClaim);
+            });
+            document.querySelectorAll('[data-goto-tab="tab-claims"]').forEach((btn) => {
+                btn.classList.toggle('hidden', !canViewClaims);
+            });
 
             // 2. Ẩn / Hiện các nút chức năng Thẩm định sơ bộ & Kiểm tra chứng từ (khi vai trò là ROL002 - Nhân viên danh mục)
             const prevalBtn = document.getElementById('btn-run-prevalidation');
@@ -558,7 +671,10 @@
                 switchConfigSubTab('subtab-config-accounts');
                 if (hasPermission('MANAGE_SYSTEM_CONFIG')) {
                     showAccountsListView();
-                    await loadAccountsList();
+                    await Promise.all([
+                        loadAccountsList(),
+                        loadPermissionsMatrix()
+                    ]);
                 }
             }
         } catch (error) {
@@ -3745,16 +3861,34 @@
                 const username = escapeHtml(acc.Username);
                 const isLocked = String(acc.AccountStatus || '').toUpperCase() === 'LOCKED';
                 const nextStatus = isLocked ? 'ACTIVE' : 'LOCKED';
+                const customPermsCount = acc.CustomPermissions && typeof acc.CustomPermissions === 'object'
+                    ? Object.keys(acc.CustomPermissions).length
+                    : 0;
+                const customBadgeHtml = customPermsCount > 0
+                    ? `<span class="badge badge-override" title="Tài khoản có ${customPermsCount} phân hệ phân quyền ngoại lệ">+${customPermsCount} tùy chỉnh</span>`
+                    : '';
 
                 return `
                     <tr class="clickable-row" data-account-row-id="${accId}">
                         <td><strong>${username}</strong></td>
                         <td>${escapeHtml(acc.FullName || acc.Username)}</td>
                         <td>${escapeHtml(acc.Email || '-')}</td>
-                        <td><span class="badge badge-purple">${escapeHtml(acc.RoleName || acc.RoleID)}</span></td>
+                        <td>
+                            <span class="badge badge-purple">${escapeHtml(acc.RoleName || acc.RoleID)}</span>
+                            ${customBadgeHtml}
+                        </td>
                         <td>${renderAccountStatusBadge(acc.AccountStatus)}</td>
                         <td class="text-right">
                             <div class="action-btn-group">
+                                <button
+                                    type="button"
+                                    class="btn btn-outline btn-sm"
+                                    data-action="manage-account-permissions"
+                                    data-account-id="${accId}"
+                                    title="Đổi vai trò và phân quyền chi tiết cho tài khoản ${username}"
+                                >
+                                    Phân quyền
+                                </button>
                                 <button
                                     type="button"
                                     class="btn btn-outline btn-sm"
@@ -3851,18 +3985,344 @@
 
     /**
      * Cập nhật thẻ xem trước phạm vi quyền hạn theo vai trò nội bộ được chọn
-     * @param {string} roleId Mã vai trò (ROL001, ROL002, ROL003)
+     * Ưu tiên đọc từ Ma trận phân quyền động (PostgreSQL), dự phòng về INTERNAL_ROLE_META
+     * @param {string} roleId Mã vai trò (ROL001..ROL005)
      */
     function updateAccountRolePreview(roleId) {
-        const meta = INTERNAL_ROLE_META[roleId] || INTERNAL_ROLE_META.ROL003;
+        const cleanRoleId = String(roleId || 'ROL003').trim().toUpperCase();
         const nameEl = document.getElementById('account-role-preview-name');
         const descEl = document.getElementById('account-role-preview-desc');
         const permsEl = document.getElementById('account-role-preview-perms');
 
+        const matrix = AppState.permissionsMatrix;
+        const dynamicRole = matrix?.roles?.find(
+            (r) => String(r.RoleID || '').trim().toUpperCase() === cleanRoleId
+        );
+
+        if (dynamicRole && Array.isArray(matrix.modules) && matrix.modules.length > 0) {
+            if (nameEl) nameEl.textContent = dynamicRole.RoleName || cleanRoleId;
+            if (descEl) descEl.textContent = dynamicRole.RoleDescription || 'Quyền truy cập được cấu hình theo Ma trận phân quyền nội bộ.';
+            if (permsEl) {
+                const rolePerms = dynamicRole.Permissions || {};
+                permsEl.innerHTML = matrix.modules
+                    .map((mod) => {
+                        const lvl = String(rolePerms[mod.key] || 'NONE').toUpperCase();
+                        const lvlLabel = getPermissionLevelLabel(mod, lvl);
+                        const prefix = lvl === 'NONE' ? '—' : '✓';
+                        return `<li><strong>${escapeHtml(mod.label)}:</strong> ${prefix} ${escapeHtml(lvlLabel)}</li>`;
+                    })
+                    .join('');
+            }
+            return;
+        }
+
+        const meta = INTERNAL_ROLE_META[cleanRoleId] || INTERNAL_ROLE_META.ROL003;
         if (nameEl) nameEl.textContent = meta.name;
         if (descEl) descEl.textContent = meta.desc;
         if (permsEl) {
             permsEl.innerHTML = meta.perms.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
+        }
+    }
+
+    /**
+     * Lấy nhãn hiển thị tiếng Việt cho một mức quyền của phân hệ
+     * @param {Object} moduleDef Định nghĩa phân hệ
+     * @param {string} level Mã mức quyền ('NONE' | 'VIEW' | 'CREATE' | 'EXECUTE' | 'FULL')
+     * @returns {string}
+     */
+    function getPermissionLevelLabel(moduleDef, level) {
+        const clean = String(level || 'NONE').trim().toUpperCase();
+        const found = moduleDef?.levels?.find((item) => item.value === clean);
+        if (found) return found.label;
+        const fallbackMap = {
+            NONE: 'Không',
+            VIEW: 'Chỉ xem',
+            CREATE: 'Tạo & Xem',
+            EXECUTE: 'Thực hiện',
+            FULL: 'Toàn quyền'
+        };
+        return fallbackMap[clean] || clean;
+    }
+
+    /**
+     * Lấy lớp CSS màu sắc tương ứng với mức quyền
+     * @param {string} level Mã mức quyền
+     * @returns {string}
+     */
+    function getPermissionLevelClass(level) {
+        const clean = String(level || 'NONE').trim().toUpperCase();
+        if (clean === 'FULL') return 'perm-level-full';
+        if (clean === 'CREATE' || clean === 'EXECUTE') return 'perm-level-action';
+        if (clean === 'VIEW') return 'perm-level-view';
+        return 'perm-level-none';
+    }
+
+    /**
+     * Render huy hiệu nhỏ hiển thị mức quyền hiệu lực
+     * @param {Object} moduleDef Định nghĩa phân hệ
+     * @param {string} level Mã mức quyền
+     * @returns {string}
+     */
+    function renderPermissionLevelBadge(moduleDef, level) {
+        const clean = String(level || 'NONE').trim().toUpperCase();
+        const label = escapeHtml(getPermissionLevelLabel(moduleDef, clean));
+        if (clean === 'NONE') {
+            return `<span class="perm-deny">— ${label}</span>`;
+        }
+        return `<span class="perm-check">✓ ${label}</span>`;
+    }
+
+    /**
+     * Đồng bộ danh sách Vai trò từ PostgreSQL vào các ô chọn (bộ lọc, tạo tài khoản, chi tiết tài khoản)
+     * @param {Array<Object>} roles Danh sách vai trò từ API
+     */
+    function populateRoleDropdowns(roles = []) {
+        try {
+            if (!Array.isArray(roles) || roles.length === 0) return;
+            AppState.roles = roles;
+
+            const filterSelect = document.getElementById('filter-account-role');
+            if (filterSelect) {
+                const currentVal = filterSelect.value;
+                filterSelect.innerHTML = [
+                    '<option value="">Tất cả vai trò</option>',
+                    ...roles.map((r) => `<option value="${escapeHtml(r.RoleID)}">${escapeHtml(r.RoleName || r.RoleID)}</option>`)
+                ].join('');
+                if (currentVal) filterSelect.value = currentVal;
+            }
+
+            const createSelect = document.getElementById('account-role-id');
+            if (createSelect) {
+                const currentVal = createSelect.value || 'ROL003';
+                createSelect.innerHTML = roles
+                    .map((r) => `<option value="${escapeHtml(r.RoleID)}">${escapeHtml(r.RoleName || r.RoleID)}</option>`)
+                    .join('');
+                if (roles.some((r) => r.RoleID === currentVal)) {
+                    createSelect.value = currentVal;
+                }
+            }
+
+            const detailSelect = document.getElementById('detail-edit-role-select');
+            if (detailSelect) {
+                const currentVal = detailSelect.value;
+                detailSelect.innerHTML = roles
+                    .map((r) => `<option value="${escapeHtml(r.RoleID)}">${escapeHtml(r.RoleName || r.RoleID)}</option>`)
+                    .join('');
+                if (currentVal && roles.some((r) => r.RoleID === currentVal)) {
+                    detailSelect.value = currentVal;
+                }
+            }
+        } catch (error) {
+            console.warn('[PortalApp] Lỗi đồng bộ danh sách vai trò lên dropdown:', error.message);
+        }
+    }
+
+    /**
+     * Cập nhật huy hiệu trạng thái lưu của Ma trận phân quyền nội bộ
+     * @param {boolean} isDirty Có thay đổi chưa lưu hay không
+     */
+    function setPermissionsMatrixDirtyState(isDirty) {
+        AppState.permissionsMatrixDirty = Boolean(isDirty);
+        const badge = document.getElementById('permissions-matrix-status-badge');
+        if (!badge) return;
+        if (isDirty) {
+            badge.className = 'badge badge-warning';
+            badge.textContent = 'Có thay đổi chưa lưu';
+        } else {
+            badge.className = 'badge badge-active';
+            badge.textContent = 'Đang áp dụng';
+        }
+    }
+
+    /**
+     * Tải Ma trận phân quyền nội bộ từ PostgreSQL và render lên Sub-tab Phân quyền
+     */
+    async function loadPermissionsMatrix() {
+        try {
+            const res = await window.PortalAPI.getPermissionsMatrix();
+            const matrix = res.data || { modules: FALLBACK_PERMISSION_MODULES, roles: [], defaultRolePermissions: {} };
+            AppState.permissionsMatrix = matrix;
+
+            if (Array.isArray(matrix.roles) && matrix.roles.length > 0) {
+                populateRoleDropdowns(matrix.roles);
+            }
+            renderPermissionsMatrix();
+            setPermissionsMatrixDirtyState(false);
+
+            const createRoleSelect = document.getElementById('account-role-id');
+            if (createRoleSelect) {
+                updateAccountRolePreview(createRoleSelect.value);
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tải Ma trận phân quyền:', error.message);
+            showToast(`Không thể tải Ma trận phân quyền: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Render bảng Ma trận phân quyền tương tác theo Vai trò (Sub-tab Phân quyền)
+     */
+    function renderPermissionsMatrix() {
+        const thead = document.getElementById('permissions-matrix-thead');
+        const tbody = document.getElementById('permissions-matrix-tbody');
+        if (!thead || !tbody) return;
+
+        const matrix = AppState.permissionsMatrix;
+        const modules = (matrix && Array.isArray(matrix.modules) && matrix.modules.length > 0)
+            ? matrix.modules
+            : FALLBACK_PERMISSION_MODULES;
+        const roles = (matrix && Array.isArray(matrix.roles)) ? matrix.roles : [];
+
+        if (roles.length === 0) {
+            thead.innerHTML = '<tr><th>Phân hệ / Chức năng</th><th class="text-center">Vai trò</th></tr>';
+            tbody.innerHTML = '<tr><td colspan="2" class="text-center text-muted">Chưa có dữ liệu vai trò trong PostgreSQL.</td></tr>';
+            return;
+        }
+
+        const canEdit = hasPermission('MANAGE_SYSTEM_CONFIG');
+
+        thead.innerHTML = `
+            <tr>
+                <th>Phân hệ / Chức năng</th>
+                ${roles
+                    .map(
+                        (role) => `
+                    <th class="text-center">
+                        <div class="matrix-role-header">
+                            <span>${escapeHtml(role.RoleName || role.RoleID)}</span>
+                            <span class="matrix-role-code">${escapeHtml(role.RoleID)}</span>
+                        </div>
+                    </th>
+                `
+                    )
+                    .join('')}
+            </tr>
+        `;
+
+        tbody.innerHTML = modules
+            .map((mod) => {
+                const cells = roles
+                    .map((role) => {
+                        const roleId = String(role.RoleID || '').trim().toUpperCase();
+                        const currentVal = String((role.Permissions && role.Permissions[mod.key]) || 'NONE').toUpperCase();
+                        const isProtectedAdmin = roleId === 'ROL001';
+
+                        if (!canEdit || isProtectedAdmin) {
+                            const lockNote = isProtectedAdmin
+                                ? ' title="Vai trò Quản trị viên gốc luôn được bảo vệ toàn quyền"'
+                                : '';
+                            return `<td class="text-center"${lockNote}>${renderPermissionLevelBadge(mod, currentVal)}</td>`;
+                        }
+
+                        const levelCls = getPermissionLevelClass(currentVal);
+                        const optionsHtml = (mod.levels || [])
+                            .map((lvl) => {
+                                const prefix = lvl.value === 'NONE' ? '— ' : '✓ ';
+                                return `<option value="${escapeHtml(lvl.value)}"${lvl.value === currentVal ? ' selected' : ''}>${prefix}${escapeHtml(lvl.label)}</option>`;
+                            })
+                            .join('');
+
+                        return `
+                            <td class="text-center">
+                                <select
+                                    class="matrix-perm-select ${levelCls}"
+                                    data-matrix-role-id="${escapeHtml(roleId)}"
+                                    data-matrix-module="${escapeHtml(mod.key)}"
+                                    aria-label="${escapeHtml(mod.label)} - ${escapeHtml(role.RoleName || roleId)}"
+                                >
+                                    ${optionsHtml}
+                                </select>
+                            </td>
+                        `;
+                    })
+                    .join('');
+
+                return `
+                    <tr>
+                        <td>
+                            <span class="matrix-module-title">${escapeHtml(mod.label)}</span>
+                            <span class="matrix-module-desc">${escapeHtml(mod.description || '')}</span>
+                        </td>
+                        ${cells}
+                    </tr>
+                `;
+            })
+            .join('');
+    }
+
+    /**
+     * Lưu các thay đổi trên Ma trận phân quyền nội bộ vào PostgreSQL
+     */
+    async function handleSavePermissionsMatrix() {
+        const saveBtn = document.getElementById('btn-save-permissions-matrix');
+        try {
+            if (!hasPermission('MANAGE_SYSTEM_CONFIG')) {
+                showToast('Chỉ Quản trị viên mới có quyền lưu Ma trận phân quyền.', 'error');
+                return;
+            }
+
+            const selects = document.querySelectorAll('#permissions-matrix-tbody select[data-matrix-role-id]');
+            const rolesPayload = {};
+            selects.forEach((sel) => {
+                const roleId = sel.getAttribute('data-matrix-role-id');
+                const modKey = sel.getAttribute('data-matrix-module');
+                if (!roleId || !modKey) return;
+                if (!rolesPayload[roleId]) rolesPayload[roleId] = {};
+                rolesPayload[roleId][modKey] = sel.value;
+            });
+
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.textContent = 'Đang lưu...';
+            }
+
+            const res = await window.PortalAPI.updatePermissionsMatrix(rolesPayload);
+            AppState.permissionsMatrix = res.data;
+            renderPermissionsMatrix();
+            setPermissionsMatrixDirtyState(false);
+            showToast(res.message || 'Đã lưu Ma trận phân quyền vào PostgreSQL thành công!', 'success');
+
+            // Làm mới thông tin phiên hiện tại và danh sách tài khoản để đồng bộ quyền
+            await Promise.all([
+                loadAccountsList(),
+                window.PortalAPI.getMe().then((me) => {
+                    if (me && me.data) updateHeaderUserUI(me.data);
+                }).catch(() => {})
+            ]);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi lưu Ma trận phân quyền:', error.message);
+            showToast(`Không thể lưu Ma trận phân quyền: ${error.message}`, 'error');
+        } finally {
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Lưu ma trận phân quyền';
+            }
+        }
+    }
+
+    /**
+     * Khôi phục các ô chọn trên Ma trận phân quyền về mức chuẩn mặc định (cần nhấn Lưu để ghi DB)
+     */
+    function handleResetPermissionsMatrix() {
+        try {
+            const defaults = AppState.permissionsMatrix?.defaultRolePermissions;
+            if (!defaults) return;
+
+            const selects = document.querySelectorAll('#permissions-matrix-tbody select[data-matrix-role-id]');
+            selects.forEach((sel) => {
+                const roleId = sel.getAttribute('data-matrix-role-id');
+                const modKey = sel.getAttribute('data-matrix-module');
+                const defVal = defaults[roleId]?.[modKey];
+                if (defVal) {
+                    sel.value = defVal;
+                    sel.className = `matrix-perm-select ${getPermissionLevelClass(defVal)}`;
+                }
+            });
+
+            setPermissionsMatrixDirtyState(true);
+            showToast('Đã khôi phục giá trị mặc định trên bảng. Nhấn "Lưu ma trận phân quyền" để áp dụng vào PostgreSQL.', 'info');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khôi phục Ma trận phân quyền:', error.message);
         }
     }
 
@@ -3957,10 +4417,15 @@
     /**
      * Mở màn hình Chi tiết tài khoản & Hồ sơ nhân viên từ PostgreSQL
      * @param {string} accountId Mã tài khoản hoặc Username
+     * @param {Object} [options={}] Tùy chọn ({ focusPermissions: boolean })
      */
-    async function openAccountDetailView(accountId) {
+    async function openAccountDetailView(accountId, options = {}) {
         try {
             if (!accountId) return;
+
+            if (!AppState.permissionsMatrix) {
+                await loadPermissionsMatrix();
+            }
 
             const res = await window.PortalAPI.getAccountById(accountId);
             const acc = res.data;
@@ -3978,6 +4443,17 @@
             if (listView) listView.classList.add('hidden');
             if (createView) createView.classList.add('hidden');
             if (detailView) detailView.classList.remove('hidden');
+
+            if (options && options.focusPermissions) {
+                const permCard = document.getElementById('account-permissions-card');
+                if (permCard) {
+                    window.setTimeout(() => {
+                        permCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        permCard.classList.add('perm-card-highlight');
+                        window.setTimeout(() => permCard.classList.remove('perm-card-highlight'), 1400);
+                    }, 80);
+                }
+            }
         } catch (error) {
             console.error('[PortalApp] Lỗi khi tải chi tiết tài khoản:', error.message);
             showToast(`Không thể tải chi tiết tài khoản: ${error.message}`, 'error');
@@ -4077,6 +4553,293 @@
                 input.setCustomValidity('');
                 syncCreateAccountFieldAria(input);
             });
+        }
+
+        // Khung Phân quyền linh hoạt cho tài khoản (Đổi vai trò + Ghi đè quyền riêng)
+        renderAccountPermissionsSection(acc);
+    }
+
+    /**
+     * Lấy bản đồ quyền mặc định của một RoleID từ Ma trận phân quyền đang tải
+     * @param {string} roleId Mã vai trò
+     * @returns {Object}
+     */
+    function getRoleDefaultPermissionsMap(roleId) {
+        const cleanRoleId = String(roleId || 'ROL003').trim().toUpperCase();
+        const roleFromMatrix = AppState.permissionsMatrix?.roles?.find(
+            (r) => String(r.RoleID || '').trim().toUpperCase() === cleanRoleId
+        );
+        if (roleFromMatrix && roleFromMatrix.Permissions) {
+            return roleFromMatrix.Permissions;
+        }
+        return AppState.permissionsMatrix?.defaultRolePermissions?.[cleanRoleId] || {
+            DASHBOARD: 'VIEW',
+            CLAIMS_INTAKE: 'CREATE',
+            CLAIMS_ASSESSMENT: 'NONE',
+            CATALOGS: 'VIEW',
+            SYSTEM_CONFIG: 'NONE'
+        };
+    }
+
+    /**
+     * Render khu vực Phân quyền & Vai trò sử dụng bên trong màn hình Chi tiết tài khoản
+     * @param {Object} acc Đối tượng tài khoản đang xem
+     */
+    function renderAccountPermissionsSection(acc) {
+        const tbody = document.getElementById('detail-account-permissions-tbody');
+        if (!tbody || !acc) return;
+
+        const canManage = hasPermission('MANAGE_SYSTEM_CONFIG');
+        const adminControls = document.getElementById('detail-permissions-admin-controls');
+        const actionsBar = document.getElementById('detail-permissions-actions');
+        const readonlyHint = document.getElementById('detail-permissions-readonly-hint');
+        const overrideHeader = document.getElementById('detail-perm-override-col-header');
+        const roleSelect = document.getElementById('detail-edit-role-select');
+        const syncCheckbox = document.getElementById('detail-sync-employee-role');
+        const syncHint = document.getElementById('detail-sync-employee-hint');
+
+        if (adminControls) adminControls.classList.toggle('hidden', !canManage);
+        if (actionsBar) actionsBar.classList.toggle('hidden', !canManage);
+        if (readonlyHint) readonlyHint.classList.toggle('hidden', canManage);
+        if (overrideHeader) {
+            overrideHeader.textContent = canManage ? 'Tùy chỉnh cho tài khoản' : 'Nguồn áp dụng';
+        }
+
+        const accRoleId = String(acc.RoleID || 'ROL003').trim().toUpperCase();
+        if (roleSelect) {
+            if (AppState.roles && AppState.roles.length > 0) {
+                populateRoleDropdowns(AppState.roles);
+            }
+            roleSelect.value = accRoleId;
+        }
+
+        if (syncCheckbox) {
+            const hasEmp = Boolean(acc.EmployeeID);
+            syncCheckbox.checked = hasEmp;
+            syncCheckbox.disabled = !hasEmp;
+            if (syncHint) {
+                syncHint.textContent = hasEmp
+                    ? `Tự động cập nhật vai trò cho nhân viên ${acc.EmployeeID} (${acc.FullName || ''}) trong bảng Nhân viên.`
+                    : 'Tài khoản chưa liên kết nhân viên nên chỉ cập nhật trên bảng Tài khoản.';
+            }
+        }
+
+        const modules = (AppState.permissionsMatrix?.modules && AppState.permissionsMatrix.modules.length > 0)
+            ? AppState.permissionsMatrix.modules
+            : FALLBACK_PERMISSION_MODULES;
+        const roleDefaults = getRoleDefaultPermissionsMap(accRoleId);
+        const customPerms = (acc.CustomPermissions && typeof acc.CustomPermissions === 'object')
+            ? acc.CustomPermissions
+            : {};
+
+        updateAccountCustomPermBadge(customPerms);
+
+        tbody.innerHTML = modules
+            .map((mod) => {
+                const defaultLevel = String(roleDefaults[mod.key] || 'NONE').toUpperCase();
+                const customLevel = customPerms[mod.key] ? String(customPerms[mod.key]).toUpperCase() : 'INHERIT';
+                const effectiveLevel = customLevel === 'INHERIT' ? defaultLevel : customLevel;
+
+                if (!canManage) {
+                    const sourceBadge = customLevel === 'INHERIT'
+                        ? '<span class="badge badge-neutral">Theo vai trò</span>'
+                        : '<span class="badge badge-override">Cấp riêng</span>';
+                    return `
+                        <tr>
+                            <td><strong>${escapeHtml(mod.label)}</strong></td>
+                            <td>${renderPermissionLevelBadge(mod, defaultLevel)}</td>
+                            <td>${sourceBadge}</td>
+                            <td class="text-right">${renderPermissionLevelBadge(mod, effectiveLevel)}</td>
+                        </tr>
+                    `;
+                }
+
+                const defaultLabel = getPermissionLevelLabel(mod, defaultLevel);
+                const selectCls = [
+                    'matrix-perm-select',
+                    getPermissionLevelClass(effectiveLevel),
+                    customLevel !== 'INHERIT' ? 'is-override' : ''
+                ]
+                    .filter(Boolean)
+                    .join(' ');
+
+                const optionsHtml = [
+                    `<option value="INHERIT"${customLevel === 'INHERIT' ? ' selected' : ''}>Kế thừa vai trò (${escapeHtml(defaultLabel)})</option>`,
+                    ...(mod.levels || []).map((lvl) => {
+                        const prefix = lvl.value === 'NONE' ? '— ' : '✓ ';
+                        return `<option value="${escapeHtml(lvl.value)}"${customLevel === lvl.value ? ' selected' : ''}>Ghi đè: ${prefix}${escapeHtml(lvl.label)}</option>`;
+                    })
+                ].join('');
+
+                return `
+                    <tr data-acc-perm-module="${escapeHtml(mod.key)}">
+                        <td>
+                            <span class="matrix-module-title">${escapeHtml(mod.label)}</span>
+                            <span class="matrix-module-desc">${escapeHtml(mod.description || '')}</span>
+                        </td>
+                        <td data-col="role-default">${renderPermissionLevelBadge(mod, defaultLevel)}</td>
+                        <td>
+                            <select
+                                class="${selectCls}"
+                                data-account-perm-select="${escapeHtml(mod.key)}"
+                                aria-label="Quyền tài khoản cho ${escapeHtml(mod.label)}"
+                            >
+                                ${optionsHtml}
+                            </select>
+                        </td>
+                        <td class="text-right" data-col="effective">${renderPermissionLevelBadge(mod, effectiveLevel)}</td>
+                    </tr>
+                `;
+            })
+            .join('');
+    }
+
+    /**
+     * Cập nhật huy hiệu trạng thái tùy chỉnh quyền trên tiêu đề thẻ Phân quyền tài khoản
+     * @param {Object} customPerms Bản đồ quyền ghi đè hiện tại
+     */
+    function updateAccountCustomPermBadge(customPerms = {}) {
+        const badge = document.getElementById('acc-detail-custom-perm-badge');
+        if (!badge) return;
+        const count = Object.keys(customPerms || {}).length;
+        if (count > 0) {
+            badge.className = 'badge badge-override';
+            badge.textContent = `Ghi đè ${count} phân hệ`;
+        } else {
+            badge.className = 'badge badge-neutral';
+            badge.textContent = 'Kế thừa theo vai trò';
+        }
+    }
+
+    /**
+     * Cập nhật xem trước cột "Mặc định vai trò" và "Hiệu lực" khi Admin đổi Vai trò hoặc đổi ô ghi đè quyền
+     */
+    function refreshAccountPermissionPreviewRows() {
+        const roleSelect = document.getElementById('detail-edit-role-select');
+        const selectedRoleId = roleSelect ? roleSelect.value : (AppState.selectedAccountDetail?.RoleID || 'ROL003');
+        const roleDefaults = getRoleDefaultPermissionsMap(selectedRoleId);
+        const modules = (AppState.permissionsMatrix?.modules && AppState.permissionsMatrix.modules.length > 0)
+            ? AppState.permissionsMatrix.modules
+            : FALLBACK_PERMISSION_MODULES;
+        const modMap = new Map(modules.map((m) => [m.key, m]));
+
+        const nextCustom = {};
+        document.querySelectorAll('#detail-account-permissions-tbody tr[data-acc-perm-module]').forEach((row) => {
+            const modKey = row.getAttribute('data-acc-perm-module');
+            const mod = modMap.get(modKey);
+            const sel = row.querySelector('select[data-account-perm-select]');
+            if (!mod || !sel) return;
+
+            const defaultLevel = String(roleDefaults[modKey] || 'NONE').toUpperCase();
+            const defaultLabel = getPermissionLevelLabel(mod, defaultLevel);
+
+            // Cập nhật nhãn của option INHERIT theo vai trò vừa chọn
+            const inheritOpt = sel.querySelector('option[value="INHERIT"]');
+            if (inheritOpt) {
+                inheritOpt.textContent = `Kế thừa vai trò (${defaultLabel})`;
+            }
+
+            const chosenVal = sel.value;
+            const isOverride = chosenVal !== 'INHERIT';
+            if (isOverride) {
+                nextCustom[modKey] = chosenVal;
+            }
+            const effectiveLevel = isOverride ? chosenVal : defaultLevel;
+
+            sel.className = [
+                'matrix-perm-select',
+                getPermissionLevelClass(effectiveLevel),
+                isOverride ? 'is-override' : ''
+            ]
+                .filter(Boolean)
+                .join(' ');
+
+            const defaultCell = row.querySelector('[data-col="role-default"]');
+            const effCell = row.querySelector('[data-col="effective"]');
+            if (defaultCell) defaultCell.innerHTML = renderPermissionLevelBadge(mod, defaultLevel);
+            if (effCell) effCell.innerHTML = renderPermissionLevelBadge(mod, effectiveLevel);
+        });
+
+        updateAccountCustomPermBadge(nextCustom);
+    }
+
+    /**
+     * Lưu thay đổi Vai trò (kèm đồng bộ bảng Employee) và Quyền ghi đè riêng cho tài khoản đang xem
+     */
+    async function handleSaveAccountPermissions() {
+        const saveBtn = document.getElementById('btn-save-account-permissions');
+        try {
+            if (!hasPermission('MANAGE_SYSTEM_CONFIG')) {
+                showToast('Chỉ Quản trị viên mới có quyền phân quyền tài khoản.', 'error');
+                return;
+            }
+
+            const targetAcc = AppState.selectedAccountDetail;
+            if (!targetAcc || !targetAcc.AccountID) {
+                showToast('Không xác định được tài khoản cần phân quyền.', 'error');
+                return;
+            }
+
+            const roleId = document.getElementById('detail-edit-role-select')?.value || targetAcc.RoleID;
+            const syncCheckbox = document.getElementById('detail-sync-employee-role');
+            const syncEmployeeRole = syncCheckbox ? Boolean(syncCheckbox.checked) : true;
+
+            const customPermissions = {};
+            document.querySelectorAll('#detail-account-permissions-tbody select[data-account-perm-select]').forEach((sel) => {
+                const modKey = sel.getAttribute('data-account-perm-select');
+                if (modKey && sel.value && sel.value !== 'INHERIT') {
+                    customPermissions[modKey] = sel.value;
+                }
+            });
+
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.textContent = 'Đang lưu...';
+            }
+
+            const res = await window.PortalAPI.updateAccountPermissions(targetAcc.AccountID, {
+                roleId,
+                customPermissions,
+                syncEmployeeRole
+            });
+
+            const updatedAcc = res.data;
+            AppState.selectedAccountDetail = updatedAcc;
+            renderAccountDetailView(updatedAcc);
+            showToast(res.message || `Đã cập nhật phân quyền cho tài khoản "${updatedAcc.Username}".`, 'success');
+
+            // Nếu tài khoản vừa cập nhật là tài khoản đang đăng nhập -> đồng bộ ngay phiên làm việc & UI
+            const currentUser = AppState.currentUser || window.PortalAPI.getCurrentUser();
+            if (currentUser && String(currentUser.AccountID).trim() === String(updatedAcc.AccountID).trim()) {
+                window.PortalAPI.setSession(updatedAcc);
+                updateHeaderUserUI(updatedAcc);
+            }
+
+            // Làm mới bảng danh sách tài khoản ở nền
+            await loadAccountsList();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi lưu phân quyền tài khoản:', error.message);
+            showToast(`Không thể lưu phân quyền: ${error.message}`, 'error');
+        } finally {
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Lưu phân quyền';
+            }
+        }
+    }
+
+    /**
+     * Đặt lại toàn bộ các ô ghi đè quyền của tài khoản đang xem về "Kế thừa theo vai trò"
+     */
+    function handleResetAccountPermissions() {
+        try {
+            document.querySelectorAll('#detail-account-permissions-tbody select[data-account-perm-select]').forEach((sel) => {
+                sel.value = 'INHERIT';
+            });
+            refreshAccountPermissionPreviewRows();
+            showToast('Đã đặt tất cả phân hệ về kế thừa theo vai trò. Nhấn "Lưu phân quyền" để lưu vào PostgreSQL.', 'info');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi đặt lại quyền tài khoản:', error.message);
         }
     }
 
@@ -4738,6 +5501,9 @@
                     } else if (action === 'view-policy-detail') {
                         const polId = actionBtn.getAttribute('data-policy-id');
                         if (polId) openPolicyDetailView(polId, actionBtn);
+                    } else if (action === 'manage-account-permissions') {
+                        const accId = actionBtn.getAttribute('data-account-id');
+                        if (accId) openAccountDetailView(accId, { focusPermissions: true });
                     } else if (action === 'view-account-detail') {
                         const accId = actionBtn.getAttribute('data-account-id');
                         if (accId) openAccountDetailView(accId);
@@ -4971,15 +5737,47 @@
                 showPoliciesListView();
             });
 
-            // 9. Phân hệ Cấu hình (Sub-tabs, Quản trị Tài khoản, Chi tiết nhân viên & Đổi mật khẩu)
+            // 9. Phân hệ Cấu hình (Sub-tabs, Quản trị Tài khoản, Chi tiết nhân viên, Phân quyền linh hoạt & Đổi mật khẩu)
             document.querySelectorAll('#tab-accounts .subtab-btn[data-config-subtab]').forEach((btn) => {
                 btn.addEventListener('click', () => {
                     const subTabId = btn.getAttribute('data-config-subtab');
                     switchConfigSubTab(subTabId);
                     if (subTabId === 'subtab-config-accounts') {
                         showAccountsListView();
+                    } else if (subTabId === 'subtab-config-permissions') {
+                        loadPermissionsMatrix();
                     }
                 });
+            });
+
+            // Sự kiện Ma trận phân quyền theo Vai trò (Sub-tab Phân quyền)
+            document.getElementById('permissions-matrix-tbody')?.addEventListener('change', (e) => {
+                if (e.target && e.target.matches('select[data-matrix-role-id]')) {
+                    e.target.className = `matrix-perm-select ${getPermissionLevelClass(e.target.value)}`;
+                    setPermissionsMatrixDirtyState(true);
+                }
+            });
+            document.getElementById('btn-save-permissions-matrix')?.addEventListener('click', () => {
+                handleSavePermissionsMatrix();
+            });
+            document.getElementById('btn-reset-permissions-matrix')?.addEventListener('click', () => {
+                handleResetPermissionsMatrix();
+            });
+
+            // Sự kiện Phân quyền linh hoạt trong Chi tiết tài khoản
+            document.getElementById('detail-edit-role-select')?.addEventListener('change', () => {
+                refreshAccountPermissionPreviewRows();
+            });
+            document.getElementById('detail-account-permissions-tbody')?.addEventListener('change', (e) => {
+                if (e.target && e.target.matches('select[data-account-perm-select]')) {
+                    refreshAccountPermissionPreviewRows();
+                }
+            });
+            document.getElementById('btn-save-account-permissions')?.addEventListener('click', () => {
+                handleSaveAccountPermissions();
+            });
+            document.getElementById('btn-reset-account-permissions')?.addEventListener('click', () => {
+                handleResetAccountPermissions();
             });
 
             document.getElementById('btn-open-create-account')?.addEventListener('click', () => {

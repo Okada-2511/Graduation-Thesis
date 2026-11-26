@@ -10,7 +10,7 @@ const multer = require('multer');
 const claimService = require('../services/claimService');
 const documentService = require('../services/documentService');
 const storageService = require('../services/storageService');
-const { optionalAuthenticate, authorizeRoles } = require('../middlewares/authMiddleware');
+const { optionalAuthenticate, authorizePermission } = require('../middlewares/authMiddleware');
 const db = require('../config/database');
 
 // Danh sách định dạng MIME được phép tải lên cho chứng từ bồi thường
@@ -42,7 +42,7 @@ const upload = multer({
  * GET /api/claims
  * Tìm kiếm và liệt kê danh sách hồ sơ bồi thường (UC25)
  */
-router.get('/', async (req, res, next) => {
+router.get('/', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW'), async (req, res, next) => {
     try {
         const { status, assignedTo, page = 1, limit = 20 } = req.query;
         const offset = (page - 1) * limit;
@@ -88,7 +88,7 @@ router.get('/', async (req, res, next) => {
  * GET /api/claims/:id
  * Lấy toàn bộ thông tin chi tiết một hồ sơ bồi thường (UC26)
  */
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const claimDetails = await claimService.getClaimDetails(claimId);
@@ -114,7 +114,7 @@ router.get('/:id', async (req, res, next) => {
  * Kích hoạt Pre-validation Engine và tự động chuyển đổi trạng thái (UC27)
  * Phân quyền: Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/:id/validate', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
+router.post('/:id/validate', optionalAuthenticate, authorizePermission('CLAIMS_ASSESSMENT', 'EXECUTE'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const actorId = req.body.employeeId || 'System';
@@ -137,7 +137,7 @@ router.post('/:id/validate', optionalAuthenticate, authorizeRoles('ROL001', 'ROL
  * POST /api/claims/:id/documents
  * Tải lên tệp chứng từ đính kèm (hóa đơn, toa thuốc, bệnh án) và băm SHA-256 (UC29)
  */
-router.post('/:id/documents', upload.single('file'), async (req, res, next) => {
+router.post('/:id/documents', optionalAuthenticate, authorizePermission('CLAIMS_ASSESSMENT', 'EXECUTE'), upload.single('file'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
 
@@ -221,7 +221,7 @@ router.get('/:id/documents/:documentId/content', optionalAuthenticate, async (re
  * Nhân viên thẩm định xác thực (VERIFIED), từ chối (REJECTED) hoặc đặt lại (PENDING) chứng từ đính kèm
  * Phân quyền: Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.patch('/:id/documents/:documentId/verify', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
+router.patch('/:id/documents/:documentId/verify', optionalAuthenticate, authorizePermission('CLAIMS_ASSESSMENT', 'EXECUTE'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const documentId = req.params.documentId;
@@ -260,7 +260,7 @@ router.patch('/:id/documents/:documentId/verify', optionalAuthenticate, authoriz
  * Nhân viên thẩm định xác thực đồng loạt toàn bộ chứng từ đang chờ xác minh (PENDING) của hồ sơ
  * Phân quyền: Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
  */
-router.post('/:id/documents/verify-all', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
+router.post('/:id/documents/verify-all', optionalAuthenticate, authorizePermission('CLAIMS_ASSESSMENT', 'EXECUTE'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
         const body = req.body || {};

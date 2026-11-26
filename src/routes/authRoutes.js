@@ -7,7 +7,7 @@
 const express = require('express');
 const router = express.Router();
 const authService = require('../services/authService');
-const { authenticate, optionalAuthenticate, authorizeRoles } = require('../middlewares/authMiddleware');
+const { authenticate, optionalAuthenticate, authorizeRoles, authorizePermission } = require('../middlewares/authMiddleware');
 
 
 /**
@@ -94,6 +94,7 @@ function authorizeAdminOrSelf(req, res, next) {
         const userRoleId = String(req.user.RoleID || req.user.roleId || '').trim().toUpperCase();
         const userRoleName = String(req.user.RoleName || req.user.roleName || '').trim().toUpperCase();
         const isAdmin =
+            authService.hasEffectivePermission(req.user, 'SYSTEM_CONFIG', 'FULL') ||
             userRoleId === 'ROL001' ||
             userRoleName === 'QUẢN TRỊ VIÊN' ||
             userRoleName === 'QUẢN TRỊ VIÊN HỆ THỐNG' ||
@@ -141,10 +142,73 @@ router.get('/roles', optionalAuthenticate, async (req, res, next) => {
 });
 
 /**
+ * GET /api/auth/permissions/matrix
+ * Lấy định nghĩa 5 phân hệ và Ma trận phân quyền hiện hành của toàn bộ vai trò từ PostgreSQL
+ */
+router.get('/permissions/matrix', optionalAuthenticate, async (req, res, next) => {
+    try {
+        const matrix = await authService.getPermissionsMatrix();
+
+        res.json({
+            success: true,
+            modules: matrix.modules,
+            roles: matrix.roles,
+            defaultRolePermissions: matrix.defaultRolePermissions,
+            data: matrix
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * Hàm xử lý cập nhật Ma trận phân quyền theo Vai trò
+ */
+async function handleUpdatePermissionsMatrix(req, res, next) {
+    try {
+        const rolesInput = req.body?.roles || req.body?.matrix || req.body?.permissions || req.body;
+        const updatedMatrix = await authService.updateRolePermissionsMatrix(rolesInput);
+
+        res.json({
+            success: true,
+            message: 'Đã lưu Ma trận phân quyền nội bộ vào PostgreSQL thành công.',
+            modules: updatedMatrix.modules,
+            roles: updatedMatrix.roles,
+            defaultRolePermissions: updatedMatrix.defaultRolePermissions,
+            data: updatedMatrix
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/**
+ * PUT /api/auth/permissions/matrix
+ * Cập nhật Ma trận phân quyền mặc định theo Vai trò (Yêu cầu quyền SYSTEM_CONFIG = FULL)
+ */
+router.put(
+    '/permissions/matrix',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    handleUpdatePermissionsMatrix
+);
+
+/**
+ * PATCH /api/auth/permissions/matrix
+ * Hỗ trợ thêm phương thức PATCH tương đương PUT
+ */
+router.patch(
+    '/permissions/matrix',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    handleUpdatePermissionsMatrix
+);
+
+/**
  * GET /api/auth/employees
  * Lấy danh sách nhân viên nội bộ để liên kết khi tạo tài khoản
  */
-router.get('/employees', optionalAuthenticate, authorizeRoles('ROL001'), async (req, res, next) => {
+router.get('/employees', optionalAuthenticate, authorizePermission('SYSTEM_CONFIG', 'FULL'), async (req, res, next) => {
     try {
         const employees = await authService.listInternalEmployees();
 
@@ -164,7 +228,7 @@ router.get('/employees', optionalAuthenticate, authorizeRoles('ROL001'), async (
  * Lấy danh sách toàn bộ tài khoản trong hệ thống (kèm RoleName, FullName)
  * Chỉ Quản trị viên (ROL001) mới có quyền xem danh sách tài khoản hệ thống
  */
-router.get('/accounts', optionalAuthenticate, authorizeRoles('ROL001'), async (req, res, next) => {
+router.get('/accounts', optionalAuthenticate, authorizePermission('SYSTEM_CONFIG', 'FULL'), async (req, res, next) => {
     try {
         const { status, roleId, keyword, search } = req.query;
         const accounts = await authService.listAccounts({
@@ -216,7 +280,7 @@ router.get('/accounts/:id', optionalAuthenticate, authorizeAdminOrSelf, async (r
  * POST /api/auth/accounts
  * Tạo mới tài khoản người dùng trong hệ thống (Chỉ Quản trị viên ROL001)
  */
-router.post('/accounts', optionalAuthenticate, authorizeRoles('ROL001'), async (req, res, next) => {
+router.post('/accounts', optionalAuthenticate, authorizePermission('SYSTEM_CONFIG', 'FULL'), async (req, res, next) => {
     try {
         const newAccount = await authService.createAccount(req.body || {});
 
@@ -273,15 +337,60 @@ async function handleUpdateAccountStatus(req, res, next) {
 
 /**
  * PATCH /api/auth/accounts/:id/status
- * Cập nhật trạng thái tài khoản (ACTIVE, LOCKED, INACTIVE) - Chỉ Quản trị viên ROL001
+ * Cập nhật trạng thái tài khoản (ACTIVE, LOCKED, INACTIVE) - Yêu cầu quyền SYSTEM_CONFIG = FULL
  */
-router.patch('/accounts/:id/status', optionalAuthenticate, authorizeRoles('ROL001'), handleUpdateAccountStatus);
+router.patch('/accounts/:id/status', optionalAuthenticate, authorizePermission('SYSTEM_CONFIG', 'FULL'), handleUpdateAccountStatus);
 
 /**
  * PUT /api/auth/accounts/:id/status
  * Hỗ trợ thêm phương thức PUT tương đương PATCH để tương thích tối đa với Client
  */
-router.put('/accounts/:id/status', optionalAuthenticate, authorizeRoles('ROL001'), handleUpdateAccountStatus);
+router.put('/accounts/:id/status', optionalAuthenticate, authorizePermission('SYSTEM_CONFIG', 'FULL'), handleUpdateAccountStatus);
+
+/**
+ * Hàm xử lý cập nhật Vai trò (đồng bộ Employee) và Quyền ghi đè riêng của tài khoản
+ */
+async function handleUpdateAccountPermissions(req, res, next) {
+    try {
+        const accountId = req.params.id;
+        const updatedAccount = await authService.updateAccountRoleAndPermissions(
+            accountId,
+            req.body || {},
+            req.user
+        );
+
+        res.json({
+            success: true,
+            message: `Đã cập nhật vai trò và phân quyền cho tài khoản "${updatedAccount.Username}" thành công.`,
+            account: updatedAccount,
+            data: updatedAccount
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/**
+ * PATCH /api/auth/accounts/:id/permissions
+ * Cập nhật vai trò và quyền ghi đè riêng cho tài khoản (Yêu cầu quyền SYSTEM_CONFIG = FULL)
+ */
+router.patch(
+    '/accounts/:id/permissions',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    handleUpdateAccountPermissions
+);
+
+/**
+ * PUT /api/auth/accounts/:id/permissions
+ * Hỗ trợ thêm phương thức PUT tương đương PATCH
+ */
+router.put(
+    '/accounts/:id/permissions',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    handleUpdateAccountPermissions
+);
 
 /**
  * Hàm xử lý đổi mật khẩu tài khoản
