@@ -900,7 +900,7 @@
         if (claims.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="7" class="text-center text-muted">
+                    <td colspan="5" class="text-center text-muted">
                         Không tìm thấy hồ sơ bồi thường nào.
                     </td>
                 </tr>
@@ -910,42 +910,21 @@
         }
 
         const meta = getPaginatedSlice(claims, 'claims');
-        const canAssess = hasPermission('ASSESS_CLAIMS');
 
         tbody.innerHTML = meta.pageItems
             .map((c) => {
                 const claimId = escapeHtml(c.ClaimID);
+                const claimCode = escapeHtml(c.ClaimNumber || c.ClaimID);
                 const status = String(c.ClaimStatus || 'Received');
-                const canSubmitInsurer =
-                    canAssess && (status === 'PreValidationOk' || status === 'Ready to Submit');
 
                 return `
-                    <tr>
-                        <td><strong>${escapeHtml(c.ClaimNumber || c.ClaimID)}</strong></td>
+                    <tr class="claim-clickable-row" data-claim-row-id="${claimId}" tabindex="0"
+                        title="Nhấn để xem chi tiết hồ sơ ${claimCode}">
+                        <td><strong class="claim-row-code">${claimCode}</strong></td>
                         <td>${escapeHtml(c.CustomerName || '-')}</td>
                         <td>${escapeHtml(c.InsurerName || '-')}</td>
-                        <td>${formatDate(c.ClaimDate)}</td>
-                        <td class="text-right highlight-amount">${formatCurrency(c.ClaimAmount)}</td>
+                        <td class="claim-row-date">${formatDate(c.ClaimDate)}</td>
                         <td>${renderClaimStatusBadge(status)}</td>
-                        <td class="text-right">
-                            <div class="action-btn-group">
-                                <button type="button" class="btn btn-outline btn-sm" data-action="view-claim" data-claim-id="${claimId}">
-                                    Chi tiết
-                                </button>
-                                ${canAssess
-                        ? `<button type="button" class="btn btn-teal btn-sm" data-action="validate-claim" data-claim-id="${claimId}">
-                                               Tiền kiểm
-                                           </button>`
-                        : ''
-                    }
-                                ${canSubmitInsurer
-                        ? `<button type="button" class="btn btn-primary btn-sm" data-action="submit-insurer" data-claim-id="${claimId}">
-                                               Gửi DNBH
-                                           </button>`
-                        : ''
-                    }
-                            </div>
-                        </td>
                     </tr>
                 `;
             })
@@ -4789,7 +4768,25 @@
                 if (historyRow) {
                     const hClaimId = historyRow.getAttribute('data-history-claim-id');
                     if (hClaimId) openClaimHistoryDetail(hClaimId);
+                    return;
                 }
+
+                // Nhấn trực tiếp vào dòng hồ sơ bồi thường để mở màn hình Chi tiết hồ sơ
+                const claimRow = e.target.closest('tr[data-claim-row-id]');
+                if (claimRow) {
+                    const cId = claimRow.getAttribute('data-claim-row-id');
+                    if (cId) openClaimDetailModal(cId);
+                }
+            });
+
+            // Hỗ trợ mở chi tiết hồ sơ bằng bàn phím (Enter / Space) trên dòng danh sách
+            document.getElementById('claims-table-tbody')?.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                const claimRow = e.target.closest('tr[data-claim-row-id]');
+                if (!claimRow) return;
+                e.preventDefault();
+                const cId = claimRow.getAttribute('data-claim-row-id');
+                if (cId) openClaimDetailModal(cId);
             });
 
             // 6. Các nút nghiệp vụ bên trong Màn hình Chi tiết Hồ sơ (#claim-detail-view)

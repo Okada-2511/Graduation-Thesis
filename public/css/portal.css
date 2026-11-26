@@ -1248,6 +1248,36 @@ p,
     border-block-end: none;
 }
 
+/* Dòng hồ sơ bồi thường có thể nhấn trực tiếp để mở màn hình chi tiết */
+.data-table tbody tr.claim-clickable-row {
+    cursor: pointer;
+}
+
+.data-table tbody tr.claim-clickable-row:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: -2px;
+    background: var(--bg-hover);
+}
+
+.claim-row-code {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    color: var(--text-main);
+    white-space: nowrap;
+    transition: color 0.15s ease;
+}
+
+.data-table tbody tr.claim-clickable-row:hover .claim-row-code,
+.data-table tbody tr.claim-clickable-row:focus-visible .claim-row-code {
+    color: var(--brand-primary);
+}
+
+.claim-row-date {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+}
+
 /* Huy hiệu trạng thái (Status Badges) */
 .badge {
     display: inline-flex;
