@@ -1031,14 +1031,11 @@
         const tbody = document.getElementById('claim-history-table-tbody');
         try {
             if (tbody) {
-                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Đang tải danh sách lịch sử hồ sơ...</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Đang tải danh sách lịch sử hồ sơ...</td></tr>';
             }
 
-            const statusEl = document.getElementById('filter-history-status');
             const searchEl = document.getElementById('filter-history-search');
-
             const filters = {
-                status: statusEl ? statusEl.value : '',
                 keyword: searchEl ? searchEl.value.trim() : ''
             };
 
@@ -1054,14 +1051,14 @@
         } catch (error) {
             console.error('[PortalApp] Lỗi khi tải danh sách lịch sử xử lý hồ sơ:', error.message);
             if (tbody) {
-                tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger">Không thể tải dữ liệu: ${escapeHtml(error.message)}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="5" class="text-center text-danger">Không thể tải dữ liệu: ${escapeHtml(error.message)}</td></tr>`;
             }
             showToast(`Lỗi tải danh sách lịch sử hồ sơ: ${error.message}`, 'error');
         }
     }
 
     /**
-     * Render bảng danh sách hồ sơ bồi thường trong tab Lịch sử xử lý
+     * Render bảng danh sách hồ sơ bồi thường tối giản trong tab Lịch sử xử lý
      */
     function renderClaimHistoryTable() {
         const tbody = document.getElementById('claim-history-table-tbody');
@@ -1071,7 +1068,7 @@
         if (items.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="7" class="text-center text-muted">
+                    <td colspan="5" class="text-center text-muted">
                         Không tìm thấy hồ sơ bồi thường nào phù hợp.
                     </td>
                 </tr>
@@ -1085,36 +1082,14 @@
         tbody.innerHTML = meta.pageItems
             .map((c) => {
                 const claimId = escapeHtml(c.ClaimID);
-                const status = String(c.ClaimStatus || 'Received');
-                const historyCount = Number(c.HistoryCount || 0);
-                const subCount = Number(c.SubmissionCount || 0);
-                const apiLogCount = Number(c.IntegrationLogCount || 0);
                 const lastTime = c.LastChangedAt ? formatDate(c.LastChangedAt, true) : formatDate(c.ClaimDate);
-                const lastNote = c.LastNote ? escapeHtml(c.LastNote) : 'Chưa có ghi chú xử lý';
 
                 return `
-                    <tr class="history-clickable-row" data-history-claim-id="${claimId}" title="Nhấn để xem lịch sử xử lý và nhật ký hồ sơ ${escapeHtml(c.ClaimNumber || c.ClaimID)}">
-                        <td>
-                            <strong>${escapeHtml(c.ClaimNumber || c.ClaimID)}</strong>
-                            ${c.InsurerClaimRef ? `<div class="text-muted" style="font-size: 11.5px;">${escapeHtml(c.InsurerClaimRef)}</div>` : ''}
-                        </td>
-                        <td>
-                            <div>${escapeHtml(c.CustomerName || '-')}</div>
-                            <div class="text-muted" style="font-size: 11.5px;">${escapeHtml(c.PolicyNumber || '')}</div>
-                        </td>
+                    <tr class="history-clickable-row" data-history-claim-id="${claimId}" title="Nhấn để xem lịch sử xử lý hồ sơ ${escapeHtml(c.ClaimNumber || c.ClaimID)}">
+                        <td><span class="history-claim-code">${escapeHtml(c.ClaimNumber || c.ClaimID)}</span></td>
+                        <td>${escapeHtml(c.CustomerName || '-')}</td>
                         <td>${escapeHtml(c.InsurerName || '-')}</td>
-                        <td>${renderClaimStatusBadge(status)}</td>
-                        <td>
-                            <div class="history-count-pills">
-                                <span class="badge badge-neutral">${historyCount} trạng thái</span>
-                                ${subCount > 0 ? `<span class="badge badge-info">${subCount} gửi DNBH</span>` : ''}
-                                ${apiLogCount > 0 ? `<span class="badge badge-teal">${apiLogCount} API log</span>` : ''}
-                            </div>
-                        </td>
-                        <td>
-                            <div style="font-size: 12.5px;">${escapeHtml(lastTime)}</div>
-                            <div class="history-last-note" title="${lastNote}">${lastNote}</div>
-                        </td>
+                        <td style="white-space: nowrap; color: var(--text-secondary); font-size: 13px;">${escapeHtml(lastTime)}</td>
                         <td class="text-right">
                             <button type="button" class="btn btn-outline btn-sm" data-action="view-claim-history" data-claim-id="${claimId}">
                                 Xem lịch sử
@@ -1182,7 +1157,7 @@
     }
 
     /**
-     * Render toàn bộ dữ liệu chi tiết lịch sử xử lý & logs lên màn hình
+     * Render toàn bộ dữ liệu chi tiết lịch sử xử lý & logs lên màn hình (gọn nhẹ)
      * @param {Object} detail Dữ liệu chi tiết từ API /api/portal/claim-history/:id
      */
     function renderClaimHistoryDetail(detail) {
@@ -1190,12 +1165,10 @@
 
         const {
             claim,
-            history = [],
             claimSubmissions = [],
             insurerResponses = [],
             infoRequests = [],
-            integrationLogs = [],
-            documentEvents = []
+            integrationLogs = []
         } = detail;
 
         const setElText = (id, text) => {
@@ -1204,45 +1177,28 @@
         };
 
         setElText('history-detail-claim-number', claim.ClaimNumber || claim.ClaimID || '-');
-        const statusBadgeEl = document.getElementById('history-detail-status-badge');
-        if (statusBadgeEl) {
-            statusBadgeEl.innerHTML = renderClaimStatusBadge(claim.ClaimStatus);
-        }
+        const metaParts = [
+            claim.CustomerName,
+            claim.InsurerName,
+            formatCurrency(claim.ClaimAmount)
+        ].filter(Boolean);
+        setElText('history-detail-meta-inline', metaParts.join(' · '));
 
-        setElText('history-sum-customer', claim.CustomerName || '-');
-        setElText('history-sum-policy', claim.PolicyNumber || '-');
-        setElText('history-sum-insurer', claim.InsurerName || '-');
-        setElText('history-sum-insurer-ref', claim.InsurerClaimRef || 'Chưa có mã DNBH');
-        setElText('history-sum-amount', formatCurrency(claim.ClaimAmount));
-
-        const countsEl = document.getElementById('history-sum-counts');
-        if (countsEl) {
-            countsEl.innerHTML = `
-                <span class="badge badge-neutral">${history.length} trạng thái</span>
-                <span class="badge badge-info">${claimSubmissions.length} gửi DNBH</span>
-                <span class="badge badge-success">${insurerResponses.length} phản hồi</span>
-                <span class="badge badge-teal">${integrationLogs.length} API log</span>
-            `;
-        }
-
-        // Cập nhật huy hiệu số lượng trên 4 sub-tab
+        // Cập nhật huy hiệu số lượng trên 3 sub-tab
         const totalSubRespCount = claimSubmissions.length + insurerResponses.length + infoRequests.length;
-        setElText('badge-count-audit', String(history.length));
         setElText('badge-count-submissions', String(totalSubRespCount));
         setElText('badge-count-integration', String(integrationLogs.length));
 
-        // Render 4 sub-tab
+        // Render 3 sub-tab
         const totalTimelineItems = renderUnifiedHistoryTimeline(detail, AppState.historyActorFilter || 'ALL');
         setElText('badge-count-timeline', String(totalTimelineItems));
 
-        renderAuditHistoryTable(history);
         renderHistorySubmissionsAndResponses(claimSubmissions, insurerResponses, infoRequests);
         renderIntegrationLogsTable(integrationLogs);
     }
 
     /**
-     * Hợp nhất tất cả nguồn sự kiện (trạng thái, gửi DNBH, phản hồi, yêu cầu bổ sung, API log, chứng từ)
-     * thành một dòng thời gian duy nhất sắp xếp mới nhất -> cũ nhất
+     * Hợp nhất các mốc sự kiện xử lý chính thành dòng thời gian tinh gọn, sắp xếp mới nhất -> cũ nhất
      * @param {Object} detail Dữ liệu chi tiết lịch sử
      * @param {string} [actorFilter='ALL'] Bộ lọc tác nhân ('ALL' | 'Employee' | 'System' | 'Insurer')
      * @returns {number} Tổng số sự kiện trước khi lọc
@@ -1253,26 +1209,32 @@
 
         const events = [];
 
-        // 1. Sự kiện chuyển trạng thái (ClaimHistory)
+        // 1. Nhật ký xử lý & chuyển trạng thái (ClaimHistory)
         (detail.history || []).forEach((h) => {
             const actorType = h.ActorType || 'System';
-            const actorLabel = h.ActorName
-                ? `${actorType}: ${h.ActorName} (${h.ActorID || '-'})`
-                : `${actorType}: ${h.ActorID || 'System'}`;
-            const statusFlow = h.OldStatus ? `${h.OldStatus} → ${h.NewStatus}` : `Khởi tạo → ${h.NewStatus}`;
+            const actorLabel = h.ActorName || h.ActorID || 'Hệ thống';
+            const statusChanged = h.OldStatus && h.NewStatus && h.OldStatus !== h.NewStatus;
+            const titleText = h.Note
+                ? h.Note
+                : (statusChanged ? `${h.OldStatus} → ${h.NewStatus}` : (h.NewStatus || 'Cập nhật hồ sơ'));
+
+            const metaItems = [actorLabel];
+            if (statusChanged && h.Note) {
+                metaItems.push(`${h.OldStatus} → ${h.NewStatus}`);
+            }
+
             events.push({
                 time: h.ChangedAt,
                 actorGroup: actorType,
                 typeClass: 'timeline-type-status',
-                badgeText: 'Trạng thái',
+                badgeText: statusChanged ? 'Trạng thái' : 'Xử lý',
                 badgeClass: 'badge-info',
-                title: statusFlow,
-                description: h.Note || 'Cập nhật trạng thái hồ sơ',
-                meta: [actorLabel, `Mã log: ${h.HistoryID || '-'}`]
+                title: titleText,
+                meta: metaItems
             });
         });
 
-        // 2. Sự kiện lượt gửi hồ sơ sang DNBH (ClaimSubmission)
+        // 2. Lượt gửi hồ sơ sang DNBH (ClaimSubmission)
         (detail.claimSubmissions || []).forEach((s) => {
             const isFailed = String(s.SubmissionStatus || '').toUpperCase() === 'FAILED';
             events.push({
@@ -1281,36 +1243,34 @@
                 typeClass: isFailed ? 'timeline-type-api-error' : 'timeline-type-submission',
                 badgeText: `Gửi DNBH #${s.AttemptNo || 1}`,
                 badgeClass: isFailed ? 'badge-danger' : 'badge-purple',
-                title: `Chuyển hồ sơ sang ${s.InsurerName || detail.claim?.InsurerName || 'DNBH'} (${s.SubmissionStatus || '-'})`,
-                description: s.ErrorMessage
-                    ? `Lỗi gửi: ${s.ErrorMessage}`
-                    : `Mã tham chiếu DNBH: ${s.InsurerClaimRef || 'Đang chờ cấp'}`,
-                meta: [
-                    `IdempotencyKey: ${s.IdempotencyKey || '-'}`,
-                    s.NextRetryAt ? `Thử lại lúc: ${formatDate(s.NextRetryAt, true)}` : ''
-                ].filter(Boolean)
+                title: isFailed
+                    ? `Gửi hồ sơ thất bại: ${s.ErrorMessage || 'Lỗi kết nối DNBH'}`
+                    : `Đã chuyển hồ sơ sang ${s.InsurerName || detail.claim?.InsurerName || 'DNBH'}`,
+                meta: s.InsurerClaimRef ? [`Mã DNBH: ${s.InsurerClaimRef}`] : []
             });
         });
 
-        // 3. Sự kiện phản hồi thẩm định từ DNBH (InsurerResponse)
+        // 3. Phản hồi thẩm định từ DNBH (InsurerResponse)
         (detail.insurerResponses || []).forEach((r) => {
+            const metaItems = [];
+            if (r.ApprovedAmount !== null && r.ApprovedAmount !== undefined && r.ApprovedAmount > 0) {
+                metaItems.push(`Duyệt: ${formatCurrency(r.ApprovedAmount)}`);
+            }
+            if (r.RejectedAmount !== null && r.RejectedAmount !== undefined && r.RejectedAmount > 0) {
+                metaItems.push(`Từ chối: ${formatCurrency(r.RejectedAmount)}`);
+            }
             events.push({
                 time: r.ReceivedAt,
                 actorGroup: 'Insurer',
                 typeClass: 'timeline-type-response',
-                badgeText: 'Phản hồi DNBH',
+                badgeText: r.Decision || 'Phản hồi DNBH',
                 badgeClass: 'badge-success',
-                title: `Quyết định thẩm định: ${r.Decision || '-'}`,
-                description: r.Reason || 'Đã nhận kết quả thẩm định từ DNBH',
-                meta: [
-                    r.ApprovedAmount !== null && r.ApprovedAmount !== undefined ? `Duyệt: ${formatCurrency(r.ApprovedAmount)}` : '',
-                    r.RejectedAmount !== null && r.RejectedAmount !== undefined && r.RejectedAmount > 0 ? `Từ chối: ${formatCurrency(r.RejectedAmount)}` : '',
-                    r.InsurerClaimRef ? `Mã DNBH: ${r.InsurerClaimRef}` : ''
-                ].filter(Boolean)
+                title: r.Reason || 'Đã nhận kết quả thẩm định từ DNBH',
+                meta: metaItems
             });
         });
 
-        // 4. Sự kiện yêu cầu bổ sung (InfoRequest)
+        // 4. Yêu cầu bổ sung (InfoRequest)
         (detail.infoRequests || []).forEach((ir) => {
             events.push({
                 time: ir.RequestedAt,
@@ -1318,62 +1278,24 @@
                 typeClass: 'timeline-type-inforequest',
                 badgeText: 'Yêu cầu bổ sung',
                 badgeClass: 'badge-warning',
-                title: `Yêu cầu bổ sung chứng từ (${ir.InfoRequestStatus || 'Open'})`,
-                description: ir.RequestContent || '-',
-                meta: [
-                    ir.DueDate ? `Hạn bổ sung: ${formatDate(ir.DueDate)}` : '',
-                    ir.ResolvedAt ? `Đã hoàn tất: ${formatDate(ir.ResolvedAt, true)}` : ''
-                ].filter(Boolean)
+                title: ir.RequestContent || 'Yêu cầu bổ sung chứng từ',
+                meta: ir.DueDate ? [`Hạn bổ sung: ${formatDate(ir.DueDate)}`] : []
             });
         });
 
-        // 5. Sự kiện nhật ký kỹ thuật API (IntegrationLog)
+        // 5. Log API lỗi (chỉ hiển thị các API lỗi lên dòng thời gian để tránh nhiễu; log đầy đủ ở tab Log API)
         (detail.integrationLogs || []).forEach((log) => {
             const isErr = Number(log.HttpStatus || 0) >= 400;
-            const isInbound = String(log.Direction || '').toLowerCase() === 'inbound';
+            if (!isErr) return;
             events.push({
                 time: log.CreatedAt,
-                actorGroup: isInbound ? 'Insurer' : 'System',
-                typeClass: isErr ? 'timeline-type-api-error' : 'timeline-type-api-ok',
-                badgeText: `API ${log.Direction || 'Outbound'}`,
-                badgeClass: isErr ? 'badge-danger' : 'badge-teal',
-                title: `${log.HttpMethod || 'POST'} ${log.Endpoint || '-'} (HTTP ${log.HttpStatus || '-'})`,
-                description: `CorrelationID: ${log.CorrelationID || '-'}${log.LatencyMs !== null && log.LatencyMs !== undefined ? ` · Độ trễ: ${log.LatencyMs} ms` : ''}`,
-                meta: [`Lần gửi #${log.AttemptNo || 1}`, `LogID: #${log.LogID || '-'}`]
+                actorGroup: 'System',
+                typeClass: 'timeline-type-api-error',
+                badgeText: `API ${log.HttpStatus}`,
+                badgeClass: 'badge-danger',
+                title: `Lỗi gọi ${log.HttpMethod || 'POST'} ${log.Endpoint || '-'}`,
+                meta: log.LatencyMs ? [`Độ trễ: ${log.LatencyMs} ms`] : []
             });
-        });
-
-        // 6. Sự kiện tải lên / xác minh chứng từ (ClaimDocument)
-        (detail.documentEvents || []).forEach((doc) => {
-            const isEmpSource = String(doc.Source || '').toLowerCase() === 'employee';
-            if (doc.UploadedAt) {
-                events.push({
-                    time: doc.UploadedAt,
-                    actorGroup: isEmpSource ? 'Employee' : 'System',
-                    typeClass: 'timeline-type-document',
-                    badgeText: 'Chứng từ',
-                    badgeClass: 'badge-neutral',
-                    title: `Tải lên chứng từ: ${doc.DocumentType || doc.DocumentID}`,
-                    description: `Tệp: ${doc.FilePath || '-'} (Nguồn: ${doc.Source || '-'})`,
-                    meta: [`Trạng thái: ${doc.VerificationStatus || 'PENDING'}`]
-                });
-            }
-            if (doc.VerifiedAt) {
-                events.push({
-                    time: doc.VerifiedAt,
-                    actorGroup: 'Employee',
-                    typeClass: 'timeline-type-document',
-                    badgeText: 'Xác minh chứng từ',
-                    badgeClass: 'badge-teal',
-                    title: `Xác minh chứng từ ${doc.DocumentID} → ${doc.VerificationStatus || 'VERIFIED'}`,
-                    description: `Loại chứng từ: ${doc.DocumentType || '-'}`,
-                    meta: [
-                        doc.VerifiedByName
-                            ? `Người xác minh: ${doc.VerifiedByName} (${doc.VerifiedBy || '-'})`
-                            : `Người xác minh: ${doc.VerifiedBy || '-'}`
-                    ]
-                });
-            }
         });
 
         // Sắp xếp theo thời gian giảm dần (mới nhất lên đầu)
@@ -1388,7 +1310,7 @@
             : events.filter((ev) => String(ev.actorGroup || '').toLowerCase() === String(actorFilter).toLowerCase());
 
         if (filtered.length === 0) {
-            container.innerHTML = '<div class="text-muted">Không có sự kiện nào phù hợp với bộ lọc hiện tại.</div>';
+            container.innerHTML = '<div class="text-muted">Không có sự kiện nào phù hợp.</div>';
             return events.length;
         }
 
@@ -1400,7 +1322,6 @@
                             <span class="badge ${escapeHtml(ev.badgeClass)}">${escapeHtml(ev.badgeText)}</span>
                             <span class="timeline-entry-title">${escapeHtml(ev.title)}</span>
                         </div>
-                        <div class="timeline-entry-desc">${escapeHtml(ev.description)}</div>
                         ${ev.meta.length > 0
                     ? `<div class="timeline-entry-meta">${ev.meta.map((m) => `<span>${escapeHtml(m)}</span>`).join('')}</div>`
                     : ''}
@@ -1414,52 +1335,14 @@
     }
 
     /**
-     * Render bảng Nhật ký thay đổi trạng thái (ClaimHistory)
-     * @param {Array} history Danh sách bản ghi ClaimHistory
-     */
-    function renderAuditHistoryTable(history = []) {
-        const tbody = document.getElementById('history-audit-tbody');
-        if (!tbody) return;
-
-        if (!history || history.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Chưa có nhật ký thay đổi trạng thái.</td></tr>';
-            return;
-        }
-
-        tbody.innerHTML = history
-            .map((h) => {
-                const actorDisplay = h.ActorName
-                    ? `${escapeHtml(h.ActorName)} <span class="text-muted">(${escapeHtml(h.ActorID || '-')})</span>`
-                    : escapeHtml(h.ActorID || 'System');
-                const transition = h.OldStatus
-                    ? `${escapeHtml(h.OldStatus)} → <strong>${escapeHtml(h.NewStatus || '-')}</strong>`
-                    : `<em>Khởi tạo</em> → <strong>${escapeHtml(h.NewStatus || '-')}</strong>`;
-
-                return `
-                    <tr>
-                        <td><span class="code-pill">${escapeHtml(h.HistoryID || '-')}</span></td>
-                        <td style="white-space: nowrap;">${escapeHtml(formatDate(h.ChangedAt, true))}</td>
-                        <td>${transition}</td>
-                        <td>
-                            <span class="badge badge-neutral" style="margin-right: 6px;">${escapeHtml(h.ActorType || 'System')}</span>
-                            ${actorDisplay}
-                        </td>
-                        <td>${escapeHtml(h.Note || '-')}</td>
-                    </tr>
-                `;
-            })
-            .join('');
-    }
-
-    /**
      * Render bảng lượt gửi DNBH (ClaimSubmission), phản hồi thẩm định (InsurerResponse) và yêu cầu bổ sung (InfoRequest)
      */
     function renderHistorySubmissionsAndResponses(submissions = [], responses = [], infoRequests = []) {
-        // 1. Bảng ClaimSubmission
+        // 1. Bảng ClaimSubmission (tối giản 5 cột)
         const subTbody = document.getElementById('history-submissions-tbody');
         if (subTbody) {
             if (!submissions || submissions.length === 0) {
-                subTbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">Hồ sơ chưa được gửi sang Doanh nghiệp bảo hiểm.</td></tr>';
+                subTbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Hồ sơ chưa được gửi sang DNBH.</td></tr>';
             } else {
                 subTbody.innerHTML = submissions
                     .map((s) => {
@@ -1472,15 +1355,12 @@
 
                         return `
                             <tr>
-                                <td><strong>Lần #${escapeHtml(String(s.AttemptNo || 1))}</strong></td>
+                                <td><strong>#${escapeHtml(String(s.AttemptNo || 1))}</strong></td>
                                 <td><span class="code-pill">${escapeHtml(s.InsurerClaimRef || '-')}</span></td>
                                 <td>${stBadge}</td>
                                 <td style="white-space: nowrap;">${escapeHtml(formatDate(s.SubmittedAt, true))}</td>
-                                <td style="white-space: nowrap;">${s.CallbackReceivedAt ? escapeHtml(formatDate(s.CallbackReceivedAt, true)) : '<span class="text-muted">Chưa có</span>'}</td>
                                 <td>
-                                    <div style="font-size: 12px;">Idempotency: <code>${escapeHtml(s.IdempotencyKey || '-')}</code></div>
-                                    ${s.ErrorMessage ? `<div class="text-danger" style="font-size: 12px; margin-top: 3px;">${escapeHtml(s.ErrorMessage)}</div>` : ''}
-                                    ${s.NextRetryAt ? `<div class="text-muted" style="font-size: 11.5px;">Lịch thử lại: ${escapeHtml(formatDate(s.NextRetryAt, true))}</div>` : ''}
+                                    ${s.ErrorMessage ? `<span class="text-danger">${escapeHtml(s.ErrorMessage)}</span>` : '<span class="text-muted">Thành công</span>'}
                                 </td>
                             </tr>
                         `;
@@ -1493,7 +1373,7 @@
         const respList = document.getElementById('history-responses-list');
         if (respList) {
             if (!responses || responses.length === 0) {
-                respList.innerHTML = '<div class="text-muted">Chưa có phản hồi thẩm định nào từ DNBH.</div>';
+                respList.innerHTML = '<div class="text-muted">Chưa có phản hồi từ DNBH.</div>';
             } else {
                 respList.innerHTML = responses
                     .map((r) => {
@@ -1507,19 +1387,15 @@
                                     : 'badge-success';
 
                         return `
-                            <div class="history-item" style="flex-direction: column; align-items: stretch; gap: 0.5rem;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                                    <div>
-                                        <span class="badge ${badgeClass}">${escapeHtml(r.Decision || '-')}</span>
-                                        <span class="code-pill" style="margin-left: 6px;">${escapeHtml(r.InsurerClaimRef || `SUB#${r.SubmissionID}`)}</span>
-                                    </div>
+                            <div class="history-item" style="flex-direction: column; align-items: stretch; gap: 0.4rem;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+                                    <span class="badge ${badgeClass}">${escapeHtml(r.Decision || '-')}</span>
                                     <span class="text-muted" style="font-size: 12px;">${escapeHtml(formatDate(r.ReceivedAt, true))}</span>
                                 </div>
                                 <div>${escapeHtml(r.Reason || '-')}</div>
-                                <div style="display: flex; gap: 1rem; flex-wrap: wrap; font-size: 12.5px;">
-                                    ${r.ApprovedAmount !== null && r.ApprovedAmount !== undefined ? `<span>Được duyệt: <strong class="text-success">${formatCurrency(r.ApprovedAmount)}</strong></span>` : ''}
-                                    ${r.RejectedAmount !== null && r.RejectedAmount !== undefined ? `<span>Từ chối: <strong class="text-danger">${formatCurrency(r.RejectedAmount)}</strong></span>` : ''}
-                                </div>
+                                ${r.ApprovedAmount !== null && r.ApprovedAmount !== undefined
+                                ? `<div style="font-size: 12.5px;">Duyệt chi trả: <strong class="text-success">${formatCurrency(r.ApprovedAmount)}</strong></div>`
+                                : ''}
                             </div>
                         `;
                     })
@@ -1527,12 +1403,15 @@
             }
         }
 
-        // 3. Danh sách InfoRequest
+        // 3. Danh sách InfoRequest (chỉ hiện card khi có yêu cầu bổ sung)
+        const infoCard = document.getElementById('history-inforequests-card');
         const infoList = document.getElementById('history-inforequests-list');
-        if (infoList) {
+        if (infoCard && infoList) {
             if (!infoRequests || infoRequests.length === 0) {
-                infoList.innerHTML = '<div class="text-muted">Không có yêu cầu bổ sung chứng từ nào.</div>';
+                infoCard.classList.add('hidden');
+                infoList.innerHTML = '';
             } else {
+                infoCard.classList.remove('hidden');
                 infoList.innerHTML = infoRequests
                     .map((ir) => {
                         const stUpper = String(ir.InfoRequestStatus || '').toUpperCase();
@@ -1545,12 +1424,8 @@
                         return `
                             <div class="history-item">
                                 <div>
-                                    <div>
-                                        <span class="badge ${badgeClass}">${escapeHtml(ir.InfoRequestStatus || 'Open')}</span>
-                                        ${ir.DueDate ? `<span class="text-muted" style="margin-left: 8px; font-size: 12px;">Hạn bổ sung: ${escapeHtml(formatDate(ir.DueDate))}</span>` : ''}
-                                    </div>
-                                    <div style="margin-top: 4px;">${escapeHtml(ir.RequestContent || '-')}</div>
-                                    ${ir.ResolvedAt ? `<div class="text-muted" style="font-size: 11.5px; margin-top: 3px;">Hoàn tất lúc: ${escapeHtml(formatDate(ir.ResolvedAt, true))}</div>` : ''}
+                                    <span class="badge ${badgeClass}">${escapeHtml(ir.InfoRequestStatus || 'Open')}</span>
+                                    <span style="margin-left: 8px;">${escapeHtml(ir.RequestContent || '-')}</span>
                                 </div>
                                 <div class="text-muted" style="font-size: 11.5px; white-space: nowrap;">
                                     ${escapeHtml(formatDate(ir.RequestedAt, true))}
@@ -1564,7 +1439,7 @@
     }
 
     /**
-     * Render bảng Sổ nhật ký kỹ thuật API (IntegrationLog) kèm trình xem JSON Request/Response Payload
+     * Render bảng Sổ nhật ký kỹ thuật API (IntegrationLog tối giản 6 cột) kèm JSON Payload
      * @param {Array} integrationLogs Danh sách bản ghi IntegrationLog
      */
     function renderIntegrationLogsTable(integrationLogs = []) {
@@ -1572,7 +1447,7 @@
         if (!tbody) return;
 
         if (!integrationLogs || integrationLogs.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Chưa có nhật ký kỹ thuật API cho hồ sơ này.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">Chưa có nhật ký kỹ thuật API.</td></tr>';
             return;
         }
 
@@ -1600,18 +1475,17 @@
                         </td>
                         <td><span class="http-status-pill ${statusClass}">${escapeHtml(String(log.HttpStatus || '-'))}</span></td>
                         <td style="white-space: nowrap;">${log.LatencyMs !== null && log.LatencyMs !== undefined ? `${escapeHtml(String(log.LatencyMs))} ms` : '-'}</td>
-                        <td><span class="code-pill">${escapeHtml(log.CorrelationID || '-')}</span></td>
                         <td class="text-right">
                             <button type="button" class="btn btn-outline btn-sm"
                                 data-action="toggle-log-payload"
                                 data-target-row="${payloadRowId}"
                                 aria-expanded="false">
-                                Xem JSON
+                                JSON
                             </button>
                         </td>
                     </tr>
                     <tr id="${payloadRowId}" class="log-payload-row hidden">
-                        <td colspan="7">
+                        <td colspan="6">
                             <div class="log-payload-grid">
                                 <div class="log-payload-box">
                                     <div class="log-payload-box-header">Request Payload</div>
@@ -4848,7 +4722,7 @@
                         if (payloadRow) {
                             const isHidden = payloadRow.classList.toggle('hidden');
                             actionBtn.setAttribute('aria-expanded', String(!isHidden));
-                            actionBtn.textContent = isHidden ? 'Xem JSON' : 'Ẩn JSON';
+                            actionBtn.textContent = isHidden ? 'JSON' : 'Ẩn';
                         }
                     } else if (action === 'preview-document') {
                         const docId = actionBtn.getAttribute('data-document-id');

@@ -956,36 +956,19 @@
                      3B. LỊCH SỬ XỬ LÝ HỒ SƠ & NHẬT KÝ HỆ THỐNG (tab-claim-history)
                      ============================================================ -->
                 <section id="tab-claim-history" class="tab-pane" aria-labelledby="nav-tab-claim-history">
-                    <!-- Màn hình 1: Danh sách hồ sơ bồi thường để tra cứu lịch sử -->
+                    <!-- Màn hình 1: Danh sách hồ sơ bồi thường (Tối giản) -->
                     <div id="claim-history-list-view" class="panel-card">
                         <div class="panel-header">
-                            <div>
-                                <h2 class="panel-title">
-                                    Lịch sử xử lý hồ sơ bồi thường
-                                    <span id="claim-history-count-badge" class="badge badge-neutral">0</span>
-                                </h2>
-                                <p class="panel-subtitle">Nhấn vào một hồ sơ để xem toàn bộ lịch sử xử lý, lượt gửi DNBH và nhật ký kỹ thuật API (logs)</p>
-                            </div>
+                            <h2 class="panel-title">
+                                Lịch sử xử lý hồ sơ
+                                <span id="claim-history-count-badge" class="badge badge-neutral">0</span>
+                            </h2>
                         </div>
 
                         <div class="filter-bar">
-                            <div class="filter-group">
-                                <select id="filter-history-status" class="form-select" aria-label="Lọc lịch sử theo trạng thái hồ sơ">
-                                    <option value="">Tất cả trạng thái</option>
-                                    <option value="Received">Mới tiếp nhận</option>
-                                    <option value="PreValidationOk">Đạt tiền kiểm</option>
-                                    <option value="NeedMoreInfo">Cần bổ sung</option>
-                                    <option value="SubmittedToInsurer">Đã gửi DNBH</option>
-                                    <option value="Approved">Đã duyệt</option>
-                                    <option value="PartiallyApproved">Duyệt một phần</option>
-                                    <option value="Rejected">Từ chối</option>
-                                    <option value="FailedSubmission">Lỗi gửi DNBH</option>
-                                </select>
-                            </div>
-
                             <div class="filter-group filter-group-grow">
                                 <input type="text" id="filter-history-search" class="form-input"
-                                    placeholder="Tìm theo mã hồ sơ, mã DNBH, tên khách hàng, số hợp đồng..."
+                                    placeholder="Tìm theo mã hồ sơ, tên khách hàng, số hợp đồng..."
                                     aria-label="Tìm kiếm lịch sử hồ sơ bồi thường" />
                             </div>
 
@@ -1002,15 +985,13 @@
                                         <th>Mã hồ sơ</th>
                                         <th>Khách hàng</th>
                                         <th>Đơn vị bảo hiểm</th>
-                                        <th>Trạng thái</th>
-                                        <th>Sự kiện / Log</th>
                                         <th>Cập nhật gần nhất</th>
                                         <th class="text-right">Thao tác</th>
                                     </tr>
                                 </thead>
                                 <tbody id="claim-history-table-tbody">
                                     <tr>
-                                        <td colspan="7" class="text-center text-muted">Đang tải dữ liệu...</td>
+                                        <td colspan="5" class="text-center text-muted">Đang tải dữ liệu...</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -1019,82 +1000,43 @@
                             aria-label="Phân trang danh sách lịch sử xử lý hồ sơ"></div>
                     </div>
 
-                    <!-- Màn hình 2: Chi tiết Lịch sử xử lý & Nhật ký (Logs) của 1 hồ sơ -->
+                    <!-- Màn hình 2: Chi tiết Lịch sử xử lý & Nhật ký (Tối giản) -->
                     <div id="claim-history-detail-view" class="claim-detail-workspace hidden"
                         aria-label="Chi tiết lịch sử xử lý hồ sơ">
-                        <!-- Thanh điều hướng trên cùng -->
-                        <div class="claim-detail-topbar">
+                        <!-- Thanh điều hướng gọn 1 hàng kèm tóm tắt ngắn -->
+                        <div class="claim-detail-topbar history-compact-topbar">
                             <div class="topbar-claim-meta">
                                 <button type="button" id="btn-back-to-claim-history" class="btn btn-outline btn-sm">
-                                    ← Quay lại danh sách
+                                    ← Quay lại
                                 </button>
                                 <span id="history-detail-claim-number" class="code-pill">-</span>
-                                <span id="history-detail-status-badge"></span>
+                                <span id="history-detail-meta-inline" class="history-meta-inline">-</span>
                             </div>
 
                             <div class="claim-detail-topbar-actions">
                                 <button type="button" id="btn-refresh-claim-history" class="btn btn-outline btn-sm">
-                                    Làm mới log
-                                </button>
-                                <button type="button" id="btn-open-full-claim-from-history" class="btn btn-primary btn-sm">
-                                    Mở hồ sơ chi tiết
+                                    Làm mới
                                 </button>
                             </div>
                         </div>
 
-                        <!-- Dải thông tin tóm tắt hồ sơ & thống kê log -->
-                        <div class="panel-card history-summary-card">
-                            <div class="history-summary-strip" id="history-detail-summary-strip">
-                                <div class="history-summary-item">
-                                    <span class="history-summary-label">Khách hàng</span>
-                                    <strong id="history-sum-customer">-</strong>
-                                </div>
-                                <div class="history-summary-item">
-                                    <span class="history-summary-label">Số hợp đồng</span>
-                                    <strong id="history-sum-policy">-</strong>
-                                </div>
-                                <div class="history-summary-item">
-                                    <span class="history-summary-label">Đơn vị bảo hiểm</span>
-                                    <strong id="history-sum-insurer">-</strong>
-                                </div>
-                                <div class="history-summary-item">
-                                    <span class="history-summary-label">Mã tham chiếu DNBH</span>
-                                    <span id="history-sum-insurer-ref" class="code-pill">-</span>
-                                </div>
-                                <div class="history-summary-item">
-                                    <span class="history-summary-label">Số tiền yêu cầu</span>
-                                    <strong id="history-sum-amount" class="highlight-amount">0 ₫</strong>
-                                </div>
-                                <div class="history-summary-item">
-                                    <span class="history-summary-label">Tổng log ghi nhận</span>
-                                    <div id="history-sum-counts" class="history-count-pills">-</div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Thanh Sub-tab phân loại Log -->
+                        <!-- Thanh Sub-tab tinh gọn 3 nhóm -->
                         <div class="subtab-bar" role="tablist" aria-label="Phân loại lịch sử và nhật ký xử lý">
                             <button type="button" class="subtab-btn active" data-history-subtab="subtab-history-timeline">
-                                Dòng thời gian <span id="badge-count-timeline" class="badge badge-neutral">0</span>
-                            </button>
-                            <button type="button" class="subtab-btn" data-history-subtab="subtab-history-audit">
-                                Nhật ký trạng thái <span id="badge-count-audit" class="badge badge-neutral">0</span>
+                                Lịch sử xử lý <span id="badge-count-timeline" class="badge badge-neutral">0</span>
                             </button>
                             <button type="button" class="subtab-btn" data-history-subtab="subtab-history-submissions">
-                                Gửi &amp; Phản hồi DNBH <span id="badge-count-submissions" class="badge badge-neutral">0</span>
+                                Liên thông DNBH <span id="badge-count-submissions" class="badge badge-neutral">0</span>
                             </button>
                             <button type="button" class="subtab-btn" data-history-subtab="subtab-history-integration">
-                                Nhật ký kỹ thuật API <span id="badge-count-integration" class="badge badge-neutral">0</span>
+                                Log API <span id="badge-count-integration" class="badge badge-neutral">0</span>
                             </button>
                         </div>
 
-                        <!-- Sub-tab 1: Dòng thời gian tổng hợp (Unified Timeline) -->
+                        <!-- Sub-tab 1: Lịch sử xử lý (Timeline gọn nhẹ) -->
                         <div id="subtab-history-timeline" class="subtab-pane active panel-card">
                             <div class="panel-header">
-                                <div>
-                                    <h3 class="panel-title">Dòng thời gian toàn trình</h3>
-                                    <p class="panel-subtitle">Hợp nhất theo thứ tự thời gian tất cả sự kiện trạng thái, chứng từ, gửi DNBH, phản hồi và API log</p>
-                                </div>
+                                <h3 class="panel-title">Diễn biến xử lý</h3>
                                 <div class="history-filter-pills" id="history-actor-filter-bar" role="group" aria-label="Lọc theo tác nhân">
                                     <button type="button" class="btn btn-secondary btn-sm active" data-actor-filter="ALL">Tất cả</button>
                                     <button type="button" class="btn btn-outline btn-sm" data-actor-filter="Employee">Nhân viên</button>
@@ -1107,58 +1049,26 @@
                             </div>
                         </div>
 
-                        <!-- Sub-tab 2: Nhật ký thay đổi trạng thái (ClaimHistory) -->
-                        <div id="subtab-history-audit" class="subtab-pane panel-card">
-                            <div class="panel-header">
-                                <div>
-                                    <h3 class="panel-title">Nhật ký thay đổi trạng thái (ClaimHistory)</h3>
-                                    <p class="panel-subtitle">Ghi vết đầy đủ từng bước chuyển đổi trạng thái hồ sơ</p>
-                                </div>
-                            </div>
-                            <div class="table-responsive">
-                                <table class="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Mã log</th>
-                                            <th>Thời gian</th>
-                                            <th>Chuyển đổi trạng thái</th>
-                                            <th>Tác nhân thực hiện</th>
-                                            <th>Ghi chú chi tiết</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="history-audit-tbody">
-                                        <tr>
-                                            <td colspan="5" class="text-center text-muted">Chưa có dữ liệu.</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-
-                        <!-- Sub-tab 3: Lượt gửi, Phản hồi thẩm định & Yêu cầu bổ sung DNBH -->
+                        <!-- Sub-tab 2: Liên thông & Phản hồi DNBH (Gọn) -->
                         <div id="subtab-history-submissions" class="subtab-pane">
                             <div class="panel-card">
                                 <div class="panel-header">
-                                    <div>
-                                        <h3 class="panel-title">Lịch sử lượt gửi hồ sơ sang DNBH (ClaimSubmission)</h3>
-                                        <p class="panel-subtitle">Theo dõi các lần gửi API, khóa chống trùng lặp (IdempotencyKey) và lịch thử lại khi gặp lỗi</p>
-                                    </div>
+                                    <h3 class="panel-title">Lượt gửi sang DNBH</h3>
                                 </div>
                                 <div class="table-responsive">
                                     <table class="data-table">
                                         <thead>
                                             <tr>
                                                 <th>Lần gửi</th>
-                                                <th>Mã tham chiếu DNBH</th>
-                                                <th>Trạng thái gửi</th>
+                                                <th>Mã DNBH</th>
+                                                <th>Trạng thái</th>
                                                 <th>Thời gian gửi</th>
-                                                <th>Webhook phản hồi</th>
-                                                <th>Chi tiết / Lỗi</th>
+                                                <th>Ghi chú / Lỗi</th>
                                             </tr>
                                         </thead>
                                         <tbody id="history-submissions-tbody">
                                             <tr>
-                                                <td colspan="6" class="text-center text-muted">Chưa có lượt gửi sang DNBH.</td>
+                                                <td colspan="5" class="text-center text-muted">Chưa có lượt gửi sang DNBH.</td>
                                             </tr>
                                         </tbody>
                                     </table>
@@ -1167,22 +1077,16 @@
 
                             <div class="panel-card mt-12">
                                 <div class="panel-header">
-                                    <div>
-                                        <h3 class="panel-title">Phản hồi thẩm định từ DNBH (InsurerResponse)</h3>
-                                        <p class="panel-subtitle">Kết quả phê duyệt, từ chối và payload nguyên văn từ DNBH</p>
-                                    </div>
+                                    <h3 class="panel-title">Phản hồi từ DNBH</h3>
                                 </div>
                                 <div class="panel-body">
                                     <div id="history-responses-list" class="insurer-responses-stack"></div>
                                 </div>
                             </div>
 
-                            <div class="panel-card mt-12">
+                            <div id="history-inforequests-card" class="panel-card mt-12 hidden">
                                 <div class="panel-header">
-                                    <div>
-                                        <h3 class="panel-title">Yêu cầu bổ sung chứng từ (InfoRequest)</h3>
-                                        <p class="panel-subtitle">Lịch sử các yêu cầu bổ sung thông tin và thời điểm hoàn tất</p>
-                                    </div>
+                                    <h3 class="panel-title">Yêu cầu bổ sung</h3>
                                 </div>
                                 <div class="panel-body">
                                     <div id="history-inforequests-list" class="info-requests-stack"></div>
@@ -1190,13 +1094,10 @@
                             </div>
                         </div>
 
-                        <!-- Sub-tab 4: Nhật ký kỹ thuật API (IntegrationLog) -->
+                        <!-- Sub-tab 3: Nhật ký kỹ thuật API (IntegrationLog gọn) -->
                         <div id="subtab-history-integration" class="subtab-pane panel-card">
                             <div class="panel-header">
-                                <div>
-                                    <h3 class="panel-title">Sổ nhật ký kỹ thuật API (IntegrationLog)</h3>
-                                    <p class="panel-subtitle">Ghi vết chi tiết từng lời gọi HTTP Outbound/Inbound, mã tương quan (CorrelationID), độ trễ và JSON Payload</p>
-                                </div>
+                                <h3 class="panel-title">Nhật ký kỹ thuật API</h3>
                             </div>
                             <div class="table-responsive">
                                 <table class="data-table" id="history-integration-logs-table">
@@ -1204,16 +1105,15 @@
                                         <tr>
                                             <th>Thời gian</th>
                                             <th>Chiều</th>
-                                            <th>Endpoint &amp; Method</th>
+                                            <th>Endpoint</th>
                                             <th>HTTP</th>
                                             <th>Độ trễ</th>
-                                            <th>Correlation ID</th>
                                             <th class="text-right">Payload</th>
                                         </tr>
                                     </thead>
                                     <tbody id="history-integration-tbody">
                                         <tr>
-                                            <td colspan="7" class="text-center text-muted">Chưa có nhật ký kỹ thuật API.</td>
+                                            <td colspan="6" class="text-center text-muted">Chưa có nhật ký kỹ thuật API.</td>
                                         </tr>
                                     </tbody>
                                 </table>
