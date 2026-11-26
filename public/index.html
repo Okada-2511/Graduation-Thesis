@@ -391,6 +391,7 @@
                                     <option value="NeedMoreInfo">Cần bổ sung</option>
                                     <option value="SubmittedToInsurer">Đã gửi DNBH</option>
                                     <option value="Approved">Đã duyệt</option>
+                                    <option value="PartiallyApproved">Duyệt một phần</option>
                                     <option value="Rejected">Từ chối</option>
                                 </select>
                             </div>
@@ -436,9 +437,13 @@
                     <div id="claim-detail-view" class="claim-detail-workspace hidden" aria-label="Chi tiết hồ sơ bồi thường">
                         <!-- Tầng 1: Thanh Điều hướng Nghiệp vụ tối giản -->
                         <div class="claim-detail-topbar">
-                            <button type="button" id="btn-back-to-claims" class="btn btn-outline btn-sm">
-                                ← Quay lại danh sách
-                            </button>
+                            <div class="topbar-claim-meta">
+                                <button type="button" id="btn-back-to-claims" class="btn btn-outline btn-sm">
+                                    ← Quay lại danh sách
+                                </button>
+                                <span id="detail-topbar-claim-number" class="code-pill">-</span>
+                                <span id="detail-topbar-status-badge"></span>
+                            </div>
 
                             <div class="claim-detail-topbar-actions">
                                 <button type="button" id="btn-run-prevalidation" class="btn btn-teal btn-sm">
@@ -446,6 +451,9 @@
                                 </button>
                                 <button type="button" id="btn-submit-to-insurer" class="btn btn-primary btn-sm">
                                     Gửi DNBH
+                                </button>
+                                <button type="button" id="btn-topbar-confirm-insurer" class="btn btn-outline btn-sm hidden">
+                                    Xác nhận kết quả DNBH
                                 </button>
                             </div>
                         </div>
@@ -612,6 +620,11 @@
                                     </h3>
                                     <p class="panel-subtitle">Hóa đơn tài chính, toa thuốc, giấy ra viện và xác thực toàn vẹn SHA-256</p>
                                 </div>
+                                <div class="panel-actions">
+                                    <button type="button" id="btn-verify-all-documents" class="btn btn-teal btn-sm hidden">
+                                        ✓ Xác thực tất cả
+                                    </button>
+                                </div>
                             </div>
 
                             <div class="table-responsive">
@@ -683,14 +696,17 @@
                                             <p class="panel-subtitle">Tiến trình gửi hồ sơ sang DNBH (Outbound) và kết quả phản hồi thẩm định (Inbound)</p>
                                         </div>
                                         <div class="panel-actions">
-                                            <button type="button" id="btn-open-insurer-decision-dialog" class="btn btn-outline btn-sm">
-                                                Ghi nhận phản hồi DNBH
+                                            <button type="button" id="btn-open-insurer-decision-dialog" class="btn btn-primary btn-sm">
+                                                Xác nhận kết quả DNBH
                                             </button>
                                         </div>
                                     </div>
                                     <div class="panel-body">
                                         <!-- Thanh tiến trình 3 bước Gửi – Nhận (Pre-validation -> Outbound -> Inbound) -->
                                         <div id="detail-insurer-flow-tracker" class="insurer-flow-tracker"></div>
+
+                                        <!-- Lịch sử lượt gửi hồ sơ sang DNBH (ClaimSubmission - Outbound) -->
+                                        <div id="detail-outbound-submissions-list" class="outbound-submissions-stack"></div>
 
                                         <!-- Danh sách phản hồi từ DNBH (InsurerResponse) -->
                                         <div id="detail-insurer-responses-list" class="insurer-responses-stack"></div>
@@ -1707,11 +1723,17 @@
             <div class="doc-preview-heading">
                 <div class="doc-preview-title-row">
                     <h2 id="doc-preview-title" class="doc-preview-title">Xem chứng từ đính kèm</h2>
+                    <span id="doc-preview-verify-badge" class="badge badge-neutral hidden">Chờ xác minh</span>
                     <span id="doc-preview-sample-badge" class="badge badge-warning hidden">Bản xem trước mẫu</span>
                 </div>
                 <p id="doc-preview-meta" class="doc-preview-meta">-</p>
             </div>
             <div class="doc-preview-actions">
+                <div id="doc-preview-verify-actions" class="doc-preview-verify-group hidden">
+                    <button type="button" id="btn-doc-preview-verify" class="btn btn-teal btn-sm" title="Xác thực chứng từ hợp lệ">✓ Xác thực</button>
+                    <button type="button" id="btn-doc-preview-reject" class="btn btn-danger-ghost btn-sm" title="Đánh dấu chứng từ không hợp lệ">✕ Từ chối</button>
+                    <button type="button" id="btn-doc-preview-reset" class="btn btn-outline btn-sm hidden" title="Đặt lại trạng thái chờ xác minh">Đặt lại</button>
+                </div>
                 <div id="doc-preview-zoom-controls" class="doc-preview-zoom-group hidden">
                     <button type="button" id="btn-doc-zoom-out" class="btn btn-outline btn-sm" title="Thu nhỏ" aria-label="Thu nhỏ ảnh">−</button>
                     <span id="doc-preview-zoom-label" class="doc-preview-zoom-label">100%</span>
@@ -1730,45 +1752,109 @@
         </div>
     </dialog>
 
-    <!-- Hộp thoại ghi nhận phản hồi thẩm định từ DNBH (Inbound Callback / Đối soát) -->
-    <dialog id="insurer-decision-dialog" class="doc-preview-dialog modal-decision-dialog" closedby="any" aria-labelledby="insurer-decision-dialog-title">
+    <!-- Hộp thoại xác nhận thông tin phản hồi thẩm định từ DNBH (Inbound Confirmation & Đối soát chi phí) -->
+    <dialog id="insurer-decision-dialog" class="doc-preview-dialog modal-decision-dialog modal-decision-dialog-wide" closedby="any" aria-labelledby="insurer-decision-dialog-title">
         <header class="doc-preview-header">
             <div class="doc-preview-heading">
                 <div class="doc-preview-title-row">
-                    <h2 id="insurer-decision-dialog-title" class="doc-preview-title">Ghi nhận phản hồi thẩm định từ DNBH (Inbound)</h2>
+                    <h2 id="insurer-decision-dialog-title" class="doc-preview-title">Xác nhận thông tin kết quả DNBH trả về (Inbound)</h2>
                 </div>
-                <p id="insurer-decision-dialog-subtitle" class="doc-preview-meta">Cập nhật kết quả đối soát hoặc giả lập Webhook phản hồi từ Doanh nghiệp bảo hiểm</p>
+                <p id="insurer-decision-dialog-subtitle" class="doc-preview-meta">Đối soát quyết định thẩm định, mã tham chiếu và số tiền duyệt chi trả theo từng khoản mục chi phí</p>
             </div>
             <div class="doc-preview-actions">
                 <form method="dialog">
-                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng cửa sổ ghi nhận phản hồi">✕</button>
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng cửa sổ xác nhận phản hồi">✕</button>
                 </form>
             </div>
         </header>
         <div class="modal-decision-body">
             <div id="insurer-decision-dialog-notice" class="insurer-flow-guide"></div>
+
             <div class="decision-form-grid">
                 <div>
-                    <label for="decision-status-select" class="form-label">Quyết định thẩm định của DNBH</label>
+                    <label for="decision-status-select" class="form-label">Quyết định thẩm định của DNBH <span class="required">*</span></label>
                     <select id="decision-status-select" class="form-select">
-                        <option value="APPROVED">Chấp thuận bồi thường (Approved)</option>
+                        <option value="APPROVED">Chấp thuận toàn bộ (Approved)</option>
+                        <option value="PARTIALLY_APPROVED">Chấp thuận một phần (Partially Approved)</option>
                         <option value="REJECTED">Từ chối bồi thường (Rejected)</option>
                         <option value="NEED_MORE_INFO">Yêu cầu bổ sung chứng từ (Need More Info)</option>
                     </select>
                 </div>
                 <div>
-                    <label for="decision-approved-amount" class="form-label">Số tiền DNBH phê duyệt (VNĐ)</label>
-                    <input type="number" id="decision-approved-amount" class="form-input" min="0" step="10000" />
+                    <label for="decision-insurer-ref" class="form-label">Mã hồ sơ tham chiếu DNBH trả về</label>
+                    <input type="text" id="decision-insurer-ref" class="form-input" placeholder="VD: BAOVIET-CLM-2026-7030" />
                 </div>
             </div>
-            <div class="mt-12">
-                <label for="decision-note-input" class="form-label">Lý do thẩm định / Nội dung yêu cầu bổ sung từ DNBH</label>
-                <input type="text" id="decision-note-input" class="form-input"
-                    placeholder="Nhập ghi chú phán quyết hoặc nội dung chứng từ DNBH yêu cầu bổ sung..." />
+
+            <!-- Khung nhập hạn bổ sung khi DNBH yêu cầu bổ sung chứng từ -->
+            <div id="decision-inforequest-section" class="decision-inforequest-box hidden">
+                <div class="decision-form-grid">
+                    <div>
+                        <label for="decision-due-date" class="form-label">Hạn chót bổ sung chứng từ (Due Date)</label>
+                        <input type="date" id="decision-due-date" class="form-input" />
+                    </div>
+                    <div class="decision-hint-align">
+                        <span class="text-muted" style="font-size: 12px;">Hệ thống sẽ tự động tạo phiếu <strong>InfoRequest</strong> đang mở và chuyển hồ sơ về trạng thái <strong>Cần bổ sung</strong>.</span>
+                    </div>
+                </div>
             </div>
+
+            <!-- Khung đối soát chi tiết từng khoản mục chi phí (ClaimExpense) -->
+            <div id="decision-expenses-section" class="decision-expenses-section">
+                <div class="decision-expenses-header">
+                    <div>
+                        <h4 class="decision-box-title" style="margin: 0;">Đối soát kết quả theo từng khoản mục chi phí</h4>
+                        <span class="text-muted" style="font-size: 12px;">Nhập số tiền hợp lệ, tiền DNBH duyệt và lý do thẩm định cho từng khoản mục</span>
+                    </div>
+                    <div class="decision-quick-actions">
+                        <button type="button" id="btn-decision-fill-full" class="btn btn-outline btn-sm">Duyệt 100%</button>
+                        <button type="button" id="btn-decision-fill-80" class="btn btn-outline btn-sm">Đồng chi trả 80%</button>
+                        <button type="button" id="btn-decision-fill-zero" class="btn btn-outline btn-sm">Từ chối 100%</button>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table decision-expenses-table" id="decision-expenses-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 24%;">Khoản mục chi phí</th>
+                                <th style="width: 13%;" class="text-right">Tiền yêu cầu</th>
+                                <th style="width: 15%;" class="text-right">Tiền hợp lệ (₫)</th>
+                                <th style="width: 15%;" class="text-right">Được duyệt (₫)</th>
+                                <th style="width: 13%;" class="text-right">Từ chối</th>
+                                <th style="width: 20%;">Lý do / Ghi chú thẩm định</th>
+                            </tr>
+                        </thead>
+                        <tbody id="decision-expenses-tbody">
+                            <tr>
+                                <td colspan="6" class="text-center text-muted">Không có khoản mục chi phí.</td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr class="expense-summary-foot">
+                                <td><strong>Tổng đối soát:</strong></td>
+                                <td class="text-right"><strong id="decision-sum-requested" class="highlight-amount">0 ₫</strong></td>
+                                <td class="text-right"><strong id="decision-sum-eligible" class="text-teal">0 ₫</strong></td>
+                                <td class="text-right"><strong id="decision-sum-approved" class="text-success">0 ₫</strong></td>
+                                <td class="text-right"><strong id="decision-sum-rejected" class="text-danger">0 ₫</strong></td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+
+                <input type="hidden" id="decision-approved-amount" value="0" />
+            </div>
+
+            <div class="mt-8">
+                <label for="decision-note-input" class="form-label">Lý do thẩm định chung / Nội dung DNBH phản hồi</label>
+                <textarea id="decision-note-input" class="form-textarea" rows="2"
+                    placeholder="Nhập tóm tắt phán quyết từ DNBH hoặc danh sách chứng từ DNBH yêu cầu bổ sung..."></textarea>
+            </div>
+
             <div class="modal-decision-footer">
                 <button type="button" id="btn-cancel-insurer-decision" class="btn btn-outline btn-sm">Hủy</button>
-                <button type="button" id="btn-record-insurer-decision" class="btn btn-primary btn-sm" autofocus>Lưu phản hồi DNBH</button>
+                <button type="button" id="btn-record-insurer-decision" class="btn btn-primary btn-sm" autofocus>Xác nhận &amp; Lưu kết quả DNBH</button>
             </div>
         </div>
     </dialog>

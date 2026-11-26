@@ -61,8 +61,22 @@ router.get('/claims', async (req, res, next) => {
         const params = [];
 
         if (status && status !== 'ALL') {
-            params.push(status);
-            sql += ` AND c.ClaimStatus = $${params.length}`;
+            const statusGroupMap = {
+                PreValidationOk: ['PreValidationOk', 'Ready to Submit', 'READY TO SUBMIT'],
+                NeedMoreInfo: ['NeedMoreInfo', 'Need_More_Info', 'Pending Docs', 'PENDING DOCS'],
+                SubmittedToInsurer: ['SubmittedToInsurer', 'Submitted'],
+                Approved: ['Approved', 'APPROVED'],
+                PartiallyApproved: ['PartiallyApproved', 'Partially_Approved', 'Partially Approved', 'Partially approved'],
+                Rejected: ['Rejected', 'REJECTED']
+            };
+            const mappedGroup = statusGroupMap[status];
+            if (mappedGroup) {
+                params.push(mappedGroup);
+                sql += ` AND c.ClaimStatus = ANY($${params.length}::text[])`;
+            } else {
+                params.push(status);
+                sql += ` AND c.ClaimStatus = $${params.length}`;
+            }
         }
         if (keyword) {
             params.push(`%${keyword}%`);

@@ -585,6 +585,10 @@ INSERT INTO IntegrationLog (log_id, correlation_id, insurer_id, submission_id, D
 (51, 'CORR-POLL-20260310-05', 'INS020', 26, 'Outbound', '/claims/v1/status/GENERALI-CLM-2026-7022', 'GET', 503, NULL, '{"error": "SERVICE_UNAVAILABLE", "message": "Scheduled maintenance"}'::jsonb, 1520, '2026-03-10 10:05:00+07'),
 (52, 'CORR-POLL-20260311-06', 'INS001', 27, 'Outbound', '/claims/v1/status/BAOVIET-CLM-2026-7023', 'GET', 200, NULL, '{"status": "ASSESSING"}'::jsonb, 215, '2026-03-11 09:30:00+07');
 
-
+-- Đồng bộ lại bộ đếm Sequence cho các bảng có khóa chính tự tăng (IDENTITY) sau khi chèn OVERRIDING SYSTEM VALUE
+SELECT setval(pg_get_serial_sequence('claimsubmission', 'submission_id'), COALESCE((SELECT MAX(submission_id) FROM ClaimSubmission), 1), (SELECT COUNT(*) > 0 FROM ClaimSubmission));
+SELECT setval(pg_get_serial_sequence('insurerresponse', 'response_id'), COALESCE((SELECT MAX(response_id) FROM InsurerResponse), 1), (SELECT COUNT(*) > 0 FROM InsurerResponse));
+SELECT setval(pg_get_serial_sequence('inforequest', 'request_id'), COALESCE((SELECT MAX(request_id) FROM InfoRequest), 1), (SELECT COUNT(*) > 0 FROM InfoRequest));
+SELECT setval(pg_get_serial_sequence('integrationlog', 'log_id'), COALESCE((SELECT MAX(log_id) FROM IntegrationLog), 1), (SELECT COUNT(*) > 0 FROM IntegrationLog));
 
 COMMIT;

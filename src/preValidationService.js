@@ -109,18 +109,37 @@ function validateClaimBeforeDispatch(claimData) {
         if (!documents || documents.length === 0) {
             errors.push('Hồ sơ chưa được tải lên bất kỳ tài liệu hay chứng từ nào.');
         } else {
-            const hasInvoice = documents.some(doc => doc.DocumentType === REQUIRED_DOC_TYPES.FINANCIAL_INVOICE);
+            // Loại trừ các chứng từ đã bị nhân viên đánh dấu REJECTED (Không hợp lệ)
+            const validDocs = documents.filter(
+                doc => String(doc.VerificationStatus || 'PENDING').toUpperCase() !== 'REJECTED'
+            );
+
+            const hasInvoice = validDocs.some(doc => doc.DocumentType === REQUIRED_DOC_TYPES.FINANCIAL_INVOICE);
             if (!hasInvoice) {
                 errors.push('Thiếu hóa đơn tài chính / hóa đơn điện tử hợp lệ (Bắt buộc đối với thanh toán hoàn trả).');
             }
 
-            const hasMedicalDoc = documents.some(doc => REQUIRED_DOC_TYPES.MEDICAL_RECORD.includes(doc.DocumentType));
+            const hasMedicalDoc = validDocs.some(doc => REQUIRED_DOC_TYPES.MEDICAL_RECORD.includes(doc.DocumentType));
             if (!hasMedicalDoc) {
                 errors.push('Thiếu chứng từ y tế hợp lệ (Toa thuốc, Giấy ra viện hoặc Bệnh án).');
             }
 
+            const rejectedDocs = documents.filter(
+                doc => String(doc.VerificationStatus || '').toUpperCase() === 'REJECTED'
+            );
+            if (rejectedDocs.length > 0) {
+                warnings.push(`Có ${rejectedDocs.length} chứng từ bị đánh dấu không hợp lệ (REJECTED), vui lòng kiểm tra hoặc yêu cầu bổ sung bản thay thế.`);
+            }
+
+            const pendingDocs = documents.filter(
+                doc => String(doc.VerificationStatus || 'PENDING').toUpperCase() === 'PENDING'
+            );
+            if (pendingDocs.length > 0) {
+                warnings.push(`Còn ${pendingDocs.length} chứng từ đang ở trạng thái chờ nhân viên xác minh (PENDING). Khuyến nghị xác thực trước khi gửi sang DNBH.`);
+            }
+
             // Cảnh báo nếu có chứng từ chưa được xác minh mã băm toàn vẹn
-            const hasUnverifiedDocs = documents.some(doc => !doc.FileHash || doc.FileHash.length !== 64);
+            const hasUnverifiedDocs = validDocs.some(doc => !doc.FileHash || doc.FileHash.length !== 64);
             if (hasUnverifiedDocs) {
                 warnings.push('Một số tệp đính kèm chưa hoàn tất tính toán mã băm SHA-256 bảo đảm tính toàn vẹn.');
             }

@@ -148,12 +148,20 @@
         const st = String(status || 'Received');
         const map = {
             Received: { cls: 'badge-received', label: 'Mới tiếp nhận' },
+            Pending_Verification: { cls: 'badge-received', label: 'Chờ kiểm tra' },
             PreValidationOk: { cls: 'badge-preval-ok', label: 'Đạt tiền kiểm' },
             'Ready to Submit': { cls: 'badge-preval-ok', label: 'Đạt tiền kiểm' },
             NeedMoreInfo: { cls: 'badge-need-info', label: 'Cần bổ sung' },
+            Need_More_Info: { cls: 'badge-need-info', label: 'Cần bổ sung' },
             'Pending Docs': { cls: 'badge-need-info', label: 'Cần bổ sung' },
+            FailedSubmission: { cls: 'badge-rejected', label: 'Lỗi gửi DNBH' },
+            Failed_Submission: { cls: 'badge-rejected', label: 'Lỗi gửi DNBH' },
             SubmittedToInsurer: { cls: 'badge-submitted', label: 'Đã gửi DNBH' },
+            Submitted: { cls: 'badge-submitted', label: 'Đã gửi DNBH' },
             Approved: { cls: 'badge-approved', label: 'Đã duyệt' },
+            PartiallyApproved: { cls: 'badge-partial', label: 'Duyệt một phần' },
+            Partially_Approved: { cls: 'badge-partial', label: 'Duyệt một phần' },
+            'Partially Approved': { cls: 'badge-partial', label: 'Duyệt một phần' },
             Rejected: { cls: 'badge-rejected', label: 'Từ chối' }
         };
         const info = map[st] || { cls: 'badge-neutral', label: escapeHtml(st) };
@@ -265,10 +273,10 @@
 
             const rawRoleId = String(
                 targetUser.RoleID ||
-                    targetUser.roleId ||
-                    targetUser.role_id ||
-                    (targetUser.role && (targetUser.role.RoleID || targetUser.role.roleId)) ||
-                    ''
+                targetUser.roleId ||
+                targetUser.role_id ||
+                (targetUser.role && (targetUser.role.RoleID || targetUser.role.roleId)) ||
+                ''
             )
                 .trim()
                 .toUpperCase();
@@ -359,12 +367,14 @@
             // 2. Ẩn / Hiện các nút chức năng Thẩm định sơ bộ & Kiểm tra chứng từ (khi vai trò là ROL002 - Nhân viên danh mục)
             const prevalBtn = document.getElementById('btn-run-prevalidation');
             const submitInsurerBtn = document.getElementById('btn-submit-to-insurer');
+            const topbarConfirmBtn = document.getElementById('btn-topbar-confirm-insurer');
             const openDecisionBtn = document.getElementById('btn-open-insurer-decision-dialog');
             const uploadDocForm = document.getElementById('claim-document-upload-form');
             const uploadDocPanelBody = uploadDocForm ? uploadDocForm.closest('.panel-body') : null;
 
             if (prevalBtn) prevalBtn.classList.toggle('hidden', !canAssess);
             if (submitInsurerBtn) submitInsurerBtn.classList.toggle('hidden', !canAssess);
+            if (topbarConfirmBtn && !canAssess) topbarConfirmBtn.classList.add('hidden');
             if (openDecisionBtn) openDecisionBtn.classList.toggle('hidden', !canAssess);
             if (uploadDocPanelBody) {
                 uploadDocPanelBody.classList.toggle('hidden', !canAssess);
@@ -799,17 +809,15 @@
                 Hiển thị <strong>${meta.startIndex}–${meta.endIndex}</strong> / ${meta.totalItems} mục
             </span>
             <div class="pagination-controls">
-                <button type="button" class="btn btn-outline btn-sm" data-page-action="prev" ${
-                    meta.currentPage <= 1 ? 'disabled' : ''
-                }>
+                <button type="button" class="btn btn-outline btn-sm" data-page-action="prev" ${meta.currentPage <= 1 ? 'disabled' : ''
+            }>
                     ← Trước
                 </button>
                 <span class="pagination-page-label">
                     Trang ${meta.currentPage} / ${meta.totalPages}
                 </span>
-                <button type="button" class="btn btn-outline btn-sm" data-page-action="next" ${
-                    meta.currentPage >= meta.totalPages ? 'disabled' : ''
-                }>
+                <button type="button" class="btn btn-outline btn-sm" data-page-action="next" ${meta.currentPage >= meta.totalPages ? 'disabled' : ''
+            }>
                     Tiếp theo →
                 </button>
             </div>
@@ -904,20 +912,18 @@
                                 <button type="button" class="btn btn-outline btn-sm" data-action="view-claim" data-claim-id="${claimId}">
                                     Chi tiết
                                 </button>
-                                ${
-                                    canAssess
-                                        ? `<button type="button" class="btn btn-teal btn-sm" data-action="validate-claim" data-claim-id="${claimId}">
+                                ${canAssess
+                        ? `<button type="button" class="btn btn-teal btn-sm" data-action="validate-claim" data-claim-id="${claimId}">
                                                Tiền kiểm
                                            </button>`
-                                        : ''
-                                }
-                                ${
-                                    canSubmitInsurer
-                                        ? `<button type="button" class="btn btn-primary btn-sm" data-action="submit-insurer" data-claim-id="${claimId}">
+                        : ''
+                    }
+                                ${canSubmitInsurer
+                        ? `<button type="button" class="btn btn-primary btn-sm" data-action="submit-insurer" data-claim-id="${claimId}">
                                                Gửi DNBH
                                            </button>`
-                                        : ''
-                                }
+                        : ''
+                    }
                             </div>
                         </td>
                     </tr>
@@ -1094,7 +1100,8 @@
                 documents = [],
                 history = [],
                 infoRequests = [],
-                insurerResponses = []
+                insurerResponses = [],
+                claimSubmissions = []
             } = detail;
 
             // Chuyển sang màn hình chi tiết trong tab Hồ sơ bồi thường
@@ -1110,7 +1117,9 @@
                 if (el) el.innerHTML = html;
             };
 
-            // 1. Thanh điều hướng trên cùng (Tầng 1) đã được tối giản, chỉ giữ nút quay lại và thao tác
+            // 1. Thanh điều hướng trên cùng (Tầng 1): Hiển thị mã hồ sơ & huy hiệu trạng thái hiện tại
+            setField('detail-topbar-claim-number', claim.ClaimNumber || claim.ClaimID || '-');
+            setHtml('detail-topbar-status-badge', renderClaimStatusBadge(claim.ClaimStatus));
 
             // 2. Tính toán tổng hợp các khoản mục chi phí cho bảng kê và ô số tiền duyệt
             let totalReq = 0;
@@ -1285,7 +1294,18 @@
 
             // 7. Bảng chứng từ đính kèm (ClaimDocument)
             const docTbody = document.getElementById('detail-documents-tbody');
+            const verifyAllBtn = document.getElementById('btn-verify-all-documents');
+            const canAssessDocs = hasPermission('ASSESS_CLAIMS');
             setField('detail-documents-count-badge', String(documents.length));
+
+            const pendingDocsCount = (documents || []).filter(
+                (d) => String(d.VerificationStatus || 'PENDING').toUpperCase() === 'PENDING'
+            ).length;
+            if (verifyAllBtn) {
+                const showVerifyAll = canAssessDocs && pendingDocsCount > 0;
+                verifyAllBtn.classList.toggle('hidden', !showVerifyAll);
+                verifyAllBtn.textContent = `Xác thực tất cả (${pendingDocsCount})`;
+            }
 
             if (docTbody) {
                 if (!documents || documents.length === 0) {
@@ -1304,10 +1324,56 @@
                             const shortHash = hash.length > 16 ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : hash || '-';
                             const verStatus = String(doc.VerificationStatus || 'PENDING').toUpperCase();
                             const isVerified = verStatus === 'VERIFIED';
+                            const isRejected = verStatus === 'REJECTED';
                             const fileName = String(doc.FilePath || '-').split('/').pop();
                             const sourceLabel = formatDocSourceLabel(doc.Source);
                             const uploadedStr = doc.UploadedAt ? formatDate(doc.UploadedAt, true) : '-';
                             const docId = escapeHtml(String(doc.DocumentID || '').trim());
+
+                            let statusBadgeHtml = '<span class="badge badge-warning">Chờ xác minh</span>';
+                            if (isVerified) {
+                                statusBadgeHtml = '<span class="badge badge-success">Đã xác thực</span>';
+                            } else if (isRejected) {
+                                statusBadgeHtml = '<span class="badge badge-danger">Không hợp lệ</span>';
+                            }
+
+                            const verifierLabel = doc.VerifiedByName || doc.VerifiedBy || '';
+                            const verifiedMetaHtml =
+                                (isVerified || isRejected) && (verifierLabel || doc.VerifiedAt)
+                                    ? `<div class="doc-verify-meta">Bởi: ${escapeHtml(verifierLabel || 'Nhân viên')}${doc.VerifiedAt ? ` · ${escapeHtml(formatDate(doc.VerifiedAt, true))}` : ''}</div>`
+                                    : '';
+
+                            let verifyActionsHtml = '';
+                            if (canAssessDocs) {
+                                if (!isVerified && !isRejected) {
+                                    verifyActionsHtml = `
+                                        <button type="button" class="btn btn-teal btn-sm"
+                                            data-action="verify-document"
+                                            data-claim-id="${currentClaimId}"
+                                            data-document-id="${docId}"
+                                            title="Xác thực chứng từ hợp lệ">
+                                            Xác thực
+                                        </button>
+                                        <button type="button" class="btn btn-danger-ghost btn-sm"
+                                            data-action="reject-document"
+                                            data-claim-id="${currentClaimId}"
+                                            data-document-id="${docId}"
+                                            title="Đánh dấu chứng từ không hợp lệ">
+                                            Từ chối
+                                        </button>
+                                    `;
+                                } else {
+                                    verifyActionsHtml = `
+                                        <button type="button" class="btn btn-outline btn-sm"
+                                            data-action="reset-document-verify"
+                                            data-claim-id="${currentClaimId}"
+                                            data-document-id="${docId}"
+                                            title="Đặt lại về trạng thái chờ xác minh">
+                                            Đặt lại
+                                        </button>
+                                    `;
+                                }
+                            }
 
                             return `
                                 <tr>
@@ -1324,12 +1390,11 @@
                                         <span class="hash-pill" title="SHA-256: ${escapeHtml(hash)}">${escapeHtml(shortHash)}</span>
                                     </td>
                                     <td>
-                                        <span class="badge ${isVerified ? 'badge-success' : 'badge-warning'}">
-                                            ${isVerified ? 'Đã xác thực' : 'Chờ xác minh'}
-                                        </span>
+                                        ${statusBadgeHtml}
+                                        ${verifiedMetaHtml}
                                     </td>
                                     <td class="text-right">
-                                        <div class="action-btn-group">
+                                        <div class="action-btn-group doc-action-group">
                                             <button type="button" class="btn btn-outline btn-sm"
                                                 data-action="preview-document"
                                                 data-claim-id="${currentClaimId}"
@@ -1337,13 +1402,7 @@
                                                 aria-label="Xem chứng từ ${escapeHtml(fileName)}">
                                                 Xem
                                             </button>
-                                            <button type="button" class="btn btn-outline btn-sm"
-                                                data-action="download-document"
-                                                data-claim-id="${currentClaimId}"
-                                                data-document-id="${docId}"
-                                                aria-label="Tải xuống ${escapeHtml(fileName)}">
-                                                Tải
-                                            </button>
+                                            ${verifyActionsHtml}
                                         </div>
                                     </td>
                                 </tr>
@@ -1353,8 +1412,8 @@
                 }
             }
 
-            // 8. Kết quả thẩm định từ DNBH (InsurerResponse) & Yêu cầu bổ sung (InfoRequest)
-            renderClaimInsurerFeedback(insurerResponses, infoRequests, claim);
+            // 8. Kết quả thẩm định từ DNBH (InsurerResponse), Lượt gửi Outbound (ClaimSubmission) & Yêu cầu bổ sung (InfoRequest)
+            renderClaimInsurerFeedback(insurerResponses, infoRequests, claim, claimSubmissions);
 
             // 9. Lịch sử xử lý hồ sơ (ClaimHistory)
             const historyList = document.getElementById('detail-history-list');
@@ -1403,35 +1462,50 @@
     }
 
     /**
-     * Render danh sách phản hồi thẩm định (InsurerResponse) và các yêu cầu bổ sung (InfoRequest) từ DNBH
+     * Render danh sách phản hồi thẩm định (InsurerResponse), lịch sử gửi Outbound (ClaimSubmission) và các yêu cầu bổ sung (InfoRequest) từ DNBH
      * @param {Array} insurerResponses Danh sách kết quả thẩm định từ DNBH
      * @param {Array} infoRequests Danh sách yêu cầu bổ sung chứng từ
      * @param {Object} claim Đối tượng hồ sơ bồi thường
+     * @param {Array} [claimSubmissions=[]] Danh sách các lượt gửi hồ sơ sang DNBH (Outbound)
      */
-    function renderClaimInsurerFeedback(insurerResponses = [], infoRequests = [], claim = {}) {
+    function renderClaimInsurerFeedback(insurerResponses = [], infoRequests = [], claim = {}, claimSubmissions = []) {
         const flowTracker = document.getElementById('detail-insurer-flow-tracker');
+        const outboundList = document.getElementById('detail-outbound-submissions-list');
         const respContainer = document.getElementById('detail-insurer-responses-list');
         const infoSection = document.getElementById('detail-info-requests-section');
         const infoList = document.getElementById('detail-info-requests-list');
         const openBanner = document.getElementById('detail-open-inforequest-banner');
         const openBannerBody = document.getElementById('detail-open-inforequest-body');
         const openDialogBtn = document.getElementById('btn-open-insurer-decision-dialog');
+        const submitBtn = document.getElementById('btn-submit-to-insurer');
+        const topbarConfirmBtn = document.getElementById('btn-topbar-confirm-insurer');
+        const canAssess = hasPermission('ASSESS_CLAIMS');
 
         const normStatus = String(claim.ClaimStatus || 'Received');
-        const hasInsurerRef = Boolean(claim.InsurerClaimRef);
+        const submissions = Array.isArray(claimSubmissions) ? claimSubmissions : [];
+        const latestSub = submissions[0] || null;
+        const hasSuccessfulSub = submissions.some((s) => {
+            const st = String(s.SubmissionStatus || '').toUpperCase();
+            return st === 'SENT' || st === 'ACKNOWLEDGED';
+        });
+        const hasFailedOnly = submissions.length > 0 && !hasSuccessfulSub;
+        const hasInsurerRef = Boolean(claim.InsurerClaimRef || (latestSub && latestSub.InsurerClaimRef));
+        const activeRef = claim.InsurerClaimRef || (latestSub && latestSub.InsurerClaimRef) || '';
         const hasResponses = Array.isArray(insurerResponses) && insurerResponses.length > 0;
+        const isFinalApproved = normStatus === 'Approved' || normStatus === 'PartiallyApproved';
+        const isFinalDecision = isFinalApproved || normStatus === 'Rejected';
         const isSentToInsurer =
+            hasSuccessfulSub ||
             hasInsurerRef ||
             hasResponses ||
             normStatus === 'SubmittedToInsurer' ||
-            normStatus === 'Approved' ||
-            normStatus === 'Rejected';
+            isFinalDecision;
 
         // 1. Render thanh tiến trình 3 bước Gửi – Nhận (Tiền kiểm -> Outbound -> Inbound)
         if (flowTracker) {
             let step1Class = 'step-active';
             let step1Sub = 'Chờ chạy tiền kiểm';
-            if (normStatus === 'PreValidationOk' || isSentToInsurer) {
+            if (normStatus === 'PreValidationOk' || normStatus === 'Ready to Submit' || isSentToInsurer || hasFailedOnly) {
                 step1Class = 'step-done';
                 step1Sub = 'Đã đạt 5 quy tắc';
             } else if (normStatus === 'NeedMoreInfo' && !isSentToInsurer) {
@@ -1443,7 +1517,10 @@
             let step2Sub = 'Chưa gửi sang DNBH';
             if (isSentToInsurer) {
                 step2Class = 'step-done';
-                step2Sub = hasInsurerRef ? `Mã: ${escapeHtml(claim.InsurerClaimRef)}` : 'Đã chuyển giao API';
+                step2Sub = activeRef ? `Mã: ${escapeHtml(activeRef)}` : 'Đã chuyển giao API';
+            } else if (hasFailedOnly || normStatus === 'FailedSubmission') {
+                step2Class = 'step-warning';
+                step2Sub = 'Lỗi kết nối, cần gửi lại';
             } else if (normStatus === 'PreValidationOk' || normStatus === 'Ready to Submit') {
                 step2Class = 'step-active';
                 step2Sub = 'Sẵn sàng bấm Gửi DNBH';
@@ -1453,29 +1530,34 @@
             let step3Sub = 'Chờ kết quả từ DNBH';
             if (normStatus === 'Approved') {
                 step3Class = 'step-done';
-                step3Sub = 'DNBH đã chấp thuận';
+                step3Sub = 'DNBH đã chấp thuận 100%';
+            } else if (normStatus === 'PartiallyApproved') {
+                step3Class = 'step-done';
+                step3Sub = 'DNBH duyệt một phần';
             } else if (normStatus === 'Rejected') {
                 step3Class = 'step-warning';
                 step3Sub = 'DNBH đã từ chối';
             } else if (normStatus === 'NeedMoreInfo' && isSentToInsurer) {
                 step3Class = 'step-warning';
                 step3Sub = 'DNBH yêu cầu bổ sung';
-            } else if (normStatus === 'SubmittedToInsurer') {
+            } else if (normStatus === 'SubmittedToInsurer' || (isSentToInsurer && !isFinalDecision)) {
                 step3Class = 'step-active';
-                step3Sub = 'Đang chờ DNBH phản hồi';
+                step3Sub = 'Chờ xác nhận kết quả DNBH';
             }
 
             let guideHtml = '';
-            if (normStatus === 'Received') {
+            if (normStatus === 'Received' || normStatus === 'Pending_Verification') {
                 guideHtml = '<strong>Bước hiện tại (1/3):</strong> Hồ sơ mới tiếp nhận. Hãy nhấn <strong>Tiền kiểm tra</strong> ở góc trên để kiểm tra tự động trước khi gửi sang DNBH.';
             } else if (normStatus === 'PreValidationOk' || normStatus === 'Ready to Submit') {
                 guideHtml = '<strong>Bước hiện tại (2/3 - Chiều gửi Outbound):</strong> Hồ sơ đã đạt tiền kiểm nội bộ. Hãy nhấn <strong>Gửi DNBH</strong> ở góc trên để đẩy hồ sơ sang hệ thống Doanh nghiệp bảo hiểm.';
+            } else if (normStatus === 'FailedSubmission' || hasFailedOnly) {
+                guideHtml = '<strong>Cảnh báo gửi DNBH:</strong> Lượt gửi trước gặp lỗi kết nối API tới DNBH. Vui lòng nhấn <strong>Gửi lại DNBH</strong> ở góc trên để thử gửi lại.';
             } else if (normStatus === 'SubmittedToInsurer') {
-                guideHtml = `<strong>Bước hiện tại (3/3 - Chiều nhận Inbound):</strong> Hồ sơ đã gửi sang DNBH${hasInsurerRef ? ` (Mã tham chiếu: <code>${escapeHtml(claim.InsurerClaimRef)}</code>)` : ''}. Khi nhận được kết quả từ DNBH, nhấn <strong>Ghi nhận phản hồi DNBH</strong>.`;
+                guideHtml = `<strong>Bước hiện tại (3/3 - Xác nhận phản hồi Inbound):</strong> Hồ sơ đã gửi sang DNBH${activeRef ? ` (Mã tham chiếu: <code>${escapeHtml(activeRef)}</code>)` : ''}. Khi nhận được kết quả thẩm định từ DNBH, nhấn <strong>Xác nhận kết quả DNBH</strong> để đối soát chi tiết từng khoản mục chi phí.`;
             } else if (normStatus === 'NeedMoreInfo') {
-                guideHtml = '<strong>Trạng thái:</strong> Hồ sơ đang tạm dừng để chờ bổ sung chứng từ / thông tin theo yêu cầu.';
-            } else if (normStatus === 'Approved' || normStatus === 'Rejected') {
-                guideHtml = '<strong>Hoàn tất chu trình Gửi – Nhận:</strong> Đã nhận và đối soát phán quyết chính thức từ Doanh nghiệp bảo hiểm.';
+                guideHtml = '<strong>Trạng thái:</strong> Hồ sơ đang tạm dừng để chờ bổ sung chứng từ / thông tin. Sau khi tải thêm chứng từ, nhấn <strong>Gửi lại DNBH</strong> để tiếp tục thẩm định.';
+            } else if (isFinalDecision) {
+                guideHtml = '<strong>Hoàn tất chu trình Gửi – Nhận (3/3):</strong> Đã xác nhận và đối soát phán quyết chính thức từ Doanh nghiệp bảo hiểm trên bảng kê chi phí.';
             }
 
             flowTracker.innerHTML = `
@@ -1506,8 +1588,73 @@
             `;
         }
 
+        // 1b. Đồng bộ trạng thái nút trên Topbar & Panel theo đúng bước quy trình (chống gửi trùng)
+        if (submitBtn) {
+            if (normStatus === 'SubmittedToInsurer') {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Đã gửi DNBH (Chờ phản hồi)';
+            } else if (isFinalDecision) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Đã hoàn tất DNBH';
+            } else if (normStatus === 'NeedMoreInfo' || normStatus === 'FailedSubmission' || hasFailedOnly) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = submissions.length > 0 ? 'Gửi lại DNBH' : 'Gửi DNBH';
+            } else {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Gửi DNBH';
+            }
+        }
+
+        if (topbarConfirmBtn) {
+            const shouldShowTopbarConfirm = canAssess && (normStatus === 'SubmittedToInsurer' || isFinalDecision || (normStatus === 'NeedMoreInfo' && isSentToInsurer));
+            topbarConfirmBtn.classList.toggle('hidden', !shouldShowTopbarConfirm);
+            topbarConfirmBtn.classList.toggle('btn-primary', normStatus === 'SubmittedToInsurer');
+            topbarConfirmBtn.classList.toggle('btn-outline', normStatus !== 'SubmittedToInsurer');
+            topbarConfirmBtn.textContent = hasResponses ? 'Cập nhật kết quả DNBH' : 'Xác nhận kết quả DNBH';
+        }
+
         if (openDialogBtn) {
-            openDialogBtn.textContent = hasResponses ? 'Cập nhật phản hồi DNBH' : 'Ghi nhận phản hồi DNBH';
+            openDialogBtn.textContent = hasResponses ? 'Cập nhật kết quả DNBH' : 'Xác nhận kết quả DNBH';
+            openDialogBtn.classList.toggle('btn-primary', normStatus === 'SubmittedToInsurer');
+            openDialogBtn.classList.toggle('btn-outline', normStatus !== 'SubmittedToInsurer');
+        }
+
+        // 1c. Render danh sách các lượt gửi hồ sơ sang DNBH (ClaimSubmission - Outbound)
+        if (outboundList) {
+            if (submissions.length === 0) {
+                outboundList.innerHTML = '';
+            } else {
+                outboundList.innerHTML = submissions
+                    .map((sub) => {
+                        const subSt = String(sub.SubmissionStatus || 'Sent').toUpperCase();
+                        let subBadge = '<span class="badge badge-info">Đã gửi (Sent)</span>';
+                        if (subSt === 'ACKNOWLEDGED') {
+                            subBadge = '<span class="badge badge-success">DNBH đã tiếp nhận & phản hồi</span>';
+                        } else if (subSt === 'FAILED') {
+                            subBadge = '<span class="badge badge-danger">Gửi thất bại (Failed)</span>';
+                        } else if (subSt === 'PENDING') {
+                            subBadge = '<span class="badge badge-warning">Đang chờ gửi</span>';
+                        }
+
+                        return `
+                            <div class="outbound-submission-card">
+                                <div class="outbound-submission-header">
+                                    <div>
+                                        <strong>Lượt gửi #${escapeHtml(sub.AttemptNo || 1)} (Outbound)</strong>
+                                        ${sub.InsurerClaimRef ? `<span class="code-pill" style="margin-inline-start: 6px;">${escapeHtml(sub.InsurerClaimRef)}</span>` : ''}
+                                    </div>
+                                    ${subBadge}
+                                </div>
+                                <div class="text-muted" style="font-size: 12px;">
+                                    Thời điểm gửi: <strong>${formatDate(sub.SubmittedAt, true)}</strong>
+                                    ${sub.CallbackReceivedAt ? ` · Nhận phản hồi: <strong>${formatDate(sub.CallbackReceivedAt, true)}</strong>` : ''}
+                                </div>
+                                ${sub.ErrorMessage ? `<div class="text-danger" style="font-size: 12px;">Lỗi kỹ thuật: ${escapeHtml(sub.ErrorMessage)}</div>` : ''}
+                            </div>
+                        `;
+                    })
+                    .join('');
+            }
         }
 
         // Cảnh báo nổi bật phía trên nếu có yêu cầu bổ sung đang mở (Open)
@@ -1540,11 +1687,10 @@
                 respContainer.innerHTML = `
                     <div class="insurer-response-card">
                         <div class="text-muted">
-                            ${
-                                claim.InsurerClaimRef
-                                    ? `Đã gửi hồ sơ sang DNBH (Mã tham chiếu: <strong>${escapeHtml(claim.InsurerClaimRef)}</strong>), hiện đang chờ kết quả phản hồi thẩm định (Inbound).`
-                                    : 'Chưa có phản hồi từ DNBH (hồ sơ cần được Tiền kiểm và Gửi DNBH trước khi nhận phán quyết).'
-                            }
+                            ${claim.InsurerClaimRef
+                        ? `Đã gửi hồ sơ sang DNBH (Mã tham chiếu: <strong>${escapeHtml(claim.InsurerClaimRef)}</strong>), hiện đang chờ kết quả phản hồi thẩm định (Inbound).`
+                        : 'Chưa có phản hồi từ DNBH (hồ sơ cần được Tiền kiểm và Gửi DNBH trước khi nhận phán quyết).'
+                    }
                         </div>
                     </div>
                 `;
@@ -1568,11 +1714,10 @@
                                 <div class="insurer-response-header">
                                     <div>
                                         ${badgeHtml}
-                                        ${
-                                            ir.InsurerClaimRef
-                                                ? `<span class="code-pill" style="margin-inline-start: 4px;">${escapeHtml(ir.InsurerClaimRef)}</span>`
-                                                : ''
-                                        }
+                                        ${ir.InsurerClaimRef
+                                ? `<span class="code-pill" style="margin-inline-start: 4px;">${escapeHtml(ir.InsurerClaimRef)}</span>`
+                                : ''
+                            }
                                     </div>
                                     <span class="text-muted" style="font-size: 11.5px;">${formatDate(ir.ReceivedAt, true)}</span>
                                 </div>
@@ -1605,8 +1750,8 @@
                         const stBadge = isResolved
                             ? '<span class="badge badge-success">Đã bổ sung</span>'
                             : isExpired
-                              ? '<span class="badge badge-danger">Quá hạn</span>'
-                              : '<span class="badge badge-warning">Đang chờ bổ sung</span>';
+                                ? '<span class="badge badge-danger">Quá hạn</span>'
+                                : '<span class="badge badge-warning">Đang chờ bổ sung</span>';
 
                         return `
                             <div class="info-request-item ${isResolved ? 'resolved' : ''}">
@@ -1745,43 +1890,252 @@
     }
 
     /**
-     * Mở hộp thoại ghi nhận kết quả phản hồi thẩm định từ DNBH (Inbound)
+     * Đồng bộ ẩn/hiện bảng đối soát khoản mục chi phí và khung yêu cầu bổ sung trong hộp thoại xác nhận kết quả DNBH
+     */
+    function syncDecisionDialogSections() {
+        try {
+            const decisionSelect = document.getElementById('decision-status-select');
+            const expensesSection = document.getElementById('decision-expenses-section');
+            const infoReqSection = document.getElementById('decision-inforequest-section');
+            const decision = decisionSelect ? decisionSelect.value : 'APPROVED';
+
+            const isNeedInfo = decision === 'NEED_MORE_INFO';
+            if (expensesSection) expensesSection.classList.toggle('hidden', isNeedInfo);
+            if (infoReqSection) infoReqSection.classList.toggle('hidden', !isNeedInfo);
+
+            if (decision === 'APPROVED') {
+                applyDecisionQuickFill(1, false);
+            } else if (decision === 'REJECTED') {
+                applyDecisionQuickFill(0, false);
+            } else if (!isNeedInfo) {
+                recalculateDecisionTotals();
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi đồng bộ khung xác nhận phản hồi DNBH:', error.message);
+        }
+    }
+
+    /**
+     * Điền nhanh tỷ lệ duyệt chi trả (100% / 80% / 0%) cho tất cả các khoản mục trong bảng đối soát DNBH
+     * @param {number} ratio Tỷ lệ phê duyệt (1, 0.8, 0)
+     * @param {boolean} [syncSelect=true] Có tự động cập nhật dropdown quyết định hay không
+     */
+    function applyDecisionQuickFill(ratio, syncSelect = true) {
+        try {
+            const rows = document.querySelectorAll('#decision-expenses-tbody tr[data-expense-id]');
+            rows.forEach((row) => {
+                const reqAmt = Number(row.getAttribute('data-requested-amount') || 0);
+                const computed = Math.round((reqAmt * ratio) / 1000) * 1000;
+                const clamped = Math.min(reqAmt, Math.max(0, ratio === 1 ? reqAmt : ratio === 0 ? 0 : computed));
+
+                const eligInput = row.querySelector('.decision-exp-eligible');
+                const appInput = row.querySelector('.decision-exp-approved');
+                const reasonInput = row.querySelector('.decision-exp-reason');
+
+                if (eligInput) eligInput.value = String(ratio === 0 ? 0 : reqAmt);
+                if (appInput) appInput.value = String(clamped);
+                if (reasonInput && !reasonInput.value.trim()) {
+                    if (ratio === 1) reasonInput.value = 'Được DNBH phê duyệt chi trả 100%';
+                    else if (ratio === 0) reasonInput.value = 'Bị DNBH từ chối chi trả';
+                    else reasonInput.value = `DNBH duyệt chi trả ${Math.round(ratio * 100)}% theo điều khoản đồng chi trả`;
+                }
+            });
+
+            if (syncSelect) {
+                const decisionSelect = document.getElementById('decision-status-select');
+                if (decisionSelect) {
+                    if (ratio === 1) decisionSelect.value = 'APPROVED';
+                    else if (ratio === 0) decisionSelect.value = 'REJECTED';
+                    else decisionSelect.value = 'PARTIALLY_APPROVED';
+                }
+            }
+
+            recalculateDecisionTotals();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi điền nhanh tỷ lệ duyệt chi phí:', error.message);
+        }
+    }
+
+    /**
+     * Tính toán lại tự động tiền từ chối của từng dòng và tổng số tiền đối soát trong hộp thoại xác nhận DNBH
+     */
+    function recalculateDecisionTotals() {
+        try {
+            const rows = document.querySelectorAll('#decision-expenses-tbody tr[data-expense-id]');
+            let sumReq = 0;
+            let sumElig = 0;
+            let sumApp = 0;
+            let sumRej = 0;
+
+            rows.forEach((row) => {
+                const reqAmt = Number(row.getAttribute('data-requested-amount') || 0);
+                const eligInput = row.querySelector('.decision-exp-eligible');
+                const appInput = row.querySelector('.decision-exp-approved');
+                const rejCell = row.querySelector('.decision-exp-rejected-display');
+
+                const eligAmt = Math.max(0, Number(eligInput ? eligInput.value : 0) || 0);
+                const appAmt = Math.max(0, Number(appInput ? appInput.value : 0) || 0);
+                const rejAmt = Math.max(0, reqAmt - appAmt);
+
+                if (rejCell) {
+                    rejCell.textContent = formatCurrency(rejAmt);
+                    rejCell.classList.toggle('text-danger', rejAmt > 0);
+                }
+
+                sumReq += reqAmt;
+                sumElig += eligAmt;
+                sumApp += appAmt;
+                sumRej += rejAmt;
+            });
+
+            const setText = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val;
+            };
+            setText('decision-sum-requested', formatCurrency(sumReq));
+            setText('decision-sum-eligible', formatCurrency(sumElig));
+            setText('decision-sum-approved', formatCurrency(sumApp));
+            setText('decision-sum-rejected', formatCurrency(sumRej));
+
+            const hiddenApprovedInput = document.getElementById('decision-approved-amount');
+            if (hiddenApprovedInput) {
+                hiddenApprovedInput.value = String(sumApp);
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tính tổng đối soát khoản mục chi phí:', error.message);
+        }
+    }
+
+    /**
+     * Mở hộp thoại xác nhận thông tin kết quả phản hồi thẩm định từ DNBH (Inbound)
      */
     function openInsurerDecisionDialog() {
         try {
             if (!hasPermission('ASSESS_CLAIMS')) {
-                showToast('Tài khoản của bạn không có quyền ghi nhận kết quả thẩm định từ DNBH.', 'error');
+                showToast('Tài khoản của bạn không có quyền xác nhận kết quả thẩm định từ DNBH.', 'error');
                 return;
             }
             const dialog = document.getElementById('insurer-decision-dialog');
             const noticeEl = document.getElementById('insurer-decision-dialog-notice');
+            const refInput = document.getElementById('decision-insurer-ref');
+            const decisionSelect = document.getElementById('decision-status-select');
+            const dueDateInput = document.getElementById('decision-due-date');
+            const noteInput = document.getElementById('decision-note-input');
+            const expTbody = document.getElementById('decision-expenses-tbody');
             if (!dialog) return;
 
             const detail = AppState.selectedClaimDetail || {};
             const claim = detail.claim || {};
             const insurer = detail.insurer || {};
+            const expenses = Array.isArray(detail.expenses) ? detail.expenses : [];
+            const submissions = Array.isArray(detail.claimSubmissions) ? detail.claimSubmissions : [];
+            const latestSub = submissions[0] || null;
             const normStatus = String(claim.ClaimStatus || 'Received');
-            const hasRef = Boolean(claim.InsurerClaimRef);
+            const activeRef = claim.InsurerClaimRef || (latestSub && latestSub.InsurerClaimRef) || '';
+            const hasRef = Boolean(activeRef);
             const insurerName = escapeHtml(insurer.InsurerName || claim.InsurerName || 'Doanh nghiệp bảo hiểm');
 
             if (noticeEl) {
                 if (hasRef || normStatus === 'SubmittedToInsurer') {
-                    noticeEl.innerHTML = `Đang ghi nhận kết quả phản hồi (Inbound) từ <strong>${insurerName}</strong> cho lượt gửi mã tham chiếu <code>${escapeHtml(claim.InsurerClaimRef || claim.ClaimID)}</code>.`;
+                    noticeEl.innerHTML = `Đang xác nhận thông tin phản hồi (Inbound) từ <strong>${insurerName}</strong> cho lượt gửi mã tham chiếu <code>${escapeHtml(activeRef || claim.ClaimID)}</code>.`;
                 } else {
-                    noticeEl.innerHTML = `<strong>Lưu ý quy trình:</strong> Hồ sơ này hiện ở trạng thái <strong>${escapeHtml(normStatus)}</strong> (chưa bấm <em>Gửi DNBH</em>). Nếu lưu phản hồi ngay, hệ thống sẽ tự động khởi tạo bản ghi gửi và cập nhật luôn phán quyết từ <strong>${insurerName}</strong>.`;
+                    noticeEl.innerHTML = `<strong>Lưu ý quy trình:</strong> Hồ sơ này hiện ở trạng thái <strong>${escapeHtml(normStatus)}</strong> (chưa bấm <em>Gửi DNBH</em>). Nếu xác nhận kết quả ngay, hệ thống sẽ tự động khởi tạo bản ghi gửi và cập nhật phán quyết từ <strong>${insurerName}</strong>.`;
                 }
             }
+
+            if (refInput) {
+                refInput.value = activeRef;
+            }
+
+            if (dueDateInput) {
+                const defaultDue = new Date();
+                defaultDue.setDate(defaultDue.getDate() + 14);
+                dueDateInput.value = defaultDue.toISOString().slice(0, 10);
+            }
+
+            if (decisionSelect) {
+                if (normStatus === 'PartiallyApproved') decisionSelect.value = 'PARTIALLY_APPROVED';
+                else if (normStatus === 'Rejected') decisionSelect.value = 'REJECTED';
+                else if (normStatus === 'NeedMoreInfo') decisionSelect.value = 'NEED_MORE_INFO';
+                else decisionSelect.value = 'APPROVED';
+            }
+
+            if (noteInput) {
+                noteInput.value = '';
+            }
+
+            // Render bảng đối soát chi tiết các khoản mục chi phí (ClaimExpense)
+            if (expTbody) {
+                if (expenses.length === 0) {
+                    expTbody.innerHTML = `
+                        <tr>
+                            <td colspan="6" class="text-center text-muted">Hồ sơ không có khoản mục chi phí chi tiết.</td>
+                        </tr>
+                    `;
+                } else {
+                    expTbody.innerHTML = expenses
+                        .map((ex) => {
+                            const expId = escapeHtml(ex.ExpenseID || '');
+                            const reqAmt = Number(ex.RequestedAmount || 0);
+                            const initElig =
+                                ex.EligibleAmount !== null && ex.EligibleAmount !== undefined
+                                    ? Number(ex.EligibleAmount)
+                                    : reqAmt;
+                            const initApp =
+                                ex.ApprovedAmount !== null && ex.ApprovedAmount !== undefined
+                                    ? Number(ex.ApprovedAmount)
+                                    : reqAmt;
+                            const initRej = Math.max(0, reqAmt - initApp);
+                            const initReason =
+                                ex.Reason && !String(ex.Reason).includes('chờ phân công')
+                                    ? ex.Reason
+                                    : '';
+
+                            return `
+                                <tr data-expense-id="${expId}" data-requested-amount="${reqAmt}">
+                                    <td>
+                                        <div><strong>${escapeHtml(ex.ExpenseType || '-')}</strong></div>
+                                        <div class="text-muted" style="font-size: 11.5px;">${expId} · ${escapeHtml(formatBenefitLabel(ex.BenefitCode))}</div>
+                                    </td>
+                                    <td class="text-right highlight-amount">${formatCurrency(reqAmt)}</td>
+                                    <td>
+                                        <input type="number" class="form-input text-right decision-exp-eligible"
+                                            min="0" max="${reqAmt}" step="1000" value="${initElig}"
+                                            aria-label="Tiền hợp lệ cho ${escapeHtml(ex.ExpenseType || expId)}" />
+                                    </td>
+                                    <td>
+                                        <input type="number" class="form-input text-right decision-exp-approved"
+                                            min="0" max="${reqAmt}" step="1000" value="${initApp}"
+                                            aria-label="Tiền được duyệt cho ${escapeHtml(ex.ExpenseType || expId)}" />
+                                    </td>
+                                    <td class="text-right">
+                                        <span class="decision-exp-rejected-display ${initRej > 0 ? 'text-danger' : ''}">${formatCurrency(initRej)}</span>
+                                    </td>
+                                    <td>
+                                        <input type="text" class="form-input decision-exp-reason"
+                                            value="${escapeHtml(initReason)}"
+                                            placeholder="Lý do duyệt / từ chối..." />
+                                    </td>
+                                </tr>
+                            `;
+                        })
+                        .join('');
+                }
+            }
+
+            syncDecisionDialogSections();
+            recalculateDecisionTotals();
 
             if (!dialog.open) {
                 dialog.showModal();
             }
         } catch (error) {
-            console.error('[PortalApp] Lỗi khi mở hộp thoại ghi nhận phán quyết DNBH:', error.message);
+            console.error('[PortalApp] Lỗi khi mở hộp thoại xác nhận phán quyết DNBH:', error.message);
         }
     }
 
     /**
-     * Ghi nhận phán quyết bồi thường từ Doanh nghiệp bảo hiểm (Approved / Rejected / NeedMoreInfo)
+     * Xác nhận và lưu phán quyết bồi thường từ Doanh nghiệp bảo hiểm (Approved / PartiallyApproved / Rejected / NeedMoreInfo)
      */
     async function handleRecordInsurerDecision() {
         try {
@@ -1793,18 +2147,76 @@
             if (!claimId) return;
 
             const decisionSelect = document.getElementById('decision-status-select');
+            const refInput = document.getElementById('decision-insurer-ref');
+            const dueDateInput = document.getElementById('decision-due-date');
             const approvedAmtInput = document.getElementById('decision-approved-amount');
             const noteInput = document.getElementById('decision-note-input');
 
             const decision = decisionSelect ? decisionSelect.value : 'APPROVED';
-            const approvedAmount = approvedAmtInput ? Number(approvedAmtInput.value || 0) : 0;
+            const insurerClaimRef = refInput ? refInput.value.trim() : '';
+            const dueDate = dueDateInput ? dueDateInput.value : '';
             const note = noteInput ? noteInput.value.trim() : '';
+
+            if (decision === 'NEED_MORE_INFO' && !note) {
+                showToast('Vui lòng nhập nội dung chứng từ / thông tin mà DNBH yêu cầu bổ sung.', 'warning');
+                noteInput?.focus();
+                return;
+            }
+
+            if (decision === 'REJECTED' && !note) {
+                showToast('Vui lòng nhập lý do DNBH từ chối bồi thường.', 'warning');
+                noteInput?.focus();
+                return;
+            }
+
+            // Thu thập dữ liệu đối soát từng khoản mục chi phí (nếu không phải Yêu cầu bổ sung)
+            const expensesPayload = [];
+            let totalApproved = 0;
+
+            if (decision !== 'NEED_MORE_INFO') {
+                const rows = document.querySelectorAll('#decision-expenses-tbody tr[data-expense-id]');
+                for (const row of rows) {
+                    const expenseId = row.getAttribute('data-expense-id');
+                    const reqAmt = Number(row.getAttribute('data-requested-amount') || 0);
+                    const eligAmt = Number(row.querySelector('.decision-exp-eligible')?.value || 0);
+                    const appAmt = Number(row.querySelector('.decision-exp-approved')?.value || 0);
+                    const expReason = row.querySelector('.decision-exp-reason')?.value.trim() || '';
+
+                    if (appAmt < 0 || appAmt > reqAmt) {
+                        showToast(`Số tiền được duyệt của khoản mục ${expenseId} phải nằm trong khoảng 0 đến ${formatCurrency(reqAmt)}.`, 'warning');
+                        return;
+                    }
+                    if (eligAmt < 0 || eligAmt > reqAmt) {
+                        showToast(`Số tiền hợp lệ của khoản mục ${expenseId} phải nằm trong khoảng 0 đến ${formatCurrency(reqAmt)}.`, 'warning');
+                        return;
+                    }
+
+                    totalApproved += appAmt;
+                    expensesPayload.push({
+                        expenseId,
+                        eligibleAmount: eligAmt,
+                        approvedAmount: appAmt,
+                        rejectedAmount: Math.max(0, reqAmt - appAmt),
+                        reason: expReason
+                    });
+                }
+            }
+
+            const approvedAmount =
+                expensesPayload.length > 0
+                    ? totalApproved
+                    : approvedAmtInput
+                        ? Number(approvedAmtInput.value || 0)
+                        : 0;
 
             const res = await window.PortalAPI.recordInsurerDecision(claimId, {
                 decision,
+                insurerClaimRef,
+                dueDate: decision === 'NEED_MORE_INFO' ? dueDate : undefined,
                 approvedAmount,
                 reason: note,
-                note
+                note,
+                expenses: expensesPayload
             });
 
             const dialog = document.getElementById('insurer-decision-dialog');
@@ -1812,14 +2224,14 @@
                 dialog.close();
             }
 
-            showToast(res.message || 'Đã lưu phán quyết từ DNBH thành công!', 'success');
+            showToast(res.message || 'Đã xác nhận và lưu kết quả thẩm định từ DNBH thành công!', 'success');
             if (noteInput) noteInput.value = '';
 
             await openClaimDetailModal(claimId);
             await loadClaimsList();
             await loadDashboard();
         } catch (error) {
-            console.error('[PortalApp] Lỗi khi ghi nhận phán quyết DNBH:', error.message);
+            console.error('[PortalApp] Lỗi khi xác nhận phán quyết DNBH:', error.message);
             showToast(`Lỗi lưu phán quyết DNBH: ${error.message}`, 'error');
         }
     }
@@ -1908,6 +2320,123 @@
     }
 
     /**
+     * Đồng bộ huy hiệu trạng thái và các nút xác thực chứng từ trong hộp thoại xem trước
+     * @param {Object} doc Bản ghi metadata của chứng từ đang xem
+     */
+    function syncDocumentPreviewVerifyUI(doc = {}) {
+        try {
+            const verifyBadge = document.getElementById('doc-preview-verify-badge');
+            const verifyGroup = document.getElementById('doc-preview-verify-actions');
+            const btnVerify = document.getElementById('btn-doc-preview-verify');
+            const btnReject = document.getElementById('btn-doc-preview-reject');
+            const btnReset = document.getElementById('btn-doc-preview-reset');
+
+            const status = String(doc.VerificationStatus || 'PENDING').toUpperCase();
+            const isVerified = status === 'VERIFIED';
+            const isRejected = status === 'REJECTED';
+            const canAssess = hasPermission('ASSESS_CLAIMS');
+
+            if (verifyBadge) {
+                verifyBadge.classList.remove('hidden', 'badge-success', 'badge-danger', 'badge-warning', 'badge-neutral');
+                if (isVerified) {
+                    verifyBadge.classList.add('badge-success');
+                    verifyBadge.textContent = 'Đã xác thực';
+                } else if (isRejected) {
+                    verifyBadge.classList.add('badge-danger');
+                    verifyBadge.textContent = 'Không hợp lệ';
+                } else {
+                    verifyBadge.classList.add('badge-warning');
+                    verifyBadge.textContent = 'Chờ xác minh';
+                }
+            }
+
+            if (verifyGroup) {
+                verifyGroup.classList.toggle('hidden', !canAssess);
+            }
+            if (btnVerify) btnVerify.classList.toggle('hidden', isVerified || isRejected);
+            if (btnReject) btnReject.classList.toggle('hidden', isVerified || isRejected);
+            if (btnReset) btnReset.classList.toggle('hidden', !isVerified && !isRejected);
+        } catch (error) {
+            console.warn('[PortalApp] Lỗi đồng bộ nút xác thực trong xem trước chứng từ:', error.message);
+        }
+    }
+
+    /**
+     * Nhân viên thẩm định xác thực / từ chối / đặt lại trạng thái một chứng từ đính kèm
+     * @param {string} claimId Mã hồ sơ bồi thường
+     * @param {string} documentId Mã chứng từ
+     * @param {'VERIFIED'|'REJECTED'|'PENDING'} status Trạng thái xác thực đích
+     */
+    async function handleVerifyDocument(claimId, documentId, status) {
+        try {
+            if (!hasPermission('ASSESS_CLAIMS')) {
+                showToast('Tài khoản của bạn không có quyền xác thực chứng từ.', 'error');
+                return;
+            }
+            if (!claimId || !documentId) return;
+
+            let note = '';
+            if (status === 'REJECTED') {
+                const input = window.prompt(
+                    `Nhập lý do từ chối chứng từ ${documentId} (VD: Ảnh mờ, thiếu mã số thuế, sai ngày khám):`,
+                    ''
+                );
+                if (input === null) return; // Người dùng bấm Hủy
+                note = input.trim();
+                if (!note) {
+                    showToast('Vui lòng nhập lý do khi từ chối chứng từ không hợp lệ.', 'warning');
+                    return;
+                }
+            }
+
+            const res = await window.PortalAPI.verifyClaimDocument(claimId, documentId, { status, note });
+            showToast(
+                res.message || 'Đã cập nhật trạng thái xác thực chứng từ.',
+                status === 'REJECTED' ? 'warning' : 'success'
+            );
+
+            await openClaimDetailModal(claimId);
+
+            // Nếu hộp thoại xem trước đang mở đúng chứng từ vừa thao tác -> đồng bộ ngay huy hiệu & nút
+            const previewDialog = document.getElementById('document-preview-dialog');
+            if (
+                previewDialog &&
+                previewDialog.open &&
+                String(DocPreviewState.documentId || '').trim() === String(documentId).trim()
+            ) {
+                const docs = (AppState.selectedClaimDetail && AppState.selectedClaimDetail.documents) || [];
+                const freshDoc = docs.find((d) => String(d.DocumentID || '').trim() === String(documentId).trim()) || {};
+                syncDocumentPreviewVerifyUI(freshDoc);
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi xác thực chứng từ:', error.message);
+            showToast(`Không thể cập nhật trạng thái chứng từ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Xác thực đồng loạt tất cả các chứng từ đang chờ xác minh (PENDING) của hồ sơ hiện tại
+     * @param {string} claimId Mã hồ sơ bồi thường
+     */
+    async function handleVerifyAllDocuments(claimId) {
+        try {
+            if (!hasPermission('ASSESS_CLAIMS')) {
+                showToast('Tài khoản của bạn không có quyền xác thực chứng từ.', 'error');
+                return;
+            }
+            const targetId = claimId || AppState.selectedClaimId;
+            if (!targetId) return;
+
+            const res = await window.PortalAPI.verifyAllClaimDocuments(targetId);
+            showToast(res.message || 'Đã xác thực toàn bộ chứng từ đang chờ xác minh.', 'success');
+            await openClaimDetailModal(targetId);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi xác thực đồng loạt chứng từ:', error.message);
+            showToast(`Không thể xác thực đồng loạt chứng từ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
      * Mở hộp thoại xem trước hình ảnh chụp hoặc tài liệu PDF của chứng từ đính kèm
      * @param {string} claimId Mã hồ sơ bồi thường
      * @param {string} documentId Mã chứng từ cần xem
@@ -1939,6 +2468,7 @@
                 const sizeLabel = metaDoc.FileSize ? formatFileSize(metaDoc.FileSize) : '-';
                 metaEl.textContent = `${docTypeLabel} · Mã: ${documentId} · Dung lượng: ${sizeLabel}`;
             }
+            syncDocumentPreviewVerifyUI(metaDoc);
             if (sampleBadge) sampleBadge.classList.add('hidden');
             if (zoomControls) zoomControls.classList.add('hidden');
             bodyEl.innerHTML = '<div class="doc-preview-state text-muted">Đang tải nội dung chứng từ...</div>';
@@ -2307,11 +2837,10 @@
                         <td>${escapeHtml(p.ProviderType || '-')}</td>
                         <td>${escapeHtml(p.Phone || '-')}</td>
                         <td>
-                            ${
-                                isCashless
-                                    ? '<span class="badge badge-teal">Có bảo lãnh</span>'
-                                    : '<span class="badge badge-neutral">Trả sau</span>'
-                            }
+                            ${isCashless
+                        ? '<span class="badge badge-teal">Có bảo lãnh</span>'
+                        : '<span class="badge badge-neutral">Trả sau</span>'
+                    }
                         </td>
                         <td><span class="badge badge-active">${p.ProviderStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(p.ProviderStatus || 'Hoạt động')}</span></td>
                     </tr>
@@ -3576,6 +4105,15 @@
                     } else if (action === 'download-document') {
                         const docId = actionBtn.getAttribute('data-document-id');
                         if (claimId && docId) handleDownloadDocument(claimId, docId);
+                    } else if (action === 'verify-document') {
+                        const docId = actionBtn.getAttribute('data-document-id');
+                        if (claimId && docId) handleVerifyDocument(claimId, docId, 'VERIFIED');
+                    } else if (action === 'reject-document') {
+                        const docId = actionBtn.getAttribute('data-document-id');
+                        if (claimId && docId) handleVerifyDocument(claimId, docId, 'REJECTED');
+                    } else if (action === 'reset-document-verify') {
+                        const docId = actionBtn.getAttribute('data-document-id');
+                        if (claimId && docId) handleVerifyDocument(claimId, docId, 'PENDING');
                     } else if (action === 'validate-claim' && claimId) {
                         handleRunPrevalidation(claimId);
                     } else if (action === 'submit-insurer' && claimId) {
@@ -3631,8 +4169,31 @@
             document.getElementById('btn-submit-to-insurer')?.addEventListener('click', () => {
                 handleSubmitToInsurer(AppState.selectedClaimId);
             });
+            document.getElementById('btn-topbar-confirm-insurer')?.addEventListener('click', () => {
+                openInsurerDecisionDialog();
+            });
             document.getElementById('btn-open-insurer-decision-dialog')?.addEventListener('click', () => {
                 openInsurerDecisionDialog();
+            });
+            document.getElementById('decision-status-select')?.addEventListener('change', () => {
+                syncDecisionDialogSections();
+            });
+            document.getElementById('btn-decision-fill-full')?.addEventListener('click', () => {
+                applyDecisionQuickFill(1);
+            });
+            document.getElementById('btn-decision-fill-80')?.addEventListener('click', () => {
+                applyDecisionQuickFill(0.8);
+            });
+            document.getElementById('btn-decision-fill-zero')?.addEventListener('click', () => {
+                applyDecisionQuickFill(0);
+            });
+            document.getElementById('decision-expenses-tbody')?.addEventListener('input', (e) => {
+                if (
+                    e.target.classList.contains('decision-exp-approved') ||
+                    e.target.classList.contains('decision-exp-eligible')
+                ) {
+                    recalculateDecisionTotals();
+                }
             });
             document.getElementById('btn-cancel-insurer-decision')?.addEventListener('click', () => {
                 const dlg = document.getElementById('insurer-decision-dialog');
@@ -3696,6 +4257,24 @@
             document.getElementById('btn-doc-preview-download')?.addEventListener('click', () => {
                 if (DocPreviewState.claimId && DocPreviewState.documentId) {
                     handleDownloadDocument(DocPreviewState.claimId, DocPreviewState.documentId);
+                }
+            });
+            document.getElementById('btn-verify-all-documents')?.addEventListener('click', () => {
+                handleVerifyAllDocuments(AppState.selectedClaimId);
+            });
+            document.getElementById('btn-doc-preview-verify')?.addEventListener('click', () => {
+                if (DocPreviewState.claimId && DocPreviewState.documentId) {
+                    handleVerifyDocument(DocPreviewState.claimId, DocPreviewState.documentId, 'VERIFIED');
+                }
+            });
+            document.getElementById('btn-doc-preview-reject')?.addEventListener('click', () => {
+                if (DocPreviewState.claimId && DocPreviewState.documentId) {
+                    handleVerifyDocument(DocPreviewState.claimId, DocPreviewState.documentId, 'REJECTED');
+                }
+            });
+            document.getElementById('btn-doc-preview-reset')?.addEventListener('click', () => {
+                if (DocPreviewState.claimId && DocPreviewState.documentId) {
+                    handleVerifyDocument(DocPreviewState.claimId, DocPreviewState.documentId, 'PENDING');
                 }
             });
 

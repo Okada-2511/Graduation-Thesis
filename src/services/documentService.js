@@ -197,10 +197,248 @@ async function getClaimDocumentContent(claimId, documentId) {
     }
 }
 
+/**
+ * Cập nhật trạng thái xác thực chứng từ đính kèm (VERIFIED / REJECTED / PENDING) bởi nhân viên thẩm định
+ * Đồng thời ghi nhật ký truy vết (Audit Log) vào bảng ClaimHistory
+ * @param {string} claimId Mã hồ sơ bồi thường
+ * @param {string} documentId Mã chứng từ cần xác thực
+ * @param {Object} [options={}] Tùy chọn ({ status, employeeId, note })
+ * @returns {Promise<Object>} Thông tin chứng từ sau khi cập nhật
+ */
+async function verifyClaimDocument(claimId, documentId, options = {}) {
+    const rawStatus = String(options.status || 'VERIFIED').trim().toUpperCase();
+    const allowedStatuses = new Set(['VERIFIED', 'REJECTED', 'PENDING']);
+    if (!allowedStatuses.has(rawStatus)) {
+        const err = new Error(`Trạng thái xác thực không hợp lệ: ${rawStatus}. Chỉ chấp nhận VERIFIED, REJECTED hoặc PENDING.`);
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const inputEmployeeId = String(options.employeeId || '').trim();
+    const note = String(options.note || '').trim();
+
+    let client = null;
+    try {
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        // 1. Kiểm tra tồn tại chứng từ thuộc đúng hồ sơ
+        const docRes = await client.query(
+            `SELECT d.*, c.ClaimStatus
+             FROM ClaimDocument d
+             JOIN Claim c ON d.claim_id = c.claim_id
+             WHERE TRIM(d.claim_id) = TRIM($1) AND TRIM(d.document_id) = TRIM($2)
+             FOR UPDATE OF d;`,
+            [claimId, documentId]
+        );
+
+        if (docRes.rows.length === 0) {
+            const notFoundErr = new Error(`Không tìm thấy chứng từ ${documentId} thuộc hồ sơ ${claimId}.`);
+            notFoundErr.statusCode = 404;
+            throw notFoundErr;
+        }
+
+        const docRow = docRes.rows[0];
+        const currentClaimStatus = docRow.claimstatus || 'Received';
+        const docType = docRow.documenttype || 'OTHER';
+        const docIdTrimmed = String(docRow.document_id || documentId).trim();
+        const claimIdTrimmed = String(docRow.claim_id || claimId).trim();
+
+        // 2. Xác thực mã nhân viên tồn tại trong bảng Employee (đảm bảo toàn vẹn khóa ngoại VerifiedBy)
+        let verifiedById = null;
+        let verifiedByName = null;
+        if (rawStatus !== 'PENDING' && inputEmployeeId) {
+            const empRes = await client.query(
+                `SELECT employee_id, FullName FROM Employee WHERE TRIM(employee_id) = TRIM($1) LIMIT 1;`,
+                [inputEmployeeId]
+            );
+            if (empRes.rows.length > 0) {
+                verifiedById = String(empRes.rows[0].employee_id).trim();
+                verifiedByName = empRes.rows[0].fullname || null;
+            }
+        }
+
+        // 3. Cập nhật bảng ClaimDocument
+        let updatedRes;
+        if (rawStatus === 'PENDING') {
+            updatedRes = await client.query(
+                `UPDATE ClaimDocument
+                 SET VerificationStatus = 'PENDING',
+                     VerifiedBy = NULL,
+                     VerifiedAt = NULL
+                 WHERE TRIM(claim_id) = TRIM($1) AND TRIM(document_id) = TRIM($2)
+                 RETURNING *;`,
+                [claimIdTrimmed, docIdTrimmed]
+            );
+        } else {
+            updatedRes = await client.query(
+                `UPDATE ClaimDocument
+                 SET VerificationStatus = $1,
+                     VerifiedBy = $2,
+                     VerifiedAt = CURRENT_TIMESTAMP
+                 WHERE TRIM(claim_id) = TRIM($3) AND TRIM(document_id) = TRIM($4)
+                 RETURNING *;`,
+                [rawStatus, verifiedById, claimIdTrimmed, docIdTrimmed]
+            );
+        }
+
+        // 4. Ghi nhật ký truy vết (Audit Log) vào bảng ClaimHistory
+        const hisMaxRes = await client.query(
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
+             FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
+        );
+        const nextHisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
+        const actionLabel =
+            rawStatus === 'VERIFIED'
+                ? 'Xác thực hợp lệ'
+                : rawStatus === 'REJECTED'
+                  ? 'Từ chối (không hợp lệ)'
+                  : 'Đặt lại chờ xác minh';
+        const historyNote = note
+            ? `${actionLabel} chứng từ ${docIdTrimmed} (${docType}): ${note}`
+            : `${actionLabel} chứng từ ${docIdTrimmed} (${docType})`;
+
+        await client.query(
+            `INSERT INTO ClaimHistory (
+                history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+            ) VALUES ($1, $2, 'Employee', $3, $4, $4, $5, CURRENT_TIMESTAMP);`,
+            [nextHisId, claimIdTrimmed, verifiedById || inputEmployeeId || 'System', currentClaimStatus, historyNote.slice(0, 255)]
+        );
+
+        await client.query('COMMIT');
+
+        const updatedDoc = updatedRes.rows[0];
+        return {
+            DocumentID: String(updatedDoc.document_id || docIdTrimmed).trim(),
+            ClaimID: String(updatedDoc.claim_id || claimIdTrimmed).trim(),
+            DocumentType: updatedDoc.documenttype,
+            VerificationStatus: updatedDoc.verificationstatus,
+            VerifiedBy: updatedDoc.verifiedby ? String(updatedDoc.verifiedby).trim() : null,
+            VerifiedByName: verifiedByName,
+            VerifiedAt: updatedDoc.verifiedat,
+            message:
+                rawStatus === 'VERIFIED'
+                    ? `Đã xác thực chứng từ ${docIdTrimmed} thành công.`
+                    : rawStatus === 'REJECTED'
+                      ? `Đã đánh dấu chứng từ ${docIdTrimmed} không hợp lệ.`
+                      : `Đã đặt lại chứng từ ${docIdTrimmed} về trạng thái chờ xác minh.`
+        };
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi khi ROLLBACK giao dịch xác thực chứng từ:', rbErr.message);
+            }
+        }
+        console.error('Lỗi khi cập nhật trạng thái xác thực chứng từ:', error.message);
+        throw error;
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+}
+
+/**
+ * Xác thực đồng loạt toàn bộ chứng từ đang chờ xác minh (PENDING) của một hồ sơ bồi thường
+ * @param {string} claimId Mã hồ sơ bồi thường
+ * @param {string} [employeeId] Mã nhân viên thực hiện xác thực
+ * @returns {Promise<Object>} Kết quả số lượng chứng từ đã xác thực
+ */
+async function verifyAllPendingDocuments(claimId, employeeId = '') {
+    const inputEmployeeId = String(employeeId || '').trim();
+    let client = null;
+    try {
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        const claimRes = await client.query(
+            `SELECT claim_id, ClaimStatus FROM Claim WHERE TRIM(claim_id) = TRIM($1) LIMIT 1;`,
+            [claimId]
+        );
+        if (claimRes.rows.length === 0) {
+            const notFoundErr = new Error(`Không tìm thấy hồ sơ bồi thường với mã ${claimId}.`);
+            notFoundErr.statusCode = 404;
+            throw notFoundErr;
+        }
+        const claimIdTrimmed = String(claimRes.rows[0].claim_id).trim();
+        const currentClaimStatus = claimRes.rows[0].claimstatus || 'Received';
+
+        let verifiedById = null;
+        if (inputEmployeeId) {
+            const empRes = await client.query(
+                `SELECT employee_id FROM Employee WHERE TRIM(employee_id) = TRIM($1) LIMIT 1;`,
+                [inputEmployeeId]
+            );
+            if (empRes.rows.length > 0) {
+                verifiedById = String(empRes.rows[0].employee_id).trim();
+            }
+        }
+
+        const updatedRes = await client.query(
+            `UPDATE ClaimDocument
+             SET VerificationStatus = 'VERIFIED',
+                 VerifiedBy = $1,
+                 VerifiedAt = CURRENT_TIMESTAMP
+             WHERE TRIM(claim_id) = TRIM($2)
+               AND UPPER(VerificationStatus) = 'PENDING'
+             RETURNING document_id;`,
+            [verifiedById, claimIdTrimmed]
+        );
+
+        const documentIds = updatedRes.rows.map((r) => String(r.document_id).trim());
+
+        if (documentIds.length > 0) {
+            const hisMaxRes = await client.query(
+                `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
+                 FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
+            );
+            const nextHisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
+            const historyNote = `Xác thực đồng loạt ${documentIds.length} chứng từ (${documentIds.join(', ')}) đạt yêu cầu hợp lệ`;
+
+            await client.query(
+                `INSERT INTO ClaimHistory (
+                    history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+                ) VALUES ($1, $2, 'Employee', $3, $4, $4, $5, CURRENT_TIMESTAMP);`,
+                [nextHisId, claimIdTrimmed, verifiedById || inputEmployeeId || 'System', currentClaimStatus, historyNote.slice(0, 255)]
+            );
+        }
+
+        await client.query('COMMIT');
+
+        return {
+            claimId: claimIdTrimmed,
+            updatedCount: documentIds.length,
+            documentIds,
+            message:
+                documentIds.length > 0
+                    ? `Đã xác thực thành công ${documentIds.length} chứng từ đang chờ xác minh.`
+                    : 'Không có chứng từ nào đang ở trạng thái chờ xác minh.'
+        };
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi khi ROLLBACK giao dịch xác thực đồng loạt chứng từ:', rbErr.message);
+            }
+        }
+        console.error('Lỗi khi xác thực đồng loạt chứng từ:', error.message);
+        throw error;
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+}
+
 module.exports = {
     calculateSHA256,
     checkDuplicateDocument,
     saveClaimDocument,
-    getClaimDocumentContent
+    getClaimDocumentContent,
+    verifyClaimDocument,
+    verifyAllPendingDocuments
 };
 

@@ -135,6 +135,33 @@ async function getClaimDetails(claimId) {
             console.warn('Cảnh báo khi truy vấn InsurerResponse:', respErr.message);
         }
 
+        // 8. Lấy danh sách lịch sử các lượt gửi hồ sơ sang DNBH (ClaimSubmission - Outbound)
+        let claimSubmissions = [];
+        try {
+            const subSql = `
+                SELECT *
+                FROM ClaimSubmission
+                WHERE claim_id = $1
+                ORDER BY AttemptNo DESC, submission_id DESC;
+            `;
+            const subRes = await db.query(subSql, [claimId]);
+            claimSubmissions = subRes.rows.map(r => ({
+                SubmissionID: r.submission_id || r.submissionid,
+                ClaimID: (r.claim_id || r.claimid || '').trim(),
+                InsurerID: (r.insurer_id || r.insurerid || '').trim(),
+                InsurerClaimRef: r.insurerclaimref,
+                IdempotencyKey: r.idempotencykey,
+                AttemptNo: Number(r.attemptno || 1),
+                SubmissionStatus: r.submissionstatus,
+                SubmittedAt: r.submittedat,
+                NextRetryAt: r.nextretryat,
+                CallbackReceivedAt: r.callbackreceivedat,
+                ErrorMessage: r.errormessage
+            }));
+        } catch (subErr) {
+            console.warn('Cảnh báo khi truy vấn ClaimSubmission:', subErr.message);
+        }
+
         const primaryMed = medResult.rows[0] || null;
 
         return {
@@ -234,7 +261,8 @@ async function getClaimDetails(claimId) {
                 ChangedAt: r.changedat
             })),
             infoRequests,
-            insurerResponses
+            insurerResponses,
+            claimSubmissions
         };
 
     } catch (error) {
@@ -259,7 +287,7 @@ async function validateAndUpdateClaimStatus(claimId, actorId = 'System') {
 
         // Chạy engine tiền kiểm tra sơ bộ
         const validationResult = validateClaimBeforeDispatch(claimData);
-        const newStatus = validationResult.suggestedNextStatus;
+        const newStatus = validationResult.isValid ? 'PreValidationOk' : 'NeedMoreInfo';
         const oldStatus = claimData.claim.ClaimStatus;
 
         // Chỉ cập nhật DB nếu trạng thái có sự thay đổi

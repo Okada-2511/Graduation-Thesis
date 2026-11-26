@@ -216,5 +216,78 @@ router.get('/:id/documents/:documentId/content', optionalAuthenticate, async (re
     }
 });
 
+/**
+ * PATCH /api/claims/:id/documents/:documentId/verify
+ * Nhân viên thẩm định xác thực (VERIFIED), từ chối (REJECTED) hoặc đặt lại (PENDING) chứng từ đính kèm
+ * Phân quyền: Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
+ */
+router.patch('/:id/documents/:documentId/verify', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
+    try {
+        const claimId = req.params.id;
+        const documentId = req.params.documentId;
+        const body = req.body || {};
+        const employeeId =
+            body.employeeId ||
+            body.actorId ||
+            (req.user && (req.user.EmployeeID || req.user.employee_id)) ||
+            'EMP003';
+
+        const result = await documentService.verifyClaimDocument(claimId, documentId, {
+            status: body.status || body.verificationStatus || 'VERIFIED',
+            employeeId,
+            note: body.note || body.reason || ''
+        });
+
+        return res.json({
+            success: true,
+            message: result.message,
+            data: result
+        });
+    } catch (error) {
+        console.error('Lỗi tại endpoint PATCH /api/claims/:id/documents/:documentId/verify:', error.message);
+        if (error.statusCode === 400 || error.statusCode === 404) {
+            return res.status(error.statusCode).json({
+                success: false,
+                error: { message: error.message }
+            });
+        }
+        next(error);
+    }
+});
+
+/**
+ * POST /api/claims/:id/documents/verify-all
+ * Nhân viên thẩm định xác thực đồng loạt toàn bộ chứng từ đang chờ xác minh (PENDING) của hồ sơ
+ * Phân quyền: Quản trị viên (ROL001) và Chuyên viên thẩm định (ROL003, ROL004)
+ */
+router.post('/:id/documents/verify-all', optionalAuthenticate, authorizeRoles('ROL001', 'ROL003', 'ROL004'), async (req, res, next) => {
+    try {
+        const claimId = req.params.id;
+        const body = req.body || {};
+        const employeeId =
+            body.employeeId ||
+            body.actorId ||
+            (req.user && (req.user.EmployeeID || req.user.employee_id)) ||
+            'EMP003';
+
+        const result = await documentService.verifyAllPendingDocuments(claimId, employeeId);
+
+        return res.json({
+            success: true,
+            message: result.message,
+            data: result
+        });
+    } catch (error) {
+        console.error('Lỗi tại endpoint POST /api/claims/:id/documents/verify-all:', error.message);
+        if (error.statusCode === 404) {
+            return res.status(404).json({
+                success: false,
+                error: { message: error.message }
+            });
+        }
+        next(error);
+    }
+});
+
 module.exports = router;
 

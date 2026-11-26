@@ -187,6 +187,10 @@
             submissionstatus: 'SubmissionStatus',
             submittedat: 'SubmittedAt',
             attemptno: 'AttemptNo',
+            idempotencykey: 'IdempotencyKey',
+            nextretryat: 'NextRetryAt',
+            callbackreceivedat: 'CallbackReceivedAt',
+            errormessage: 'ErrorMessage',
             decision: 'Decision',
             receivedat: 'ReceivedAt'
         };
@@ -218,6 +222,7 @@
         const history = Array.isArray(rawData.history) ? rawData.history.map(normalizeRecord) : [];
         const infoRequests = Array.isArray(rawData.infoRequests) ? rawData.infoRequests.map(normalizeRecord) : [];
         const insurerResponses = Array.isArray(rawData.insurerResponses) ? rawData.insurerResponses.map(normalizeRecord) : [];
+        const claimSubmissions = Array.isArray(rawData.claimSubmissions) ? rawData.claimSubmissions.map(normalizeRecord) : [];
 
         return {
             ...rawData,
@@ -230,7 +235,8 @@
             documents,
             history,
             infoRequests,
-            insurerResponses
+            insurerResponses,
+            claimSubmissions
         };
     }
 
@@ -620,6 +626,7 @@
                             NeedMoreInfo: Number(statusCounts.NeedMoreInfo ?? raw.needMoreInfoCount ?? 0),
                             SubmittedToInsurer: Number(statusCounts.SubmittedToInsurer ?? raw.submittedToInsurerCount ?? 0),
                             Approved: Number(statusCounts.Approved ?? raw.approvedCount ?? 0),
+                            PartiallyApproved: Number(statusCounts.PartiallyApproved ?? raw.partiallyApprovedCount ?? 0),
                             Rejected: Number(statusCounts.Rejected ?? raw.rejectedCount ?? 0)
                         },
                         byInsurer: Array.isArray(raw.byInsurer || raw.insurerStats)
@@ -661,13 +668,14 @@
          * @param {string} claimId Mã hồ sơ
          * @returns {Promise<Object>}
          */
-        async submitToInsurer(claimId) {
+        async submitToInsurer(claimId, options = {}) {
             try {
                 const currentUser = this.getCurrentUser();
                 const res = await this.request(`/api/portal/claims/${encodeURIComponent(claimId)}/submit-insurer`, {
                     method: 'POST',
                     body: JSON.stringify({
-                        actorId: currentUser ? currentUser.EmployeeID || currentUser.AccountID : 'EMP003'
+                        ...options,
+                        actorId: options.actorId || (currentUser ? currentUser.EmployeeID || currentUser.AccountID : 'EMP003')
                     })
                 });
                 return {
@@ -790,6 +798,64 @@
                     message: res.message || 'Tải lên chứng từ thành công.',
                     data: normalizeRecord(res.data),
                     warning: res.warning || null
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Xác thực / Từ chối / Đặt lại trạng thái một chứng từ đính kèm (PATCH /api/claims/:id/documents/:documentId/verify)
+         * @param {string} claimId Mã hồ sơ bồi thường
+         * @param {string} documentId Mã chứng từ
+         * @param {Object} [payload={}] ({ status: 'VERIFIED'|'REJECTED'|'PENDING', note })
+         * @returns {Promise<Object>}
+         */
+        async verifyClaimDocument(claimId, documentId, payload = {}) {
+            try {
+                const currentUser = this.getCurrentUser();
+                const employeeId = currentUser && currentUser.EmployeeID ? currentUser.EmployeeID : 'EMP003';
+                const res = await this.request(
+                    `/api/claims/${encodeURIComponent(claimId)}/documents/${encodeURIComponent(documentId)}/verify`,
+                    {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                            ...payload,
+                            employeeId: payload.employeeId || employeeId,
+                            actorId: payload.actorId || employeeId
+                        })
+                    }
+                );
+                return {
+                    success: true,
+                    message: res.message || 'Đã cập nhật trạng thái xác thực chứng từ.',
+                    data: normalizeRecord(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Xác thực đồng loạt tất cả chứng từ đang chờ xác minh của hồ sơ (POST /api/claims/:id/documents/verify-all)
+         * @param {string} claimId Mã hồ sơ bồi thường
+         * @returns {Promise<Object>}
+         */
+        async verifyAllClaimDocuments(claimId) {
+            try {
+                const currentUser = this.getCurrentUser();
+                const employeeId = currentUser && currentUser.EmployeeID ? currentUser.EmployeeID : 'EMP003';
+                const res = await this.request(
+                    `/api/claims/${encodeURIComponent(claimId)}/documents/verify-all`,
+                    {
+                        method: 'POST',
+                        body: JSON.stringify({ employeeId, actorId: employeeId })
+                    }
+                );
+                return {
+                    success: true,
+                    message: res.message || 'Đã xác thực toàn bộ chứng từ đang chờ xác minh.',
+                    data: res.data || {}
                 };
             } catch (error) {
                 throw error;

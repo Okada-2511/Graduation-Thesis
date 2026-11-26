@@ -25,17 +25,52 @@ function normalizeClaimStatus(rawStatus) {
         'Ready to Submit': 'PreValidationOk',
         'READY TO SUBMIT': 'PreValidationOk',
         'NeedMoreInfo': 'NeedMoreInfo',
+        'Need_More_Info': 'NeedMoreInfo',
+        'NEED_MORE_INFO': 'NeedMoreInfo',
         'Pending Docs': 'NeedMoreInfo',
         'PENDING DOCS': 'NeedMoreInfo',
         'SubmittedToInsurer': 'SubmittedToInsurer',
         'Submitted': 'SubmittedToInsurer',
         'Approved': 'Approved',
         'APPROVED': 'Approved',
-        'Partially Approved': 'Approved',
+        'Partially Approved': 'PartiallyApproved',
+        'Partially approved': 'PartiallyApproved',
+        'Partially_Approved': 'PartiallyApproved',
+        'PartiallyApproved': 'PartiallyApproved',
+        'PARTIALLY_APPROVED': 'PartiallyApproved',
         'Rejected': 'Rejected',
-        'REJECTED': 'Rejected'
+        'REJECTED': 'Rejected',
+        'Failed_Submission': 'FailedSubmission',
+        'FailedSubmission': 'FailedSubmission'
     };
     return map[s] || s || 'Received';
+}
+
+/**
+ * Đồng bộ bộ đếm Sequence cho 4 bảng tích hợp DNBH (IDENTITY) để tránh lỗi trùng khóa chính
+ * khi cơ sở dữ liệu được nạp dữ liệu mẫu bằng OVERRIDING SYSTEM VALUE
+ * @param {Object} client Kết nối PostgreSQL trong transaction hiện hành
+ */
+async function syncIntegrationSequences(client) {
+    try {
+        const targets = [
+            { table: 'claimsubmission', col: 'submission_id' },
+            { table: 'insurerresponse', col: 'response_id' },
+            { table: 'inforequest', col: 'request_id' },
+            { table: 'integrationlog', col: 'log_id' }
+        ];
+        for (const t of targets) {
+            await client.query(
+                `SELECT setval(
+                    pg_get_serial_sequence('${t.table}', '${t.col}'),
+                    COALESCE((SELECT MAX(${t.col}) FROM ${t.table}), 1),
+                    (SELECT COUNT(*) > 0 FROM ${t.table})
+                );`
+            );
+        }
+    } catch (error) {
+        console.warn('Cảnh báo khi đồng bộ Sequence các bảng tích hợp DNBH:', error.message);
+    }
 }
 
 /**
@@ -59,7 +94,7 @@ async function getDashboardStats() {
         const approvedSql = `
             SELECT 
                 COALESCE(
-                    (SELECT SUM(ApprovedAmount) FROM InsurerResponse WHERE UPPER(Decision) IN ('APPROVED', 'PARTIALLY APPROVED')),
+                    (SELECT SUM(ApprovedAmount) FROM InsurerResponse WHERE UPPER(Decision) IN ('APPROVED', 'PARTIALLY APPROVED', 'PARTIALLY_APPROVED')),
                     (SELECT SUM(ApprovedAmount) FROM ClaimExpense),
                     0
                 )::NUMERIC AS total_approved;
@@ -114,6 +149,7 @@ async function getDashboardStats() {
             NeedMoreInfo: 0,
             SubmittedToInsurer: 0,
             Approved: 0,
+            PartiallyApproved: 0,
             Rejected: 0
         };
 
@@ -176,7 +212,8 @@ async function getDashboardStats() {
             preValidationOkCount: statusCounts.PreValidationOk,
             needMoreInfoCount: statusCounts.NeedMoreInfo,
             submittedToInsurerCount: statusCounts.SubmittedToInsurer,
-            approvedCount: statusCounts.Approved,
+            approvedCount: statusCounts.Approved + statusCounts.PartiallyApproved,
+            partiallyApprovedCount: statusCounts.PartiallyApproved,
             rejectedCount: statusCounts.Rejected,
             totalRequestedAmount,
             totalClaimAmount: totalRequestedAmount,
@@ -443,11 +480,15 @@ async function createClaim(payload = {}) {
 async function submitClaimToInsurer(claimId, options = {}) {
     const actorId = String(options.actorId || options.employeeId || 'EMP003').trim();
     const noteInput = options.note || '';
+    const forceResubmit = Boolean(options.forceResubmit);
 
     let client = null;
     try {
         client = await db.getClient();
         await client.query('BEGIN');
+
+        // Đảm bảo bộ đếm Sequence các bảng tích hợp luôn đồng bộ với MAX(id)
+        await syncIntegrationSequences(client);
 
         const claimRes = await client.query(
             `SELECT c.*, ins.InsurerCode, ins.InsurerName, ins.ApiBaseUrl
@@ -465,30 +506,121 @@ async function submitClaimToInsurer(claimId, options = {}) {
 
         const claimRow = claimRes.rows[0];
         const oldStatus = claimRow.claimstatus || claimRow.ClaimStatus;
+        const normOldStatus = normalizeClaimStatus(oldStatus);
         const insurerId = String(claimRow.insurer_id || claimRow.insurerid || claimRow.InsurerID || '').trim();
         const insurerCode = claimRow.insurercode || 'INS';
         const insurerName = claimRow.insurername || 'Doanh nghiệp bảo hiểm';
 
-        const insurerClaimRef = `${insurerCode}-REF-${Date.now().toString().slice(-5)}`;
-        const idempotencyKey = `IDEMP-${claimId}-${Date.now()}`;
+        // Kiểm tra các lượt gửi hiện có của hồ sơ để chống gửi trùng hoặc đồng bộ trạng thái Mức 2
+        const existingSubRes = await client.query(
+            `SELECT *
+             FROM ClaimSubmission
+             WHERE claim_id = $1
+             ORDER BY AttemptNo DESC, submission_id DESC;`,
+            [claimId]
+        );
+        const latestSub = existingSubRes.rows[0] || null;
+        const maxAttemptNo = existingSubRes.rows.reduce(
+            (max, row) => Math.max(max, Number(row.attemptno || 0)),
+            0
+        );
+        const latestSubStatus = String(latestSub?.submissionstatus || '').toUpperCase();
+        const hasActiveSubmission = Boolean(
+            latestSub && (latestSubStatus === 'SENT' || latestSubStatus === 'ACKNOWLEDGED')
+        );
+
+        // Nếu hồ sơ đã gửi sang DNBH và đang chờ kết quả phản hồi -> trả về trạng thái hiện có (chống gửi trùng)
+        if (normOldStatus === 'SubmittedToInsurer' && hasActiveSubmission && !forceResubmit) {
+            await client.query('COMMIT');
+            return {
+                claimId,
+                oldStatus,
+                newStatus: 'SubmittedToInsurer',
+                insurerClaimRef: claimRow.insurerclaimref || latestSub.insurerclaimref,
+                submissionId: latestSub.submission_id ?? latestSub.submissionid,
+                attemptNo: Number(latestSub.attemptno || 1),
+                insurerName,
+                submittedAt: latestSub.submittedat,
+                alreadySubmitted: true,
+                message: `Hồ sơ ${claimId} đã được gửi sang ${insurerName} (Mã tham chiếu: ${claimRow.insurerclaimref || latestSub.insurerclaimref}) và đang chờ kết quả thẩm định.`
+            };
+        }
+
+        // Nếu DB đã có lượt gửi thành công nhưng trạng thái Claim vẫn kẹt ở Mức 1 -> đồng bộ ngay sang Mức 2
+        if (
+            hasActiveSubmission &&
+            (normOldStatus === 'Received' || normOldStatus === 'PreValidationOk') &&
+            !forceResubmit
+        ) {
+            const syncedRef = claimRow.insurerclaimref || latestSub.insurerclaimref || `${insurerCode}-REF-${Date.now().toString().slice(-5)}`;
+            await client.query(
+                `UPDATE Claim SET ClaimStatus = 'SubmittedToInsurer', InsurerClaimRef = $1 WHERE claim_id = $2;`,
+                [syncedRef, claimId]
+            );
+            const hisMaxRes = await client.query(
+                `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
+                 FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
+            );
+            const hisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
+            await client.query(
+                `INSERT INTO ClaimHistory (
+                    history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+                ) VALUES ($1, $2, 'Employee', $3, $4, 'SubmittedToInsurer', $5, CURRENT_TIMESTAMP);`,
+                [hisId, claimId, actorId, oldStatus, `Đồng bộ trạng thái đã gửi sang ${insurerName} từ lượt gửi #${latestSub.attemptno || 1} (Mã: ${syncedRef})`]
+            );
+            await client.query('COMMIT');
+            return {
+                claimId,
+                oldStatus,
+                newStatus: 'SubmittedToInsurer',
+                insurerClaimRef: syncedRef,
+                submissionId: latestSub.submission_id ?? latestSub.submissionid,
+                attemptNo: Number(latestSub.attemptno || 1),
+                insurerName,
+                submittedAt: latestSub.submittedat,
+                syncedFromExisting: true,
+                message: `Đã đồng bộ trạng thái hồ sơ ${claimId} sang Mức 2 (Đã gửi ${insurerName}, mã tham chiếu: ${syncedRef}).`
+            };
+        }
+
+        const nextAttemptNo = maxAttemptNo + 1;
+        const insurerClaimRef = claimRow.insurerclaimref || `${insurerCode}-REF-${Date.now().toString().slice(-5)}`;
+        const idempotencyKey = `IDEMP-${claimId}-ATT${nextAttemptNo}-${Date.now()}`;
         const payloadString = JSON.stringify({
             claimId,
             claimNumber: claimRow.claimnumber,
             claimAmount: claimRow.claimamount,
+            attemptNo: nextAttemptNo,
             timestamp: new Date().toISOString()
         });
         const payloadHash = crypto.createHash('sha256').update(payloadString).digest('hex');
 
-        // 1. Tạo bản ghi trong ClaimSubmission
+        // 1. Tạo bản ghi trong ClaimSubmission (Lượt gửi Outbound)
         const subRes = await client.query(
             `INSERT INTO ClaimSubmission (
                 claim_id, insurer_id, InsurerClaimRef, IdempotencyKey,
                 RequestPayloadHash, AttemptNo, SubmissionStatus, SubmittedAt
-            ) VALUES ($1, $2, $3, $4, $5, 1, 'Acknowledged', CURRENT_TIMESTAMP)
-            RETURNING submission_id, SubmittedAt;`,
-            [claimId, insurerId, insurerClaimRef, idempotencyKey, payloadHash]
+            ) VALUES ($1, $2, $3, $4, $5, $6, 'Sent', CURRENT_TIMESTAMP)
+            RETURNING submission_id, SubmittedAt, AttemptNo;`,
+            [claimId, insurerId, insurerClaimRef, idempotencyKey, payloadHash, nextAttemptNo]
         );
         const submissionId = subRes.rows[0]?.submission_id ?? subRes.rows[0]?.submissionid;
+
+        // 1b. Đánh dấu thời điểm gửi chứng từ sang DNBH & đóng các yêu cầu bổ sung (InfoRequest) nếu là lượt gửi lại
+        await client.query(
+            `UPDATE ClaimDocument
+             SET SentToInsurerAt = COALESCE(SentToInsurerAt, CURRENT_TIMESTAMP)
+             WHERE claim_id = $1;`,
+            [claimId]
+        );
+        if (normOldStatus === 'NeedMoreInfo') {
+            await client.query(
+                `UPDATE InfoRequest
+                 SET InfoRequestStatus = 'Resolved', ResolvedAt = CURRENT_TIMESTAMP
+                 WHERE claim_id = $1 AND UPPER(InfoRequestStatus) = 'OPEN';`,
+                [claimId]
+            );
+        }
 
         // 2. Cập nhật trạng thái hồ sơ sang SubmittedToInsurer và lưu InsurerClaimRef
         const newStatus = 'SubmittedToInsurer';
@@ -503,7 +635,11 @@ async function submitClaimToInsurer(claimId, options = {}) {
              FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
         );
         const hisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
-        const historyNote = noteInput || `Đã chuyển hồ sơ sang ${insurerName} (Mã tham chiếu: ${insurerClaimRef})`;
+        const historyNote = noteInput || (
+            nextAttemptNo > 1
+                ? `Gửi lại hồ sơ lần ${nextAttemptNo} sang ${insurerName} (Mã tham chiếu: ${insurerClaimRef})`
+                : `Đã chuyển hồ sơ sang ${insurerName} (Mã tham chiếu: ${insurerClaimRef})`
+        );
 
         await client.query(
             `INSERT INTO ClaimHistory (
@@ -513,7 +649,7 @@ async function submitClaimToInsurer(claimId, options = {}) {
         );
 
         // 4. Ghi nhật ký kỹ thuật vào IntegrationLog
-        const correlationId = `CORR-${claimId}-${Date.now()}`;
+        const correlationId = `CORR-${claimId}-ATT${nextAttemptNo}-${Date.now()}`;
         await client.query(
             `INSERT INTO IntegrationLog (
                 correlation_id, insurer_id, submission_id, Direction, Endpoint,
@@ -525,7 +661,7 @@ async function submitClaimToInsurer(claimId, options = {}) {
                 submissionId,
                 claimRow.apibaseurl || 'https://gateway.insurer.vn/claims',
                 payloadString,
-                JSON.stringify({ status: 'ACKNOWLEDGED', insurerClaimRef })
+                JSON.stringify({ status: 'ACCEPTED', insurerClaimRef, attemptNo: nextAttemptNo })
             ]
         );
 
@@ -537,9 +673,10 @@ async function submitClaimToInsurer(claimId, options = {}) {
             newStatus,
             insurerClaimRef,
             submissionId,
+            attemptNo: nextAttemptNo,
             insurerName,
             submittedAt: subRes.rows[0]?.submittedat || new Date().toISOString(),
-            message: `Hồ sơ ${claimId} đã được chuyển thành công sang ${insurerName} với mã tham chiếu ${insurerClaimRef}.`
+            message: `Hồ sơ ${claimId} đã được chuyển thành công sang ${insurerName} (Lần ${nextAttemptNo}, mã tham chiếu: ${insurerClaimRef}).`
         };
     } catch (error) {
         if (client) {
@@ -566,22 +703,36 @@ async function submitClaimToInsurer(claimId, options = {}) {
  */
 async function recordInsurerDecision(claimId, decisionData = {}) {
     const rawDecision = String(decisionData.decision || decisionData.Decision || 'APPROVED').trim().toUpperCase();
-    const reason = decisionData.reason || decisionData.Reason || decisionData.note || '';
+    const reason = String(decisionData.reason || decisionData.Reason || decisionData.note || '').trim();
+    const inputInsurerRef = String(decisionData.insurerClaimRef || decisionData.InsurerClaimRef || '').trim();
+    const inputDueDate = String(decisionData.dueDate || decisionData.DueDate || '').trim();
+    const expenseItems = Array.isArray(decisionData.expenses) ? decisionData.expenses : [];
 
     let newStatus = 'Approved';
     let normalizedDecision = 'APPROVED';
-    if (rawDecision === 'REJECTED' || rawDecision === 'REJECT') {
+    let dbDecisionLabel = 'Approved';
+
+    if (rawDecision === 'PARTIALLY_APPROVED' || rawDecision === 'PARTIALLY APPROVED' || rawDecision === 'PARTIAL') {
+        newStatus = 'PartiallyApproved';
+        normalizedDecision = 'PARTIALLY_APPROVED';
+        dbDecisionLabel = 'Partially approved';
+    } else if (rawDecision === 'REJECTED' || rawDecision === 'REJECT') {
         newStatus = 'Rejected';
         normalizedDecision = 'REJECTED';
-    } else if (rawDecision === 'NEED_MORE_INFO' || rawDecision === 'NEEDMOREINFO' || rawDecision === 'PENDING_DOCS') {
+        dbDecisionLabel = 'Rejected';
+    } else if (rawDecision === 'NEED_MORE_INFO' || rawDecision === 'NEEDMOREINFO' || rawDecision === 'PENDING_DOCS' || rawDecision === 'NEED MORE INFO') {
         newStatus = 'NeedMoreInfo';
         normalizedDecision = 'NEED_MORE_INFO';
+        dbDecisionLabel = 'Need more info';
     }
 
     let client = null;
     try {
         client = await db.getClient();
         await client.query('BEGIN');
+
+        // Đảm bảo bộ đếm Sequence các bảng tích hợp luôn đồng bộ với MAX(id)
+        await syncIntegrationSequences(client);
 
         const claimRes = await client.query(
             `SELECT * FROM Claim WHERE claim_id = $1 FOR UPDATE;`,
@@ -597,16 +748,138 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         const oldStatus = claimRow.claimstatus || claimRow.ClaimStatus;
         const claimAmount = Number(claimRow.claimamount || claimRow.ClaimAmount || 0);
         const insurerId = String(claimRow.insurer_id || claimRow.insurerid || claimRow.InsurerID || '').trim();
+        const resolvedInsurerRef = inputInsurerRef || claimRow.insurerclaimref || `REF-${claimId}`;
 
-        const approvedAmount = normalizedDecision === 'APPROVED'
-            ? Number(decisionData.approvedAmount ?? decisionData.ApprovedAmount ?? claimAmount)
-            : 0;
-        const rejectedAmount = normalizedDecision === 'APPROVED'
-            ? Math.max(0, claimAmount - approvedAmount)
-            : (normalizedDecision === 'REJECTED' ? claimAmount : 0);
+        // Truy vấn danh sách khoản mục chi phí hiện tại của hồ sơ để đối soát
+        const expRes = await client.query(
+            `SELECT * FROM ClaimExpense WHERE claim_id = $1 ORDER BY expense_id ASC;`,
+            [claimId]
+        );
+        const existingExpenses = expRes.rows;
 
+        let approvedAmount = 0;
+        let rejectedAmount = 0;
+        const updatedExpensesSummary = [];
+
+        if (normalizedDecision === 'NEED_MORE_INFO') {
+            approvedAmount = 0;
+            rejectedAmount = 0;
+        } else if (expenseItems.length > 0 && existingExpenses.length > 0) {
+            // Đối soát và cập nhật chi tiết từng khoản mục chi phí theo kết quả DNBH trả về
+            const inputMap = new Map();
+            for (const item of expenseItems) {
+                const expId = String(item.expenseId || item.ExpenseID || '').trim();
+                if (expId) inputMap.set(expId, item);
+            }
+
+            for (const row of existingExpenses) {
+                const expId = String(row.expense_id || row.expenseid || '').trim();
+                const reqAmt = Number(row.requestedamount || 0);
+                const item = inputMap.get(expId);
+
+                let itemApproved = reqAmt;
+                let itemEligible = reqAmt;
+                let itemReason = reason || 'Được DNBH phê duyệt chi trả';
+
+                if (item) {
+                    const rawApp = Number(item.approvedAmount ?? item.ApprovedAmount ?? 0);
+                    itemApproved = Math.min(reqAmt, Math.max(0, Number.isNaN(rawApp) ? 0 : rawApp));
+                    const rawElig = item.eligibleAmount !== undefined && item.eligibleAmount !== null && item.eligibleAmount !== ''
+                        ? Number(item.eligibleAmount)
+                        : itemApproved;
+                    itemEligible = Math.min(reqAmt, Math.max(0, Number.isNaN(rawElig) ? itemApproved : rawElig));
+                    itemReason = String(item.reason || item.Reason || '').trim() || (
+                        itemApproved === 0
+                            ? (reason || 'Bị DNBH từ chối chi trả khoản mục này')
+                            : itemApproved < reqAmt
+                                ? (reason || 'Được DNBH duyệt chi trả một phần')
+                                : (reason || 'Được DNBH phê duyệt chi trả')
+                    );
+                } else if (normalizedDecision === 'REJECTED') {
+                    itemApproved = 0;
+                    itemEligible = 0;
+                    itemReason = reason || 'Bị DNBH từ chối bồi thường';
+                }
+
+                const itemRejected = Math.max(0, reqAmt - itemApproved);
+
+                await client.query(
+                    `UPDATE ClaimExpense
+                     SET EligibleAmount = $1,
+                         ApprovedAmount = $2,
+                         RejectedAmount = $3,
+                         Reason = $4
+                     WHERE expense_id = $5 AND claim_id = $6;`,
+                    [itemEligible, itemApproved, itemRejected, itemReason, expId, claimId]
+                );
+
+                approvedAmount += itemApproved;
+                rejectedAmount += itemRejected;
+                updatedExpensesSummary.push({
+                    expenseId: expId,
+                    requestedAmount: reqAmt,
+                    eligibleAmount: itemEligible,
+                    approvedAmount: itemApproved,
+                    rejectedAmount: itemRejected,
+                    reason: itemReason
+                });
+            }
+        } else {
+            // Chế độ tổng quát nếu không truyền chi tiết từng khoản mục
+            approvedAmount = (normalizedDecision === 'APPROVED' || normalizedDecision === 'PARTIALLY_APPROVED')
+                ? Math.min(claimAmount, Math.max(0, Number(decisionData.approvedAmount ?? decisionData.ApprovedAmount ?? claimAmount)))
+                : 0;
+            rejectedAmount = normalizedDecision === 'REJECTED'
+                ? claimAmount
+                : Math.max(0, claimAmount - approvedAmount);
+
+            if (normalizedDecision === 'APPROVED') {
+                await client.query(
+                    `UPDATE ClaimExpense
+                     SET EligibleAmount = RequestedAmount,
+                         ApprovedAmount = RequestedAmount,
+                         RejectedAmount = 0,
+                         Reason = $1
+                     WHERE claim_id = $2;`,
+                    [reason || 'Được DNBH phê duyệt chi trả', claimId]
+                );
+            } else if (normalizedDecision === 'REJECTED') {
+                await client.query(
+                    `UPDATE ClaimExpense
+                     SET EligibleAmount = 0,
+                         ApprovedAmount = 0,
+                         RejectedAmount = RequestedAmount,
+                         Reason = $1
+                     WHERE claim_id = $2;`,
+                    [reason || 'Bị DNBH từ chối bồi thường', claimId]
+                );
+            } else if (normalizedDecision === 'PARTIALLY_APPROVED' && existingExpenses.length > 0) {
+                let remaining = approvedAmount;
+                for (let idx = 0; idx < existingExpenses.length; idx += 1) {
+                    const row = existingExpenses[idx];
+                    const expId = String(row.expense_id || row.expenseid || '').trim();
+                    const reqAmt = Number(row.requestedamount || 0);
+                    const allocApp = idx === existingExpenses.length - 1
+                        ? Math.min(reqAmt, Math.max(0, remaining))
+                        : Math.min(reqAmt, Math.max(0, remaining));
+                    remaining = Math.max(0, remaining - allocApp);
+                    const allocRej = Math.max(0, reqAmt - allocApp);
+                    await client.query(
+                        `UPDATE ClaimExpense
+                         SET EligibleAmount = $1,
+                             ApprovedAmount = $1,
+                             RejectedAmount = $2,
+                             Reason = $3
+                         WHERE expense_id = $4 AND claim_id = $5;`,
+                        [allocApp, allocRej, reason || 'Được DNBH duyệt chi trả một phần', expId, claimId]
+                    );
+                }
+            }
+        }
+
+        // Tìm hoặc khởi tạo bản ghi ClaimSubmission liên kết
         let subRes = await client.query(
-            `SELECT submission_id FROM ClaimSubmission WHERE claim_id = $1 ORDER BY submission_id DESC LIMIT 1;`,
+            `SELECT submission_id FROM ClaimSubmission WHERE claim_id = $1 ORDER BY AttemptNo DESC, submission_id DESC LIMIT 1;`,
             [claimId]
         );
         let submissionId = subRes.rows[0]?.submission_id ?? subRes.rows[0]?.submissionid;
@@ -614,32 +887,39 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         if (!submissionId) {
             const autoSub = await client.query(
                 `INSERT INTO ClaimSubmission (
-                    claim_id, insurer_id, InsurerClaimRef, IdempotencyKey, SubmissionStatus, SubmittedAt, CallbackReceivedAt
-                ) VALUES ($1, $2, $3, $4, 'Acknowledged', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    claim_id, insurer_id, InsurerClaimRef, IdempotencyKey, AttemptNo, SubmissionStatus, SubmittedAt, CallbackReceivedAt
+                ) VALUES ($1, $2, $3, $4, 1, 'Acknowledged', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 RETURNING submission_id;`,
                 [
                     claimId,
                     insurerId,
-                    claimRow.insurerclaimref || `REF-${claimId}`,
+                    resolvedInsurerRef,
                     `AUTO-IDEMP-${claimId}-${Date.now()}`
                 ]
             );
             submissionId = autoSub.rows[0]?.submission_id ?? autoSub.rows[0]?.submissionid;
         } else {
             await client.query(
-                `UPDATE ClaimSubmission SET CallbackReceivedAt = CURRENT_TIMESTAMP, SubmissionStatus = 'Acknowledged' WHERE submission_id = $1;`,
-                [submissionId]
+                `UPDATE ClaimSubmission
+                 SET CallbackReceivedAt = CURRENT_TIMESTAMP,
+                     SubmissionStatus = 'Acknowledged',
+                     InsurerClaimRef = COALESCE(NULLIF($2, ''), InsurerClaimRef)
+                 WHERE submission_id = $1;`,
+                [submissionId, inputInsurerRef]
             );
         }
 
-        const rawPayload = JSON.stringify({
+        const rawPayloadObj = {
             claimId,
-            decision: normalizedDecision,
+            insurerClaimRef: resolvedInsurerRef,
+            decision: dbDecisionLabel,
             approvedAmount,
             rejectedAmount,
-            reason: reason || `Phản hồi thẩm định từ DNBH: ${normalizedDecision}`,
+            reason: reason || `Phản hồi thẩm định từ DNBH: ${dbDecisionLabel}`,
+            expenses: updatedExpensesSummary,
             receivedAt: new Date().toISOString()
-        });
+        };
+        const rawPayload = JSON.stringify(rawPayloadObj);
 
         const respRes = await client.query(
             `INSERT INTO InsurerResponse (
@@ -648,58 +928,75 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
             RETURNING response_id, ReceivedAt;`,
             [
                 submissionId,
-                normalizedDecision,
-                approvedAmount,
-                rejectedAmount,
-                reason || `Quyết định bồi thường: ${normalizedDecision}`,
+                dbDecisionLabel,
+                normalizedDecision === 'NEED_MORE_INFO' ? null : approvedAmount,
+                normalizedDecision === 'NEED_MORE_INFO' ? null : rejectedAmount,
+                reason || `Quyết định bồi thường: ${dbDecisionLabel}`,
                 rawPayload
             ]
         );
 
         if (normalizedDecision === 'NEED_MORE_INFO') {
+            const validDueDate = /^\d{4}-\d{2}-\d{2}$/.test(inputDueDate) ? inputDueDate : null;
+            if (validDueDate) {
+                await client.query(
+                    `INSERT INTO InfoRequest (
+                        claim_id, submission_id, RequestContent, RequestedAt, DueDate, InfoRequestStatus
+                    ) VALUES ($1, $2, $3, CURRENT_TIMESTAMP, $4::date, 'Open');`,
+                    [claimId, submissionId, reason || 'Doanh nghiệp bảo hiểm yêu cầu bổ sung chứng từ y tế / hóa đơn.', validDueDate]
+                );
+            } else {
+                await client.query(
+                    `INSERT INTO InfoRequest (
+                        claim_id, submission_id, RequestContent, RequestedAt, DueDate, InfoRequestStatus
+                    ) VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_DATE + INTERVAL '14 days', 'Open');`,
+                    [claimId, submissionId, reason || 'Doanh nghiệp bảo hiểm yêu cầu bổ sung chứng từ y tế / hóa đơn.']
+                );
+            }
+        } else {
+            // Đóng các yêu cầu bổ sung cũ nếu DNBH đã ra quyết định thẩm định cuối cùng
             await client.query(
-                `INSERT INTO InfoRequest (
-                    claim_id, submission_id, RequestContent, RequestedAt, DueDate, InfoRequestStatus
-                ) VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_DATE + INTERVAL '14 days', 'OPEN');`,
-                [claimId, submissionId, reason || 'Doanh nghiệp bảo hiểm yêu cầu bổ sung chứng từ y tế / hóa đơn.']
+                `UPDATE InfoRequest
+                 SET InfoRequestStatus = 'Resolved', ResolvedAt = COALESCE(ResolvedAt, CURRENT_TIMESTAMP)
+                 WHERE claim_id = $1 AND UPPER(InfoRequestStatus) = 'OPEN';`,
+                [claimId]
             );
         }
 
-        if (normalizedDecision === 'APPROVED') {
-            await client.query(
-                `UPDATE ClaimExpense
-                 SET EligibleAmount = RequestedAmount,
-                     ApprovedAmount = RequestedAmount,
-                     RejectedAmount = 0,
-                     Reason = $1
-                 WHERE claim_id = $2;`,
-                [reason || 'Được DNBH phê duyệt chi trả', claimId]
-            );
-        } else if (normalizedDecision === 'REJECTED') {
-            await client.query(
-                `UPDATE ClaimExpense
-                 SET EligibleAmount = 0,
-                     ApprovedAmount = 0,
-                     RejectedAmount = RequestedAmount,
-                     Reason = $1
-                 WHERE claim_id = $2;`,
-                [reason || 'Bị DNBH từ chối bồi thường', claimId]
-            );
-        }
-
+        // Cập nhật trạng thái và mã tham chiếu DNBH trên bảng Claim
         await client.query(
-            `UPDATE Claim SET ClaimStatus = $1 WHERE claim_id = $2;`,
-            [newStatus, claimId]
+            `UPDATE Claim
+             SET ClaimStatus = $1,
+                 InsurerClaimRef = COALESCE(NULLIF($2, ''), InsurerClaimRef)
+             WHERE claim_id = $3;`,
+            [newStatus, resolvedInsurerRef, claimId]
         );
 
+        // Ghi nhật ký kỹ thuật chiều Inbound vào IntegrationLog
+        const correlationId = `CORR-INB-${claimId}-${Date.now()}`;
+        await client.query(
+            `INSERT INTO IntegrationLog (
+                correlation_id, insurer_id, submission_id, Direction, Endpoint,
+                HttpMethod, HttpStatus, RequestPayload, ResponsePayload, LatencyMs
+            ) VALUES ($1, $2, $3, 'Inbound', '/webhooks/v1/insurer/claim-decision', 'POST', 200, $4::jsonb, $5::jsonb, 110);`,
+            [
+                correlationId,
+                insurerId,
+                submissionId,
+                rawPayload,
+                JSON.stringify({ ack: true, processedAt: new Date().toISOString() })
+            ]
+        );
+
+        // Ghi nhận lịch sử thay đổi trạng thái hồ sơ vào ClaimHistory
         const hisMaxRes = await client.query(
             `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
              FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
         );
         const hisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
         const historyNote = reason
-            ? `Phản hồi từ DNBH (${normalizedDecision}): ${reason}`
-            : `Ghi nhận kết quả thẩm định từ DNBH: ${newStatus} (Số tiền duyệt: ${approvedAmount.toLocaleString('vi-VN')} đ)`;
+            ? `Xác nhận phản hồi từ DNBH (${dbDecisionLabel}): ${reason}`
+            : `Xác nhận kết quả thẩm định từ DNBH: ${dbDecisionLabel} (Số tiền duyệt: ${approvedAmount.toLocaleString('vi-VN')} đ)`;
 
         await client.query(
             `INSERT INTO ClaimHistory (
@@ -713,6 +1010,8 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         return {
             claimId,
             decision: normalizedDecision,
+            decisionLabel: dbDecisionLabel,
+            insurerClaimRef: resolvedInsurerRef,
             oldStatus,
             newStatus,
             approvedAmount,
@@ -720,7 +1019,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
             reason: reason || historyNote,
             responseId: respRes.rows[0]?.response_id ?? respRes.rows[0]?.responseid,
             receivedAt: respRes.rows[0]?.receivedat || new Date().toISOString(),
-            message: `Đã cập nhật phán quyết từ DNBH (${newStatus}) cho hồ sơ ${claimId}.`
+            message: `Đã xác nhận kết quả phản hồi từ DNBH (${dbDecisionLabel}) cho hồ sơ ${claimId}.`
         };
     } catch (error) {
         if (client) {
