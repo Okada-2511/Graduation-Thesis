@@ -246,4 +246,47 @@ router.post('/claims/:id/insurer-decision', optionalAuthenticate, authorizeRoles
     }
 });
 
+/**
+ * GET /api/portal/claim-history
+ * Lấy danh sách hồ sơ bồi thường kèm thông tin tổng hợp lịch sử xử lý và số lượng log kỹ thuật
+ */
+router.get('/claim-history', async (req, res, next) => {
+    try {
+        const { status, keyword } = req.query;
+        const rows = await portalService.getClaimHistorySummaryList({ status, keyword });
+        return res.json({
+            success: true,
+            total: rows.length,
+            data: rows
+        });
+    } catch (error) {
+        console.error('Lỗi tại endpoint GET /api/portal/claim-history:', error.message);
+        next(error);
+    }
+});
+
+/**
+ * GET /api/portal/claim-history/:id
+ * Lấy chi tiết lịch sử xử lý, lượt gửi DNBH, phản hồi thẩm định và nhật ký kỹ thuật API của một hồ sơ
+ */
+router.get('/claim-history/:id', async (req, res, next) => {
+    try {
+        const claimId = req.params.id;
+        const details = await portalService.getClaimHistoryDetail(claimId);
+        if (!details) {
+            return res.status(404).json({
+                success: false,
+                error: { message: `Không tìm thấy hồ sơ bồi thường với mã: ${claimId}` }
+            });
+        }
+        return res.json({
+            success: true,
+            data: details
+        });
+    } catch (error) {
+        console.error('Lỗi tại endpoint GET /api/portal/claim-history/:id:', error.message);
+        next(error);
+    }
+});
+
 module.exports = router;

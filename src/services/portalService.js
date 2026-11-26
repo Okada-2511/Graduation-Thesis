@@ -1080,6 +1080,396 @@ async function validatePortalClaim(claimId, actorId = 'EMP003') {
     }
 }
 
+/**
+ * Lấy danh sách hồ sơ bồi thường kèm thông tin tổng hợp lịch sử xử lý và số lượng log kỹ thuật
+ * @param {Object} [filters={}] Bộ lọc ({ status, keyword })
+ * @returns {Promise<Array<Object>>} Danh sách hồ sơ kèm số lượng log & thời điểm xử lý gần nhất
+ */
+async function getClaimHistorySummaryList(filters = {}) {
+    try {
+        const { status, keyword } = filters || {};
+        let sql = `
+            SELECT
+                c.claim_id,
+                c.ClaimNumber,
+                c.ClaimType,
+                c.ClaimDate,
+                c.IncidentDate,
+                c.ClaimAmount,
+                c.ClaimStatus,
+                c.InsurerClaimRef,
+                c.Description,
+                p.policy_id,
+                p.PolicyNumber,
+                cust.FullName AS CustomerName,
+                ins.insurer_id,
+                ins.InsurerName,
+                ins.InsurerCode,
+                COALESCE(his_agg.history_count, 0)::INT AS history_count,
+                his_agg.last_changed_at,
+                his_agg.last_note,
+                COALESCE(sub_agg.submission_count, 0)::INT AS submission_count,
+                COALESCE(log_agg.integration_log_count, 0)::INT AS integration_log_count
+            FROM Claim c
+            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
+            JOIN customer cust ON p.customer_id = cust.customer_id
+            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
+            LEFT JOIN LATERAL (
+                SELECT
+                    COUNT(*)::INT AS history_count,
+                    MAX(h.ChangedAt) AS last_changed_at,
+                    (
+                        SELECT h2.Note
+                        FROM ClaimHistory h2
+                        WHERE h2.claim_id = c.claim_id
+                        ORDER BY h2.ChangedAt DESC, h2.history_id DESC
+                        LIMIT 1
+                    ) AS last_note
+                FROM ClaimHistory h
+                WHERE h.claim_id = c.claim_id
+            ) his_agg ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*)::INT AS submission_count
+                FROM ClaimSubmission cs
+                WHERE cs.claim_id = c.claim_id
+            ) sub_agg ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT COUNT(il.log_id)::INT AS integration_log_count
+                FROM IntegrationLog il
+                JOIN ClaimSubmission cs2 ON il.submission_id = cs2.submission_id
+                WHERE cs2.claim_id = c.claim_id
+            ) log_agg ON TRUE
+            WHERE 1=1
+        `;
+        const params = [];
+
+        if (status && status !== 'ALL') {
+            const statusGroupMap = {
+                PreValidationOk: ['PreValidationOk', 'Ready to Submit', 'READY TO SUBMIT'],
+                NeedMoreInfo: ['NeedMoreInfo', 'Need_More_Info', 'Pending Docs', 'PENDING DOCS'],
+                SubmittedToInsurer: ['SubmittedToInsurer', 'Submitted'],
+                Approved: ['Approved', 'APPROVED'],
+                PartiallyApproved: ['PartiallyApproved', 'Partially_Approved', 'Partially Approved', 'Partially approved'],
+                Rejected: ['Rejected', 'REJECTED'],
+                FailedSubmission: ['FailedSubmission', 'Failed_Submission']
+            };
+            const mappedGroup = statusGroupMap[status];
+            if (mappedGroup) {
+                params.push(mappedGroup);
+                sql += ` AND c.ClaimStatus = ANY($${params.length}::text[])`;
+            } else {
+                params.push(status);
+                sql += ` AND c.ClaimStatus = $${params.length}`;
+            }
+        }
+
+        if (keyword) {
+            params.push(`%${String(keyword).trim()}%`);
+            sql += ` AND (
+                c.ClaimNumber ILIKE $${params.length}
+                OR cust.FullName ILIKE $${params.length}
+                OR p.PolicyNumber ILIKE $${params.length}
+                OR COALESCE(c.InsurerClaimRef, '') ILIKE $${params.length}
+                OR c.claim_id ILIKE $${params.length}
+            )`;
+        }
+
+        sql += ` ORDER BY COALESCE(his_agg.last_changed_at, c.ClaimDate::timestamptz) DESC, c.claim_id DESC;`;
+
+        const result = await db.query(sql, params);
+        return result.rows.map((r) => ({
+            ClaimID: (r.claim_id || r.claimid || '').trim(),
+            ClaimNumber: r.claimnumber || r.ClaimNumber,
+            ClaimType: r.claimtype || r.ClaimType,
+            ClaimDate: r.claimdate || r.ClaimDate,
+            IncidentDate: r.incidentdate || r.IncidentDate,
+            ClaimAmount: Number(r.claimamount || r.ClaimAmount || 0),
+            ClaimStatus: normalizeClaimStatus(r.claimstatus || r.ClaimStatus),
+            InsurerClaimRef: r.insurerclaimref || r.InsurerClaimRef || null,
+            Description: r.description || r.Description || '',
+            PolicyID: (r.policy_id || r.policyid || '').trim(),
+            PolicyNumber: r.policynumber || r.PolicyNumber,
+            CustomerName: r.customername || r.CustomerName,
+            InsurerID: (r.insurer_id || r.insurerid || '').trim(),
+            InsurerName: r.insurername || r.InsurerName,
+            InsurerCode: r.insurercode || r.InsurerCode,
+            HistoryCount: Number(r.history_count || 0),
+            SubmissionCount: Number(r.submission_count || 0),
+            IntegrationLogCount: Number(r.integration_log_count || 0),
+            LastChangedAt: r.last_changed_at || null,
+            LastNote: r.last_note || ''
+        }));
+    } catch (error) {
+        console.error('Lỗi khi truy vấn danh sách lịch sử xử lý hồ sơ:', error.message);
+        throw error;
+    }
+}
+
+/**
+ * Lấy toàn bộ lịch sử xử lý, lượt gửi DNBH, phản hồi thẩm định, yêu cầu bổ sung,
+ * sự kiện chứng từ và sổ nhật ký kỹ thuật API (IntegrationLog) của một hồ sơ bồi thường
+ * @param {string} claimId Mã hồ sơ bồi thường
+ * @returns {Promise<Object|null>} Dữ liệu chi tiết lịch sử & logs của hồ sơ
+ */
+async function getClaimHistoryDetail(claimId) {
+    try {
+        // 1. Thông tin tổng quan hồ sơ bồi thường
+        const claimSql = `
+            SELECT
+                c.claim_id, c.ClaimNumber, c.ClaimType, c.ClaimDate, c.IncidentDate,
+                c.ClaimAmount, c.ClaimStatus, c.InsurerClaimRef, c.Description,
+                c.ReceivedChannel, c.created_by, c.AssignedTo,
+                p.policy_id, p.PolicyNumber, p.InsurerPolicyNumber,
+                cust.customer_id, cust.FullName AS CustomerName, cust.Phone AS CustomerPhone,
+                ins.insurer_id, ins.InsurerCode, ins.InsurerName,
+                emp_create.FullName AS CreatedByName,
+                emp_assign.FullName AS AssignedToName
+            FROM Claim c
+            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
+            JOIN customer cust ON p.customer_id = cust.customer_id
+            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
+            LEFT JOIN Employee emp_create ON c.created_by = emp_create.employee_id
+            LEFT JOIN Employee emp_assign ON c.AssignedTo = emp_assign.employee_id
+            WHERE c.claim_id = $1
+            LIMIT 1;
+        `;
+        const claimRes = await db.query(claimSql, [claimId]);
+        if (claimRes.rows.length === 0) {
+            return null;
+        }
+        const raw = claimRes.rows[0];
+
+        // 2. Nhật ký thay đổi trạng thái (ClaimHistory) kèm tên nhân viên / DNBH thực hiện
+        const hisSql = `
+            SELECT
+                h.*,
+                COALESCE(emp.FullName, ins_act.InsurerName) AS ActorName
+            FROM ClaimHistory h
+            LEFT JOIN Employee emp ON TRIM(h.ActorID) = TRIM(emp.employee_id)
+            LEFT JOIN Insurer ins_act ON TRIM(h.ActorID) = TRIM(ins_act.insurer_id)
+            WHERE h.claim_id = $1
+            ORDER BY h.ChangedAt DESC, h.history_id DESC;
+        `;
+        const hisRes = await db.query(hisSql, [claimId]);
+
+        // 3. Lịch sử các lượt gửi hồ sơ sang DNBH (ClaimSubmission)
+        let claimSubmissions = [];
+        try {
+            const subSql = `
+                SELECT
+                    cs.*,
+                    ins.InsurerName,
+                    ins.InsurerCode
+                FROM ClaimSubmission cs
+                LEFT JOIN Insurer ins ON cs.insurer_id = ins.insurer_id
+                WHERE cs.claim_id = $1
+                ORDER BY cs.AttemptNo DESC, cs.submission_id DESC;
+            `;
+            const subRes = await db.query(subSql, [claimId]);
+            claimSubmissions = subRes.rows.map((r) => ({
+                SubmissionID: r.submission_id || r.submissionid,
+                ClaimID: (r.claim_id || r.claimid || '').trim(),
+                InsurerID: (r.insurer_id || r.insurerid || '').trim(),
+                InsurerName: r.insurername || null,
+                InsurerCode: r.insurercode || null,
+                InsurerClaimRef: r.insurerclaimref || null,
+                IdempotencyKey: r.idempotencykey || null,
+                RequestPayloadHash: r.requestpayloadhash || null,
+                AttemptNo: Number(r.attemptno || 1),
+                SubmissionStatus: r.submissionstatus,
+                SubmittedAt: r.submittedat,
+                NextRetryAt: r.nextretryat,
+                CallbackReceivedAt: r.callbackreceivedat,
+                ErrorMessage: r.errormessage || null
+            }));
+        } catch (subErr) {
+            console.warn('Cảnh báo khi truy vấn ClaimSubmission cho lịch sử:', subErr.message);
+        }
+
+        // 4. Lịch sử phản hồi thẩm định từ DNBH (InsurerResponse)
+        let insurerResponses = [];
+        try {
+            const respSql = `
+                SELECT
+                    ir.*,
+                    cs.InsurerClaimRef,
+                    cs.AttemptNo,
+                    cs.SubmissionStatus
+                FROM InsurerResponse ir
+                JOIN ClaimSubmission cs ON ir.submission_id = cs.submission_id
+                WHERE cs.claim_id = $1
+                ORDER BY ir.ReceivedAt DESC, ir.response_id DESC;
+            `;
+            const respRes = await db.query(respSql, [claimId]);
+            insurerResponses = respRes.rows.map((r) => ({
+                ResponseID: r.response_id || r.responseid,
+                SubmissionID: r.submission_id || r.submissionid,
+                InsurerClaimRef: r.insurerclaimref || null,
+                AttemptNo: Number(r.attemptno || 1),
+                SubmissionStatus: r.submissionstatus || null,
+                Decision: r.decision,
+                ApprovedAmount: r.approvedamount !== null && r.approvedamount !== undefined ? Number(r.approvedamount) : null,
+                RejectedAmount: r.rejectedamount !== null && r.rejectedamount !== undefined ? Number(r.rejectedamount) : null,
+                Reason: r.reason || '',
+                ReceivedAt: r.receivedat,
+                RawPayload: r.rawpayload || null
+            }));
+        } catch (respErr) {
+            console.warn('Cảnh báo khi truy vấn InsurerResponse cho lịch sử:', respErr.message);
+        }
+
+        // 5. Yêu cầu bổ sung chứng từ từ DNBH (InfoRequest)
+        let infoRequests = [];
+        try {
+            const infoSql = `
+                SELECT *
+                FROM InfoRequest
+                WHERE claim_id = $1
+                ORDER BY RequestedAt DESC, request_id DESC;
+            `;
+            const infoRes = await db.query(infoSql, [claimId]);
+            infoRequests = infoRes.rows.map((r) => ({
+                InfoRequestID: r.request_id || r.inforequestid,
+                ClaimID: (r.claim_id || r.claimid || '').trim(),
+                SubmissionID: r.submission_id || r.submissionid || null,
+                RequestContent: r.requestcontent,
+                RequestedAt: r.requestedat,
+                DueDate: r.duedate,
+                InfoRequestStatus: r.inforequeststatus,
+                ResolvedAt: r.resolvedat
+            }));
+        } catch (infoErr) {
+            console.warn('Cảnh báo khi truy vấn InfoRequest cho lịch sử:', infoErr.message);
+        }
+
+        // 6. Sổ nhật ký kỹ thuật gọi API (IntegrationLog)
+        let integrationLogs = [];
+        try {
+            const logSql = `
+                SELECT
+                    il.*,
+                    cs.AttemptNo,
+                    cs.InsurerClaimRef,
+                    ins.InsurerName,
+                    ins.InsurerCode
+                FROM IntegrationLog il
+                JOIN ClaimSubmission cs ON il.submission_id = cs.submission_id
+                LEFT JOIN Insurer ins ON il.insurer_id = ins.insurer_id
+                WHERE cs.claim_id = $1
+                ORDER BY il.CreatedAt DESC, il.log_id DESC;
+            `;
+            const logRes = await db.query(logSql, [claimId]);
+            integrationLogs = logRes.rows.map((r) => ({
+                LogID: r.log_id || r.logid,
+                CorrelationID: r.correlation_id || r.correlationid,
+                InsurerID: (r.insurer_id || r.insurerid || '').trim(),
+                InsurerName: r.insurername || null,
+                InsurerCode: r.insurercode || null,
+                SubmissionID: r.submission_id || r.submissionid,
+                AttemptNo: Number(r.attemptno || 1),
+                InsurerClaimRef: r.insurerclaimref || null,
+                Direction: r.direction,
+                Endpoint: r.endpoint,
+                HttpMethod: r.httpmethod || 'POST',
+                HttpStatus: r.httpstatus !== null && r.httpstatus !== undefined ? Number(r.httpstatus) : null,
+                RequestPayload: r.requestpayload || null,
+                ResponsePayload: r.responsepayload || null,
+                LatencyMs: r.latencyms !== null && r.latencyms !== undefined ? Number(r.latencyms) : null,
+                CreatedAt: r.createdat
+            }));
+        } catch (logErr) {
+            console.warn('Cảnh báo khi truy vấn IntegrationLog cho lịch sử:', logErr.message);
+        }
+
+        // 7. Các mốc sự kiện chứng từ (ClaimDocument)
+        let documentEvents = [];
+        try {
+            const docSql = `
+                SELECT
+                    d.document_id, d.DocumentType, d.FilePath, d.Source,
+                    d.UploadedAt, d.VerificationStatus, d.VerifiedBy, d.VerifiedAt, d.SentToInsurerAt,
+                    emp.FullName AS VerifiedByName
+                FROM ClaimDocument d
+                LEFT JOIN Employee emp ON d.VerifiedBy = emp.employee_id
+                WHERE d.claim_id = $1
+                ORDER BY d.UploadedAt DESC, d.document_id DESC;
+            `;
+            const docRes = await db.query(docSql, [claimId]);
+            documentEvents = docRes.rows.map((r) => ({
+                DocumentID: (r.document_id || r.documentid || '').trim(),
+                DocumentType: r.documenttype,
+                FilePath: r.filepath,
+                Source: r.source,
+                UploadedAt: r.uploadedat,
+                VerificationStatus: r.verificationstatus,
+                VerifiedBy: r.verifiedby ? r.verifiedby.trim() : null,
+                VerifiedByName: r.verifiedbyname || null,
+                VerifiedAt: r.verifiedat,
+                SentToInsurerAt: r.senttoinsurerat
+            }));
+        } catch (docErr) {
+            console.warn('Cảnh báo khi truy vấn ClaimDocument cho lịch sử:', docErr.message);
+        }
+
+        const history = hisRes.rows.map((r) => ({
+            HistoryID: (r.history_id || r.historyid || '').trim(),
+            ClaimID: (r.claim_id || r.claimid || '').trim(),
+            ActorType: r.actortype || 'System',
+            ActorID: r.actorid ? r.actorid.trim() : null,
+            ActorName: r.actorname || null,
+            OldStatus: r.oldstatus || null,
+            NewStatus: r.newstatus,
+            Note: r.note || '',
+            ChangedAt: r.changedat
+        }));
+
+        return {
+            claim: {
+                ClaimID: (raw.claim_id || raw.claimid || '').trim(),
+                ClaimNumber: raw.claimnumber,
+                ClaimType: raw.claimtype,
+                ClaimDate: raw.claimdate,
+                IncidentDate: raw.incidentdate,
+                ClaimAmount: Number(raw.claimamount || 0),
+                ClaimStatus: normalizeClaimStatus(raw.claimstatus),
+                InsurerClaimRef: raw.insurerclaimref || null,
+                Description: raw.description || '',
+                ReceivedChannel: raw.receivedchannel || null,
+                CreatedBy: (raw.created_by || '').trim(),
+                CreatedByName: raw.createdbyname || null,
+                AssignedTo: raw.assignedto ? raw.assignedto.trim() : null,
+                AssignedToName: raw.assignedtoname || null,
+                PolicyID: (raw.policy_id || '').trim(),
+                PolicyNumber: raw.policynumber,
+                InsurerPolicyNumber: raw.insurerpolicynumber,
+                CustomerID: (raw.customer_id || '').trim(),
+                CustomerName: raw.customername,
+                CustomerPhone: raw.customerphone || null,
+                InsurerID: (raw.insurer_id || '').trim(),
+                InsurerCode: raw.insurercode,
+                InsurerName: raw.insurername
+            },
+            summary: {
+                historyCount: history.length,
+                submissionCount: claimSubmissions.length,
+                responseCount: insurerResponses.length,
+                infoRequestCount: infoRequests.length,
+                integrationLogCount: integrationLogs.length,
+                documentCount: documentEvents.length
+            },
+            history,
+            claimSubmissions,
+            insurerResponses,
+            infoRequests,
+            integrationLogs,
+            documentEvents
+        };
+    } catch (error) {
+        console.error(`Lỗi khi truy xuất lịch sử xử lý hồ sơ ${claimId}:`, error.message);
+        throw error;
+    }
+}
+
 module.exports = {
     normalizeClaimStatus,
     getDashboardStats,
@@ -1087,5 +1477,7 @@ module.exports = {
     submitClaimToInsurer,
     recordInsurerDecision,
     getPortalClaimById,
-    validatePortalClaim
+    validatePortalClaim,
+    getClaimHistorySummaryList,
+    getClaimHistoryDetail
 };

@@ -192,7 +192,31 @@
             callbackreceivedat: 'CallbackReceivedAt',
             errormessage: 'ErrorMessage',
             decision: 'Decision',
-            receivedat: 'ReceivedAt'
+            receivedat: 'ReceivedAt',
+            rawpayload: 'RawPayload',
+            requestpayloadhash: 'RequestPayloadHash',
+            logid: 'LogID',
+            log_id: 'LogID',
+            correlationid: 'CorrelationID',
+            correlation_id: 'CorrelationID',
+            direction: 'Direction',
+            endpoint: 'Endpoint',
+            httpmethod: 'HttpMethod',
+            httpstatus: 'HttpStatus',
+            requestpayload: 'RequestPayload',
+            responsepayload: 'ResponsePayload',
+            latencyms: 'LatencyMs',
+            actorname: 'ActorName',
+            historycount: 'HistoryCount',
+            history_count: 'HistoryCount',
+            submissioncount: 'SubmissionCount',
+            submission_count: 'SubmissionCount',
+            integrationlogcount: 'IntegrationLogCount',
+            integration_log_count: 'IntegrationLogCount',
+            lastchangedat: 'LastChangedAt',
+            last_changed_at: 'LastChangedAt',
+            lastnote: 'LastNote',
+            last_note: 'LastNote'
         };
 
         const out = { ...row };
@@ -752,6 +776,59 @@
                 return {
                     success: true,
                     data: normalizeClaimDetails(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Lấy danh sách hồ sơ bồi thường kèm thông tin tổng hợp lịch sử và số lượng log (/api/portal/claim-history)
+         * @param {Object} [filters={}] Bộ lọc ({ status, keyword })
+         * @returns {Promise<Object>}
+         */
+        async getClaimHistoryList(filters = {}) {
+            try {
+                const params = new URLSearchParams();
+                if (filters.status) params.set('status', filters.status);
+                if (filters.keyword) params.set('keyword', filters.keyword);
+                const qs = params.toString() ? `?${params.toString()}` : '';
+
+                const res = await this.request(`/api/portal/claim-history${qs}`, { method: 'GET' });
+                const rows = Array.isArray(res.data) ? res.data.map(normalizeRecord) : [];
+                return {
+                    success: true,
+                    total: rows.length,
+                    data: rows
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Lấy chi tiết lịch sử xử lý, lượt gửi DNBH, phản hồi thẩm định và log kỹ thuật API (/api/portal/claim-history/:id)
+         * @param {string} claimId Mã hồ sơ bồi thường
+         * @returns {Promise<Object>}
+         */
+        async getClaimHistoryDetail(claimId) {
+            try {
+                const res = await this.request(`/api/portal/claim-history/${encodeURIComponent(claimId)}`, {
+                    method: 'GET'
+                });
+                const raw = res.data || {};
+                return {
+                    success: true,
+                    data: {
+                        claim: normalizeRecord(raw.claim || {}),
+                        summary: raw.summary || {},
+                        history: Array.isArray(raw.history) ? raw.history.map(normalizeRecord) : [],
+                        claimSubmissions: Array.isArray(raw.claimSubmissions) ? raw.claimSubmissions.map(normalizeRecord) : [],
+                        insurerResponses: Array.isArray(raw.insurerResponses) ? raw.insurerResponses.map(normalizeRecord) : [],
+                        infoRequests: Array.isArray(raw.infoRequests) ? raw.infoRequests.map(normalizeRecord) : [],
+                        integrationLogs: Array.isArray(raw.integrationLogs) ? raw.integrationLogs.map(normalizeRecord) : [],
+                        documentEvents: Array.isArray(raw.documentEvents) ? raw.documentEvents.map(normalizeRecord) : []
+                    }
                 };
             } catch (error) {
                 throw error;
