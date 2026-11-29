@@ -40,6 +40,9 @@
         employees: [],
         permissionsMatrix: null,
         permissionsMatrixDirty: false,
+        deviceSessions: [],
+        deviceSessionsSummary: null,
+        currentSessionId: null,
         pagination: {
             claims: 1,
             claimHistory: 1,
@@ -454,6 +457,12 @@
             const canViewClaims = hasPermission('VIEW_CLAIMS', targetUser);
             const canCreateClaim = hasPermission('CREATE_CLAIMS', targetUser);
             const canViewCatalogs = hasPermission('VIEW_CATALOGS', targetUser);
+            const canManageCatalogs = hasPermission('MANAGE_CATALOGS', targetUser);
+
+            // Ẩn / Hiện các nút Thêm mới, Chỉnh sửa, Import danh mục theo quyền CATALOGS = FULL
+            document.querySelectorAll('.catalog-manage-only').forEach((el) => {
+                el.classList.toggle('hidden', !canManageCatalogs);
+            });
 
             // 1. Ẩn / Hiện các Tab trên Sidebar theo quyền truy cập
             const navDashboardBtn = document.getElementById('nav-tab-dashboard');
@@ -673,7 +682,8 @@
                     showAccountsListView();
                     await Promise.all([
                         loadAccountsList(),
-                        loadPermissionsMatrix()
+                        loadPermissionsMatrix(),
+                        loadDeviceSessions()
                     ]);
                 }
             }
@@ -2149,6 +2159,12 @@
         const canAssess = hasPermission('ASSESS_CLAIMS');
 
         const normStatus = String(claim.ClaimStatus || 'Received');
+        const editClaimBtn = document.getElementById('btn-open-edit-claim');
+        if (editClaimBtn) {
+            const canEditStatus = ['Received', 'PreValidationOk', 'NeedMoreInfo', 'FailedSubmission'].includes(normStatus);
+            const canEditPerm = hasPermission('CREATE_CLAIMS') || canAssess;
+            editClaimBtn.classList.toggle('hidden', !(canEditStatus && canEditPerm));
+        }
         const submissions = Array.isArray(claimSubmissions) ? claimSubmissions : [];
         const latestSub = submissions[0] || null;
         const hasSuccessfulSub = submissions.some((s) => {
@@ -3483,10 +3499,11 @@
         if (!tbody) return;
 
         const providers = AppState.providers || [];
+        const canManageCatalogs = hasPermission('MANAGE_CATALOGS');
         if (providers.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="5" class="text-center text-muted">Không tìm thấy cơ sở y tế phù hợp.</td>
+                    <td colspan="7" class="text-center text-muted">Không tìm thấy cơ sở y tế phù hợp.</td>
                 </tr>
             `;
             renderPaginationControls('providers-pagination', 'providers', { totalItems: 0 }, renderProvidersTable);
@@ -3498,10 +3515,13 @@
         tbody.innerHTML = meta.pageItems
             .map((p) => {
                 const isCashless = Boolean(p.IsCashlessNetwork);
+                const provId = escapeHtml(String(p.ProviderID || p.provider_id || '').trim());
+                const isActive = String(p.ProviderStatus || 'ACTIVE').toUpperCase() === 'ACTIVE';
                 return `
                     <tr>
                         <td><strong>${escapeHtml(p.ProviderName)}</strong></td>
                         <td>${escapeHtml(p.ProviderType || '-')}</td>
+                        <td>${escapeHtml(p.Address || '-')}</td>
                         <td>${escapeHtml(p.Phone || '-')}</td>
                         <td>
                             ${isCashless
@@ -3509,7 +3529,13 @@
                         : '<span class="badge badge-neutral">Trả sau</span>'
                     }
                         </td>
-                        <td><span class="badge badge-active">${p.ProviderStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(p.ProviderStatus || 'Hoạt động')}</span></td>
+                        <td><span class="badge ${isActive ? 'badge-active' : 'badge-warning'}">${isActive ? 'Hoạt động' : escapeHtml(p.ProviderStatus || 'Tạm ngưng')}</span></td>
+                        <td class="text-right">
+                            ${canManageCatalogs
+                        ? `<button type="button" class="btn btn-outline btn-sm" data-action="edit-provider" data-provider-id="${provId}">Sửa</button>`
+                        : '<span class="text-muted">—</span>'
+                    }
+                        </td>
                     </tr>
                 `;
             })
@@ -3539,11 +3565,20 @@
         const tbody = document.getElementById('catalog-insurers-tbody');
         if (!tbody) return;
 
-        const insurers = AppState.insurers || [];
+        const kw = (document.getElementById('filter-insurer-keyword')?.value || '').trim().toLowerCase();
+        const insurers = (AppState.insurers || []).filter((ins) => {
+            if (!kw) return true;
+            return (
+                String(ins.InsurerCode || '').toLowerCase().includes(kw) ||
+                String(ins.InsurerName || '').toLowerCase().includes(kw) ||
+                String(ins.ContactEmail || '').toLowerCase().includes(kw)
+            );
+        });
+        const canManageCatalogs = hasPermission('MANAGE_CATALOGS');
         if (insurers.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="4" class="text-center text-muted">Chưa có doanh nghiệp bảo hiểm đối tác.</td>
+                    <td colspan="6" class="text-center text-muted">Không tìm thấy doanh nghiệp bảo hiểm đối tác phù hợp.</td>
                 </tr>
             `;
             renderPaginationControls('insurers-pagination', 'insurers', { totalItems: 0 }, renderInsurersTable);
@@ -3553,16 +3588,25 @@
         const meta = getPaginatedSlice(insurers, 'insurers');
 
         tbody.innerHTML = meta.pageItems
-            .map(
-                (ins) => `
+            .map((ins) => {
+                const insId = escapeHtml(String(ins.InsurerID || ins.insurer_id || '').trim());
+                const isActive = String(ins.InsurerStatus || 'ACTIVE').toUpperCase() === 'ACTIVE';
+                return `
                 <tr>
-                    <td><strong>${escapeHtml(ins.InsurerCode)}</strong></td>
+                    <td><span class="code-pill">${escapeHtml(ins.InsurerCode)}</span></td>
                     <td><strong>${escapeHtml(ins.InsurerName)}</strong></td>
+                    <td><span class="badge badge-neutral">${escapeHtml(ins.AuthType || 'API_KEY')}</span></td>
                     <td>${escapeHtml(ins.ContactEmail || '-')}</td>
-                    <td><span class="badge badge-active">${ins.InsurerStatus === 'ACTIVE' ? 'Hoạt động' : escapeHtml(ins.InsurerStatus || 'Hoạt động')}</span></td>
+                    <td><span class="badge ${isActive ? 'badge-active' : 'badge-warning'}">${isActive ? 'Hoạt động' : escapeHtml(ins.InsurerStatus || 'Tạm ngưng')}</span></td>
+                    <td class="text-right">
+                        ${canManageCatalogs
+                    ? `<button type="button" class="btn btn-outline btn-sm" data-action="edit-insurer" data-insurer-id="${insId}">Sửa</button>`
+                    : '<span class="text-muted">—</span>'
+                }
+                    </td>
                 </tr>
-            `
-            )
+            `;
+            })
             .join('');
 
         renderPaginationControls('insurers-pagination', 'insurers', meta, renderInsurersTable);
@@ -3593,10 +3637,11 @@
         if (!tbody) return;
 
         const policies = AppState.policies || [];
+        const canManageCatalogs = hasPermission('MANAGE_CATALOGS');
         if (policies.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="5" class="text-center text-muted">Không tìm thấy hợp đồng bảo hiểm phù hợp.</td>
+                    <td colspan="6" class="text-center text-muted">Không tìm thấy hợp đồng bảo hiểm phù hợp.</td>
                 </tr>
             `;
             renderPaginationControls('policies-pagination', 'policies', { totalItems: 0 }, renderPoliciesTable);
@@ -3630,6 +3675,12 @@
                         <span class="badge ${isEffective ? 'badge-active' : 'badge-warning'}">
                             ${isEffective ? 'Còn hiệu lực' : escapeHtml(pol.PolicyStatus || 'Hiệu lực')}
                         </span>
+                    </td>
+                    <td class="text-right">
+                        ${canManageCatalogs
+                    ? `<button type="button" class="btn btn-outline btn-sm" data-action="edit-policy" data-policy-id="${policyId}">Sửa</button>`
+                    : `<button type="button" class="btn btn-outline btn-sm" data-action="view-policy-detail" data-policy-id="${policyId}">Chi tiết</button>`
+                }
                     </td>
                 </tr>
             `;
@@ -3802,6 +3853,578 @@
             }
         } catch (error) {
             console.error('[PortalApp] Lỗi khi hiển thị chi tiết hợp đồng:', error.message);
+        }
+    }
+
+    // ============================================================================
+    // 7B. QUẢN TRỊ CHỈNH SỬA HỒ SƠ, DANH MỤC (HĐ/CSYT/DNBH) & IMPORT / EXPORT
+    // ============================================================================
+
+    /**
+     * Chuyển đổi chuỗi ngày về định dạng YYYY-MM-DD cho thẻ <input type="date">
+     * @param {*} rawDate Giá trị ngày
+     * @returns {string}
+     */
+    function toInputDateValue(rawDate) {
+        if (!rawDate) return '';
+        try {
+            if (typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawDate)) {
+                return rawDate.slice(0, 10);
+            }
+            const d = new Date(rawDate);
+            if (Number.isNaN(d.getTime())) return '';
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        } catch {
+            return '';
+        }
+    }
+
+    /**
+     * Thêm một dòng khoản mục chi phí vào bảng trong hộp thoại Chỉnh sửa Hồ sơ bồi thường
+     * @param {Object} [item={}] Thông tin khoản mục
+     */
+    function addEditClaimExpenseRow(item = {}) {
+        const tbody = document.getElementById('edit-claim-expenses-tbody');
+        if (!tbody) return;
+        const tr = document.createElement('tr');
+        tr.className = 'edit-expense-row';
+        tr.setAttribute('data-expense-id', item.ExpenseID || '');
+        const benefit = item.BenefitCode || 'OUT_EXAM';
+        tr.innerHTML = `
+            <td>
+                <input type="text" class="form-input edit-expense-type-input"
+                    value="${escapeHtml(item.ExpenseType || '')}" placeholder="Tên khoản mục chi phí" required />
+            </td>
+            <td>
+                <select class="form-select edit-expense-benefit-input">
+                    <option value="OUT_EXAM" ${benefit === 'OUT_EXAM' ? 'selected' : ''}>Khám ngoại trú</option>
+                    <option value="OUT_DRUG" ${benefit === 'OUT_DRUG' ? 'selected' : ''}>Thuốc theo toa</option>
+                    <option value="OUT_TEST" ${benefit === 'OUT_TEST' ? 'selected' : ''}>Xét nghiệm</option>
+                    <option value="IN_HOSP" ${benefit === 'IN_HOSP' ? 'selected' : ''}>Nội trú</option>
+                    <option value="OUT_GEN" ${!['OUT_EXAM', 'OUT_DRUG', 'OUT_TEST', 'IN_HOSP'].includes(benefit) ? 'selected' : ''}>Khác</option>
+                </select>
+            </td>
+            <td>
+                <input type="number" class="form-input text-right edit-expense-amount-input"
+                    min="0" step="10000" value="${Number(item.RequestedAmount ?? 0)}" required />
+            </td>
+            <td class="text-center">
+                <button type="button" class="btn btn-danger-ghost btn-sm btn-remove-edit-expense" title="Xóa dòng">✕</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+        recalcEditClaimTotal();
+    }
+
+    /**
+     * Tính lại tổng số tiền yêu cầu trong hộp thoại Chỉnh sửa Hồ sơ
+     */
+    function recalcEditClaimTotal() {
+        const totalEl = document.getElementById('edit-claim-total-amount');
+        if (!totalEl) return;
+        let sum = 0;
+        document.querySelectorAll('#edit-claim-expenses-tbody .edit-expense-amount-input').forEach((inp) => {
+            sum += Math.max(0, Number(inp.value || 0));
+        });
+        totalEl.textContent = formatCurrency(sum);
+    }
+
+    /**
+     * Mở hộp thoại Chỉnh sửa Hồ sơ bồi thường hiện tại
+     */
+    async function openEditClaimDialog() {
+        try {
+            const detail = AppState.selectedClaimDetail;
+            if (!detail || !detail.claim || !detail.claim.ClaimID) {
+                showToast('Vui lòng chọn một hồ sơ bồi thường trước khi chỉnh sửa.', 'warning');
+                return;
+            }
+
+            // Đảm bảo đã tải danh sách hợp đồng và cơ sở y tế cho dropdown
+            if (!Array.isArray(AppState.policies) || AppState.policies.length === 0) {
+                const polRes = await window.PortalAPI.getPolicies();
+                AppState.policies = polRes.data || [];
+            }
+            if (!Array.isArray(AppState.providers) || AppState.providers.length === 0) {
+                const provRes = await window.PortalAPI.getProviders();
+                AppState.providers = provRes.data || [];
+            }
+
+            const policySel = document.getElementById('edit-claim-policy-id');
+            if (policySel) {
+                policySel.innerHTML = (AppState.policies || [])
+                    .map((p) => {
+                        const pid = String(p.PolicyID || p.policy_id || '').trim();
+                        return `<option value="${escapeHtml(pid)}">${escapeHtml(p.PolicyNumber || pid)} - ${escapeHtml(p.CustomerName || '')}</option>`;
+                    })
+                    .join('');
+            }
+
+            const provSel = document.getElementById('edit-claim-provider-id');
+            if (provSel) {
+                provSel.innerHTML = (AppState.providers || [])
+                    .map((pr) => {
+                        const prid = String(pr.ProviderID || pr.provider_id || '').trim();
+                        return `<option value="${escapeHtml(prid)}">${escapeHtml(pr.ProviderName || prid)}</option>`;
+                    })
+                    .join('');
+            }
+
+            const claim = detail.claim;
+            const med = detail.medicalRecord || {};
+            const expenses = Array.isArray(detail.expenses) ? detail.expenses : [];
+
+            document.getElementById('edit-claim-id').value = claim.ClaimID;
+            document.getElementById('claim-edit-dialog-title').textContent = `Chỉnh sửa hồ sơ ${claim.ClaimNumber || claim.ClaimID}`;
+            if (policySel) policySel.value = detail.policy?.PolicyID || '';
+            if (provSel) provSel.value = med.ProviderID || '';
+            document.getElementById('edit-claim-type').value = claim.ClaimType || med.TreatmentType || 'OUTPATIENT';
+            document.getElementById('edit-claim-diagnosis-code').value = med.DiagnosisCode || '';
+            document.getElementById('edit-claim-diagnosis-desc').value = med.DiagnosisDescription || '';
+            document.getElementById('edit-claim-incident-date').value = toInputDateValue(claim.IncidentDate);
+            document.getElementById('edit-claim-admission-date').value = toInputDateValue(med.AdmissionDate || claim.IncidentDate);
+            document.getElementById('edit-claim-discharge-date').value = toInputDateValue(med.DischargeDate);
+            document.getElementById('edit-claim-description').value = claim.Description || '';
+
+            const expTbody = document.getElementById('edit-claim-expenses-tbody');
+            if (expTbody) {
+                expTbody.innerHTML = '';
+                if (expenses.length > 0) {
+                    expenses.forEach((exp) => addEditClaimExpenseRow(exp));
+                } else {
+                    addEditClaimExpenseRow({ ExpenseType: 'Chi phí khám và điều trị', BenefitCode: 'OUT_EXAM', RequestedAmount: Number(claim.ClaimAmount || 0) });
+                }
+            }
+
+            const dialog = document.getElementById('claim-edit-dialog');
+            if (dialog && typeof dialog.showModal === 'function') {
+                dialog.showModal();
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi mở hộp thoại chỉnh sửa hồ sơ:', error.message);
+            showToast(`Không thể mở biểu mẫu chỉnh sửa hồ sơ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Lưu thông tin Chỉnh sửa Hồ sơ bồi thường lên PostgreSQL
+     * @param {Event} e Sự kiện submit form
+     */
+    async function handleSaveEditClaim(e) {
+        e.preventDefault();
+        try {
+            const claimId = document.getElementById('edit-claim-id')?.value?.trim();
+            if (!claimId) return;
+
+            const expenses = [];
+            document.querySelectorAll('#edit-claim-expenses-tbody .edit-expense-row').forEach((tr) => {
+                const expenseId = tr.getAttribute('data-expense-id') || null;
+                const expenseType = tr.querySelector('.edit-expense-type-input')?.value?.trim() || '';
+                const benefitCode = tr.querySelector('.edit-expense-benefit-input')?.value || 'OUT_EXAM';
+                const requestedAmount = Number(tr.querySelector('.edit-expense-amount-input')?.value || 0);
+                if (expenseType) {
+                    expenses.push({ expenseId, expenseType, benefitCode, requestedAmount });
+                }
+            });
+
+            if (expenses.length === 0) {
+                showToast('Vui lòng nhập ít nhất 1 khoản mục chi phí hợp lệ.', 'warning');
+                return;
+            }
+
+            const payload = {
+                policyId: document.getElementById('edit-claim-policy-id')?.value,
+                providerId: document.getElementById('edit-claim-provider-id')?.value,
+                claimType: document.getElementById('edit-claim-type')?.value,
+                diagnosisCode: document.getElementById('edit-claim-diagnosis-code')?.value?.trim(),
+                diagnosisDescription: document.getElementById('edit-claim-diagnosis-desc')?.value?.trim(),
+                incidentDate: document.getElementById('edit-claim-incident-date')?.value,
+                admissionDate: document.getElementById('edit-claim-admission-date')?.value,
+                dischargeDate: document.getElementById('edit-claim-discharge-date')?.value || null,
+                description: document.getElementById('edit-claim-description')?.value?.trim(),
+                expenses
+            };
+
+            const res = await window.PortalAPI.updateClaim(claimId, payload);
+            document.getElementById('claim-edit-dialog')?.close();
+            showToast(res.message || 'Đã cập nhật hồ sơ bồi thường thành công.', 'success');
+            await Promise.all([openClaimDetail(claimId), loadClaimsList()]);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi lưu chỉnh sửa hồ sơ:', error.message);
+            showToast(`Không thể cập nhật hồ sơ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Mở hộp thoại Thêm mới hoặc Chỉnh sửa Cơ sở y tế / Bệnh viện bảo lãnh
+     * @param {string|null} [providerId=null] Mã CSYT nếu đang chỉnh sửa
+     */
+    function openProviderDialog(providerId = null) {
+        try {
+            const dialog = document.getElementById('provider-form-dialog');
+            const titleEl = document.getElementById('provider-form-dialog-title');
+            const existing = providerId
+                ? (AppState.providers || []).find((p) => String(p.ProviderID || p.provider_id || '').trim() === String(providerId).trim())
+                : null;
+
+            document.getElementById('prov-form-id').value = existing ? String(existing.ProviderID || existing.provider_id).trim() : '';
+            document.getElementById('prov-form-name').value = existing ? existing.ProviderName || '' : '';
+            document.getElementById('prov-form-type').value = existing ? existing.ProviderType || '' : 'Bệnh viện Đa khoa';
+            document.getElementById('prov-form-phone').value = existing ? existing.Phone || '' : '';
+            document.getElementById('prov-form-address').value = existing ? existing.Address || '' : '';
+            document.getElementById('prov-form-status').value = existing ? String(existing.ProviderStatus || 'ACTIVE').toUpperCase() : 'ACTIVE';
+            document.getElementById('prov-form-cashless').checked = existing ? Boolean(existing.IsCashlessNetwork) : true;
+
+            if (titleEl) {
+                titleEl.textContent = existing ? `Chỉnh sửa cơ sở y tế (${existing.ProviderID})` : 'Thêm cơ sở y tế mới';
+            }
+            if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi mở hộp thoại cơ sở y tế:', error.message);
+        }
+    }
+
+    /**
+     * Lưu thông tin Thêm mới / Chỉnh sửa Cơ sở y tế
+     */
+    async function handleSaveProvider(e) {
+        e.preventDefault();
+        try {
+            const providerId = document.getElementById('prov-form-id')?.value?.trim();
+            const payload = {
+                providerName: document.getElementById('prov-form-name')?.value?.trim(),
+                providerType: document.getElementById('prov-form-type')?.value?.trim(),
+                phone: document.getElementById('prov-form-phone')?.value?.trim(),
+                address: document.getElementById('prov-form-address')?.value?.trim(),
+                providerStatus: document.getElementById('prov-form-status')?.value || 'ACTIVE',
+                isCashlessNetwork: Boolean(document.getElementById('prov-form-cashless')?.checked)
+            };
+
+            const res = providerId
+                ? await window.PortalAPI.updateProvider(providerId, payload)
+                : await window.PortalAPI.createProvider(payload);
+
+            document.getElementById('provider-form-dialog')?.close();
+            showToast(res.message || 'Lưu cơ sở y tế thành công.', 'success');
+            await Promise.all([loadCatalogProviders(), prepareNewClaimForm()]);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi lưu cơ sở y tế:', error.message);
+            showToast(`Không thể lưu cơ sở y tế: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Mở hộp thoại Thêm mới hoặc Chỉnh sửa Đơn vị bảo hiểm đối tác
+     * @param {string|null} [insurerId=null] Mã DNBH nếu đang chỉnh sửa
+     */
+    function openInsurerDialog(insurerId = null) {
+        try {
+            const dialog = document.getElementById('insurer-form-dialog');
+            const titleEl = document.getElementById('insurer-form-dialog-title');
+            const existing = insurerId
+                ? (AppState.insurers || []).find((i) => String(i.InsurerID || i.insurer_id || '').trim() === String(insurerId).trim())
+                : null;
+
+            document.getElementById('ins-form-id').value = existing ? String(existing.InsurerID || existing.insurer_id).trim() : '';
+            document.getElementById('ins-form-code').value = existing ? existing.InsurerCode || '' : '';
+            document.getElementById('ins-form-name').value = existing ? existing.InsurerName || '' : '';
+            document.getElementById('ins-form-api-url').value = existing ? existing.ApiBaseUrl || '' : '';
+            document.getElementById('ins-form-api-version').value = existing ? existing.ApiVersion || 'v1' : 'v1';
+            document.getElementById('ins-form-auth-type').value = existing ? String(existing.AuthType || 'API_KEY').toUpperCase() : 'API_KEY';
+            document.getElementById('ins-form-email').value = existing ? existing.ContactEmail || '' : '';
+            document.getElementById('ins-form-status').value = existing ? String(existing.InsurerStatus || 'ACTIVE').toUpperCase() : 'ACTIVE';
+
+            if (titleEl) {
+                titleEl.textContent = existing ? `Chỉnh sửa DNBH (${existing.InsurerCode})` : 'Thêm đơn vị bảo hiểm mới';
+            }
+            if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi mở hộp thoại đơn vị bảo hiểm:', error.message);
+        }
+    }
+
+    /**
+     * Lưu thông tin Thêm mới / Chỉnh sửa Đơn vị bảo hiểm đối tác
+     */
+    async function handleSaveInsurer(e) {
+        e.preventDefault();
+        try {
+            const insurerId = document.getElementById('ins-form-id')?.value?.trim();
+            const payload = {
+                insurerCode: document.getElementById('ins-form-code')?.value?.trim(),
+                insurerName: document.getElementById('ins-form-name')?.value?.trim(),
+                apiBaseUrl: document.getElementById('ins-form-api-url')?.value?.trim(),
+                apiVersion: document.getElementById('ins-form-api-version')?.value?.trim() || 'v1',
+                authType: document.getElementById('ins-form-auth-type')?.value || 'API_KEY',
+                contactEmail: document.getElementById('ins-form-email')?.value?.trim(),
+                insurerStatus: document.getElementById('ins-form-status')?.value || 'ACTIVE'
+            };
+
+            const res = insurerId
+                ? await window.PortalAPI.updateInsurer(insurerId, payload)
+                : await window.PortalAPI.createInsurer(payload);
+
+            document.getElementById('insurer-form-dialog')?.close();
+            showToast(res.message || 'Lưu đơn vị bảo hiểm thành công.', 'success');
+            await loadCatalogInsurers();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi lưu đơn vị bảo hiểm:', error.message);
+            showToast(`Không thể lưu đơn vị bảo hiểm: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Mở hộp thoại Thêm mới hoặc Chỉnh sửa Hợp đồng bảo hiểm & Khách hàng
+     * @param {string|null} [policyId=null] Mã hợp đồng nếu đang chỉnh sửa
+     */
+    async function openPolicyDialog(policyId = null) {
+        try {
+            if (!Array.isArray(AppState.insurers) || AppState.insurers.length === 0) {
+                const insRes = await window.PortalAPI.getInsurers();
+                AppState.insurers = insRes.data || [];
+            }
+
+            const custRes = await window.PortalAPI.getCustomers();
+            const customers = custRes.data || [];
+            AppState.customersCache = customers;
+
+            const insSel = document.getElementById('pol-form-insurer-id');
+            if (insSel) {
+                insSel.innerHTML = (AppState.insurers || [])
+                    .map((i) => `<option value="${escapeHtml(i.InsurerID)}">${escapeHtml(i.InsurerCode)} - ${escapeHtml(i.InsurerName)}</option>`)
+                    .join('');
+            }
+
+            const custSel = document.getElementById('pol-form-customer-select');
+            if (custSel) {
+                custSel.innerHTML =
+                    '<option value="">-- Nhập khách hàng mới / theo CCCD --</option>' +
+                    customers
+                        .map(
+                            (c) =>
+                                `<option value="${escapeHtml(c.customer_id)}">${escapeHtml(c.FullName)} (${escapeHtml(c.IdentityNumber || c.customer_id)})</option>`
+                        )
+                        .join('');
+            }
+
+            let detail = null;
+            if (policyId) {
+                const detRes = await window.PortalAPI.getPolicyById(policyId);
+                detail = detRes.data;
+            }
+
+            const pol = detail?.policy || {};
+            const cust = detail?.customer || {};
+            const ins = detail?.insurer || {};
+            const today = new Date().toISOString().slice(0, 10);
+            const nextYear = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+            document.getElementById('policy-form-id').value = pol.PolicyID || '';
+            document.getElementById('pol-form-number').value = pol.PolicyNumber || '';
+            document.getElementById('pol-form-insurer-number').value = pol.InsurerPolicyNumber || '';
+            if (insSel && ins.InsurerID) insSel.value = ins.InsurerID;
+            document.getElementById('pol-form-start-date').value = toInputDateValue(pol.StartDate) || today;
+            document.getElementById('pol-form-end-date').value = toInputDateValue(pol.EndDate) || nextYear;
+            document.getElementById('pol-form-status').value = String(pol.PolicyStatus || 'EFFECTIVE').toUpperCase();
+
+            if (custSel) custSel.value = cust.customer_id || '';
+            document.getElementById('pol-form-cust-name').value = cust.FullName || '';
+            document.getElementById('pol-form-cust-identity').value = cust.IdentityNumber || '';
+            document.getElementById('pol-form-cust-dob').value = toInputDateValue(cust.DateOfBirth);
+            document.getElementById('pol-form-cust-phone').value = cust.Phone || '';
+            document.getElementById('pol-form-cust-email').value = cust.Email || '';
+            document.getElementById('pol-form-cust-address').value = cust.Address || '';
+
+            const titleEl = document.getElementById('policy-form-dialog-title');
+            if (titleEl) {
+                titleEl.textContent = pol.PolicyID ? `Chỉnh sửa hợp đồng ${pol.PolicyNumber || pol.PolicyID}` : 'Thêm hợp đồng bảo hiểm mới';
+            }
+
+            const dialog = document.getElementById('policy-form-dialog');
+            if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi mở hộp thoại hợp đồng:', error.message);
+            showToast(`Không thể mở biểu mẫu hợp đồng: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Lưu thông tin Thêm mới / Chỉnh sửa Hợp đồng bảo hiểm & Khách hàng
+     */
+    async function handleSavePolicy(e) {
+        e.preventDefault();
+        try {
+            const policyId = document.getElementById('policy-form-id')?.value?.trim();
+            const selectedCustId = document.getElementById('pol-form-customer-select')?.value?.trim() || null;
+
+            const payload = {
+                policyNumber: document.getElementById('pol-form-number')?.value?.trim(),
+                insurerPolicyNumber: document.getElementById('pol-form-insurer-number')?.value?.trim(),
+                insurerId: document.getElementById('pol-form-insurer-id')?.value,
+                startDate: document.getElementById('pol-form-start-date')?.value,
+                endDate: document.getElementById('pol-form-end-date')?.value,
+                policyStatus: document.getElementById('pol-form-status')?.value || 'EFFECTIVE',
+                customerId: selectedCustId,
+                customer: {
+                    customerId: selectedCustId,
+                    fullName: document.getElementById('pol-form-cust-name')?.value?.trim(),
+                    identityNumber: document.getElementById('pol-form-cust-identity')?.value?.trim(),
+                    dateOfBirth: document.getElementById('pol-form-cust-dob')?.value || null,
+                    phone: document.getElementById('pol-form-cust-phone')?.value?.trim(),
+                    email: document.getElementById('pol-form-cust-email')?.value?.trim(),
+                    address: document.getElementById('pol-form-cust-address')?.value?.trim()
+                }
+            };
+
+            const res = policyId
+                ? await window.PortalAPI.updatePolicy(policyId, payload)
+                : await window.PortalAPI.createPolicy(payload);
+
+            document.getElementById('policy-form-dialog')?.close();
+            showToast(res.message || 'Lưu hợp đồng bảo hiểm thành công.', 'success');
+
+            await Promise.all([loadCatalogPolicies(), prepareNewClaimForm()]);
+
+            // Nếu đang mở màn hình chi tiết của chính hợp đồng vừa sửa thì làm mới lại chi tiết
+            const detailView = document.getElementById('policy-detail-view');
+            if (policyId && detailView && !detailView.classList.contains('hidden')) {
+                await openPolicyDetailView(policyId);
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi lưu hợp đồng bảo hiểm:', error.message);
+            showToast(`Không thể lưu hợp đồng: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Mở hộp thoại dùng chung để Import Excel/CSV cho Hợp đồng hoặc Cơ sở y tế
+     * @param {'policies'|'providers'} entity Loại danh mục cần Import
+     */
+    function openCatalogImportDialog(entity = 'policies') {
+        try {
+            const isPolicies = entity === 'policies';
+            document.getElementById('catalog-import-entity').value = isPolicies ? 'policies' : 'providers';
+            document.getElementById('catalog-import-title').textContent = isPolicies
+                ? 'Import danh sách Hợp đồng bảo hiểm'
+                : 'Import danh sách Cơ sở y tế / Bệnh viện bảo lãnh';
+            document.getElementById('catalog-import-guide').innerHTML = isPolicies
+                ? 'Các cột bắt buộc: <strong>Số hợp đồng</strong>, <strong>Mã DNBH</strong> (VD: BAOVIET, PVI, PTI), <strong>Ngày bắt đầu</strong>, <strong>Ngày kết thúc</strong>, <strong>Họ và tên</strong>, <strong>Số CCCD</strong>. Nếu số hợp đồng đã tồn tại, hệ thống sẽ tự động cập nhật (Upsert).'
+                : 'Các cột bắt buộc: <strong>Tên cơ sở y tế</strong>, <strong>Địa chỉ</strong>, <strong>Số điện thoại</strong>. Cột <strong>Bảo lãnh viện phí</strong> chấp nhận giá trị <code>Có</code> / <code>Không</code> hoặc <code>true</code> / <code>false</code>.';
+
+            const fileInput = document.getElementById('catalog-import-file');
+            if (fileInput) fileInput.value = '';
+            const reportEl = document.getElementById('catalog-import-report');
+            if (reportEl) {
+                reportEl.innerHTML = '';
+                reportEl.classList.add('hidden');
+            }
+
+            const dialog = document.getElementById('catalog-import-dialog');
+            if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi mở hộp thoại Import:', error.message);
+        }
+    }
+
+    /**
+     * Xử lý tải lên và Import tệp Excel/CSV danh mục vào PostgreSQL
+     */
+    async function handleCatalogImportSubmit(e) {
+        e.preventDefault();
+        const submitBtn = document.getElementById('btn-submit-catalog-import');
+        try {
+            const entity = document.getElementById('catalog-import-entity')?.value || 'policies';
+            const fileInput = document.getElementById('catalog-import-file');
+            const file = fileInput?.files?.[0];
+            if (!file) {
+                showToast('Vui lòng chọn tệp Excel (.xlsx) hoặc CSV (.csv) trước khi Import.', 'warning');
+                return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Đang xử lý...';
+            }
+
+            const res =
+                entity === 'providers'
+                    ? await window.PortalAPI.importProviders(file)
+                    : await window.PortalAPI.importPolicies(file);
+            const report = res.data || {};
+
+            const reportEl = document.getElementById('catalog-import-report');
+            if (reportEl) {
+                const errorsList = Array.isArray(report.errors) ? report.errors : [];
+                const errHtml =
+                    errorsList.length > 0
+                        ? `
+                        <div>
+                            <strong>Chi tiết dòng lỗi (${errorsList.length}):</strong>
+                            <ul class="import-errors-list">
+                                ${errorsList.map((er) => `<li>Dòng ${escapeHtml(er.row)}: ${escapeHtml(er.message)}</li>`).join('')}
+                            </ul>
+                        </div>`
+                        : '<p class="text-success" style="margin:0;font-size:13px;">✓ Tất cả các dòng đều hợp lệ và đã được lưu vào PostgreSQL.</p>';
+
+                reportEl.innerHTML = `
+                    <div class="import-stats-grid">
+                        <div class="import-stat-chip"><span>Tổng dòng</span><strong>${Number(report.totalRows || 0)}</strong></div>
+                        <div class="import-stat-chip"><span>Thêm mới</span><strong class="text-success">${Number(report.insertedCount || 0)}</strong></div>
+                        <div class="import-stat-chip"><span>Cập nhật</span><strong class="text-teal">${Number(report.updatedCount || 0)}</strong></div>
+                        <div class="import-stat-chip"><span>Lỗi</span><strong class="text-danger">${Number(report.errorCount || 0)}</strong></div>
+                    </div>
+                    ${errHtml}
+                `;
+                reportEl.classList.remove('hidden');
+            }
+
+            showToast(res.message || 'Import hoàn tất.', Number(report.errorCount || 0) > 0 ? 'warning' : 'success');
+
+            if (entity === 'providers') {
+                await Promise.all([loadCatalogProviders(), prepareNewClaimForm()]);
+            } else {
+                await Promise.all([loadCatalogPolicies(), prepareNewClaimForm()]);
+            }
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi Import dữ liệu:', error.message);
+            showToast(`Import thất bại: ${error.message}`, 'error');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Thực hiện Import';
+            }
+        }
+    }
+
+    /**
+     * Xuất danh sách theo bộ lọc hiện tại cho 3 phân hệ (claims | policies | providers)
+     * @param {'claims'|'policies'|'providers'} entity Phân hệ cần xuất
+     * @param {'xlsx'|'csv'} format Định dạng tệp
+     */
+    async function handleExportList(entity, format = 'xlsx') {
+        try {
+            let result;
+            if (entity === 'claims') {
+                const status = document.getElementById('filter-claim-status')?.value || '';
+                const keyword = (document.getElementById('filter-claim-search')?.value || '').trim();
+                result = await window.PortalAPI.exportClaims({ status, keyword }, format);
+            } else if (entity === 'providers') {
+                const isCashless = document.getElementById('filter-provider-cashless')?.value || '';
+                const keyword = (document.getElementById('filter-provider-keyword')?.value || '').trim();
+                result = await window.PortalAPI.exportProviders({ isCashless, keyword }, format);
+            } else if (entity === 'policies') {
+                const keyword = (document.getElementById('filter-policy-keyword')?.value || '').trim();
+                result = await window.PortalAPI.exportPolicies({ keyword }, format);
+            }
+            if (result && result.fileName) {
+                showToast(`Đã xuất tệp "${result.fileName}" thành công.`, 'success');
+            }
+        } catch (error) {
+            console.error(`[PortalApp] Lỗi khi xuất danh sách ${entity}:`, error.message);
+            showToast(`Không thể xuất dữ liệu: ${error.message}`, 'error');
         }
     }
 
@@ -5133,12 +5756,261 @@
     }
 
     /**
+     * Định dạng thời gian tương đối tiếng Việt (VD: "Vừa xong", "5 phút trước", "2 giờ trước")
+     * @param {string|Date} isoDate Thời điểm cần định dạng
+     * @returns {string}
+     */
+    function formatRelativeTimeVi(isoDate) {
+        try {
+            if (!isoDate) return '—';
+            const date = new Date(isoDate);
+            if (Number.isNaN(date.getTime())) return '—';
+            const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+            if (diffSec < 60) return 'Vừa xong';
+            const diffMin = Math.floor(diffSec / 60);
+            if (diffMin < 60) return `${diffMin} phút trước`;
+            const diffHour = Math.floor(diffMin / 60);
+            if (diffHour < 24) return `${diffHour} giờ trước`;
+            const diffDay = Math.floor(diffHour / 24);
+            if (diffDay < 7) return `${diffDay} ngày trước`;
+            return formatDateTime(isoDate);
+        } catch (error) {
+            console.warn('[PortalApp] Lỗi định dạng thời gian tương đối:', error.message);
+            return '—';
+        }
+    }
+
+    /**
+     * Tải danh sách thiết bị & phiên đăng nhập thực tế từ PostgreSQL
+     */
+    async function loadDeviceSessions() {
+        const tbody = document.getElementById('device-sessions-tbody');
+        try {
+            if (!hasPermission('MANAGE_SYSTEM_CONFIG')) return;
+
+            const keyword = (document.getElementById('filter-device-keyword')?.value || '').trim();
+            const rawStatus = document.getElementById('filter-device-status')?.value || 'ACTIVE';
+            const filters = {
+                keyword,
+                status: rawStatus === 'ALERTS' ? 'ACTIVE' : rawStatus,
+                onlyAlerts: rawStatus === 'ALERTS'
+            };
+
+            const res = await window.PortalAPI.getDeviceSessions(filters);
+            const sessions = Array.isArray(res.data) ? res.data : [];
+            const summary = res.summary || {
+                activeDevicesCount: 0,
+                loginsLast24hCount: 0,
+                securityAlertsCount: 0,
+                revokedLast24hCount: 0
+            };
+
+            AppState.deviceSessions = sessions;
+            AppState.deviceSessionsSummary = summary;
+            AppState.currentSessionId = res.currentSessionId || null;
+
+            const activeEl = document.getElementById('sessions-active-count');
+            const logins24hEl = document.getElementById('sessions-24h-count');
+            const alertsEl = document.getElementById('sessions-alerts-count');
+            const alertsCardEl = document.getElementById('sessions-alerts-card');
+
+            if (activeEl) activeEl.textContent = String(summary.activeDevicesCount ?? 0);
+            if (logins24hEl) logins24hEl.textContent = String(summary.loginsLast24hCount ?? 0);
+            if (alertsEl) alertsEl.textContent = String(summary.securityAlertsCount ?? 0);
+            if (alertsCardEl) {
+                alertsCardEl.classList.toggle('config-mini-stat-alert', Number(summary.securityAlertsCount || 0) > 0);
+            }
+
+            renderDeviceSessionsTable(sessions);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tải danh sách thiết bị & phiên đăng nhập:', error.message);
+            if (tbody) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            Không thể tải dữ liệu giám sát thiết bị: ${escapeHtml(error.message)}
+                        </td>
+                    </tr>
+                `;
+            }
+            showToast(`Không thể tải danh sách phiên thiết bị: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Render bảng danh sách phiên thiết bị từ dữ liệu PostgreSQL
+     * @param {Array<Object>} sessions Danh sách phiên đăng nhập
+     */
+    function renderDeviceSessionsTable(sessions) {
+        try {
+            const tbody = document.getElementById('device-sessions-tbody');
+            if (!tbody) return;
+
+            if (!Array.isArray(sessions) || sessions.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            Không có phiên thiết bị nào phù hợp với bộ lọc hiện tại.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            const statusBadgeMap = {
+                ACTIVE: '<span class="badge badge-active">Đang hoạt động</span>',
+                REVOKED: '<span class="badge badge-danger">Đã thu hồi</span>',
+                LOGGED_OUT: '<span class="badge badge-secondary">Đã đăng xuất</span>',
+                EXPIRED: '<span class="badge badge-warning">Đã hết hạn</span>'
+            };
+
+            const securityLabelMap = {
+                MULTI_IP_CONCURRENT: 'Nhiều IP đồng thời',
+                NEW_IP: 'IP đăng nhập mới',
+                EXCESSIVE_SESSIONS: 'Nhiều phiên đồng thời'
+            };
+
+            tbody.innerHTML = sessions
+                .map((s) => {
+                    const isCurrent = Boolean(s.IsCurrentSession);
+                    const status = String(s.Status || 'ACTIVE').toUpperCase();
+                    const statusBadge = statusBadgeMap[status] || `<span class="badge">${escapeHtml(status)}</span>`;
+
+                    const relativeLast = formatRelativeTimeVi(s.LastActivityAt || s.CreatedAt);
+                    const exactLast = formatDateTime(s.LastActivityAt || s.CreatedAt);
+                    const exactCreated = formatDateTime(s.CreatedAt);
+
+                    const secFlag = s.SecurityFlag ? String(s.SecurityFlag).toUpperCase() : '';
+                    const secBadgeHtml = secFlag
+                        ? `<span class="device-security-pill" title="${escapeHtml(s.SecurityNote || 'Phát hiện hoạt động bất thường')}">⚠ ${escapeHtml(
+                              securityLabelMap[secFlag] || secFlag
+                          )}</span>`
+                        : '';
+
+                    let actionHtml = '<span class="text-muted">—</span>';
+                    if (isCurrent) {
+                        actionHtml = '<span class="text-muted">Phiên hiện tại</span>';
+                    } else if (status === 'ACTIVE') {
+                        const targetLabel = `${s.Username || ''} (${s.DeviceName || ''})`.trim();
+                        actionHtml = `
+                            <button type="button" class="btn btn-danger-ghost btn-sm"
+                                data-action="revoke-device-session"
+                                data-session-id="${escapeHtml(s.SessionID)}"
+                                data-session-label="${escapeHtml(targetLabel)}">Thu hồi phiên</button>
+                        `;
+                    } else if (status === 'REVOKED') {
+                        const byText = s.RevokedByUsername ? `Bởi ${escapeHtml(s.RevokedByUsername)}` : 'Đã thu hồi';
+                        actionHtml = `<span class="device-cell-sub" title="${escapeHtml(s.RevokeReason || '')}">${byText}</span>`;
+                    }
+
+                    return `
+                        <tr class="${isCurrent ? 'device-current-row' : ''}" data-session-row="${escapeHtml(s.SessionID)}">
+                            <td>
+                                <div class="device-cell-stack">
+                                    <div><strong>${escapeHtml(s.Username)}</strong>${
+                        s.FullName && s.FullName !== s.Username ? ` (${escapeHtml(s.FullName)})` : ''
+                    }</div>
+                                    <span class="device-cell-sub">${escapeHtml(s.RoleName || s.RoleID || '')}${
+                        s.Department ? ` · ${escapeHtml(s.Department)}` : ''
+                    }</span>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="device-cell-stack">
+                                    <span>${escapeHtml(s.DeviceName || 'Thiết bị không xác định')}</span>
+                                    ${secBadgeHtml}
+                                </div>
+                            </td>
+                            <td><span class="code-pill">${escapeHtml(s.IPAddress || '127.0.0.1')}</span></td>
+                            <td>
+                                <div class="device-cell-stack" title="Hoạt động cuối: ${escapeHtml(exactLast)} | Đăng nhập lúc: ${escapeHtml(exactCreated)}">
+                                    <span>${escapeHtml(relativeLast)}${isCurrent ? ' (Phiên hiện tại)' : ''}</span>
+                                    <span class="device-cell-sub">Đăng nhập: ${escapeHtml(exactCreated)}</span>
+                                </div>
+                            </td>
+                            <td>${statusBadge}</td>
+                            <td class="text-right">${actionHtml}</td>
+                        </tr>
+                    `;
+                })
+                .join('');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi render bảng phiên thiết bị:', error.message);
+        }
+    }
+
+    /**
+     * Thu hồi một phiên thiết bị cụ thể
+     * @param {string} sessionId Mã phiên cần thu hồi
+     * @param {string} [sessionLabel=''] Nhãn hiển thị để xác nhận
+     */
+    async function handleRevokeDeviceSession(sessionId, sessionLabel = '') {
+        try {
+            if (!sessionId) return;
+            const confirmMsg = sessionLabel
+                ? `Bạn có chắc chắn muốn thu hồi phiên đăng nhập của "${sessionLabel}"? Thiết bị này sẽ bị buộc đăng xuất ngay lập tức.`
+                : 'Bạn có chắc chắn muốn thu hồi phiên đăng nhập này? Thiết bị sẽ bị buộc đăng xuất ngay lập tức.';
+            if (!window.confirm(confirmMsg)) return;
+
+            const res = await window.PortalAPI.revokeDeviceSession(sessionId, 'Thu hồi từ màn hình Giám sát thiết bị');
+            showToast(res.message || 'Đã thu hồi phiên thiết bị thành công.', 'success');
+            await loadDeviceSessions();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi thu hồi phiên thiết bị:', error.message);
+            showToast(`Không thể thu hồi phiên: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Thu hồi toàn bộ các phiên đang hoạt động khác trên hệ thống (giữ lại phiên hiện tại)
+     */
+    async function handleRevokeOtherSessions() {
+        try {
+            const confirmMsg =
+                'Bạn có chắc chắn muốn thu hồi TẤT CẢ các phiên đăng nhập khác đang hoạt động trên hệ thống? (Phiên hiện tại của bạn sẽ được giữ nguyên.)';
+            if (!window.confirm(confirmMsg)) return;
+
+            const res = await window.PortalAPI.revokeOtherDeviceSessions('Thu hồi hàng loạt từ màn hình Giám sát thiết bị');
+            showToast(res.message || 'Đã thu hồi toàn bộ phiên thiết bị khác.', 'success');
+            await loadDeviceSessions();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi thu hồi tất cả phiên khác:', error.message);
+            showToast(`Không thể thu hồi hàng loạt: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Xử lý khi phiên đăng nhập hiện tại bị quản trị viên thu hồi hoặc hết hạn từ phía máy chủ
+     * @param {CustomEvent} event Sự kiện portal:session-invalidated
+     */
+    function handleSessionInvalidated(event) {
+        try {
+            const detail = event?.detail || {};
+            AppState.currentUser = null;
+            AppState.currentSessionId = null;
+            showAuthScreen();
+
+            const authErrBox = document.getElementById('auth-error-msg');
+            const message =
+                detail.message || 'Phiên đăng nhập của bạn đã bị thu hồi hoặc hết hạn. Vui lòng đăng nhập lại.';
+            if (authErrBox) {
+                authErrBox.textContent = message;
+                authErrBox.classList.remove('hidden');
+            }
+            showToast(message, 'warning');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi xử lý phiên bị vô hiệu hóa:', error.message);
+        }
+    }
+
+    /**
      * Đăng xuất khỏi phiên hiện tại và quay về màn hình đăng nhập
      */
-    function performLogout() {
+    async function performLogout() {
         try {
-            window.PortalAPI.logout();
+            await window.PortalAPI.logout();
             AppState.currentUser = null;
+            AppState.currentSessionId = null;
             showAuthScreen();
             showToast('Đã đăng xuất khỏi hệ thống.', 'info');
         } catch (error) {
@@ -5501,6 +6373,15 @@
                     } else if (action === 'view-policy-detail') {
                         const polId = actionBtn.getAttribute('data-policy-id');
                         if (polId) openPolicyDetailView(polId, actionBtn);
+                    } else if (action === 'edit-policy') {
+                        const polId = actionBtn.getAttribute('data-policy-id');
+                        if (polId) openPolicyDialog(polId);
+                    } else if (action === 'edit-provider') {
+                        const provId = actionBtn.getAttribute('data-provider-id');
+                        if (provId) openProviderDialog(provId);
+                    } else if (action === 'edit-insurer') {
+                        const insId = actionBtn.getAttribute('data-insurer-id');
+                        if (insId) openInsurerDialog(insId);
                     } else if (action === 'manage-account-permissions') {
                         const accId = actionBtn.getAttribute('data-account-id');
                         if (accId) openAccountDetailView(accId, { focusPermissions: true });
@@ -5511,16 +6392,10 @@
                         const accId = actionBtn.getAttribute('data-account-id');
                         const nextSt = actionBtn.getAttribute('data-next-status');
                         handleToggleAccountStatus(accId, nextSt);
-                    } else if (action === 'revoke-demo-device') {
-                        const deviceId = actionBtn.getAttribute('data-device-id');
-                        const row = document.querySelector(`[data-demo-device-row="${deviceId}"]`);
-                        if (row) row.remove();
-                        const countEl = document.getElementById('demo-active-devices-count');
-                        if (countEl) {
-                            const remaining = document.querySelectorAll('#demo-devices-table tbody tr').length;
-                            countEl.textContent = String(remaining);
-                        }
-                        showToast(`Đã thu hồi phiên thiết bị ${deviceId} (Demo).`, 'info');
+                    } else if (action === 'revoke-device-session') {
+                        const sessionId = actionBtn.getAttribute('data-session-id');
+                        const sessionLabel = actionBtn.getAttribute('data-session-label') || '';
+                        if (sessionId) handleRevokeDeviceSession(sessionId, sessionLabel);
                     }
                     return;
                 }
@@ -5737,6 +6612,108 @@
                 showPoliciesListView();
             });
 
+            // 8B. Sự kiện Chỉnh sửa Hồ sơ, Quản trị Danh mục (HĐ/CSYT/DNBH) & Import / Export
+            document.getElementById('btn-export-claims-xlsx')?.addEventListener('click', () => handleExportList('claims', 'xlsx'));
+            document.getElementById('btn-export-claims-csv')?.addEventListener('click', () => handleExportList('claims', 'csv'));
+            document.getElementById('btn-open-edit-claim')?.addEventListener('click', () => openEditClaimDialog());
+            document.getElementById('btn-edit-add-expense-row')?.addEventListener('click', () => addEditClaimExpenseRow());
+            document.getElementById('edit-claim-expenses-tbody')?.addEventListener('input', (e) => {
+                if (e.target && e.target.classList.contains('edit-expense-amount-input')) {
+                    recalcEditClaimTotal();
+                }
+            });
+            document.getElementById('edit-claim-expenses-tbody')?.addEventListener('click', (e) => {
+                const rmBtn = e.target.closest('.btn-remove-edit-expense');
+                if (rmBtn) {
+                    const rows = document.querySelectorAll('#edit-claim-expenses-tbody .edit-expense-row');
+                    if (rows.length <= 1) {
+                        showToast('Hồ sơ phải có ít nhất 1 khoản mục chi phí.', 'warning');
+                        return;
+                    }
+                    rmBtn.closest('tr')?.remove();
+                    recalcEditClaimTotal();
+                }
+            });
+            document.getElementById('claim-edit-form')?.addEventListener('submit', handleSaveEditClaim);
+
+            // Cơ sở y tế: Thêm / Import / Export
+            document.getElementById('btn-open-create-provider')?.addEventListener('click', () => openProviderDialog(null));
+            document.getElementById('btn-open-import-providers')?.addEventListener('click', () => openCatalogImportDialog('providers'));
+            document.getElementById('btn-export-providers-xlsx')?.addEventListener('click', () => handleExportList('providers', 'xlsx'));
+            document.getElementById('btn-export-providers-csv')?.addEventListener('click', () => handleExportList('providers', 'csv'));
+            document.getElementById('provider-form')?.addEventListener('submit', handleSaveProvider);
+
+            // Đơn vị bảo hiểm: Lọc / Thêm
+            document.getElementById('btn-filter-insurers')?.addEventListener('click', () => renderInsurersTable());
+            document.getElementById('filter-insurer-keyword')?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    renderInsurersTable();
+                }
+            });
+            document.getElementById('btn-open-create-insurer')?.addEventListener('click', () => openInsurerDialog(null));
+            document.getElementById('insurer-form')?.addEventListener('submit', handleSaveInsurer);
+
+            // Hợp đồng bảo hiểm: Thêm / Sửa từ chi tiết / Chọn KH sẵn có / Import / Export
+            document.getElementById('btn-open-create-policy')?.addEventListener('click', () => openPolicyDialog(null));
+            document.getElementById('btn-edit-current-policy')?.addEventListener('click', () => {
+                const curPolId = AppState.selectedPolicyDetail?.policy?.PolicyID;
+                if (curPolId) openPolicyDialog(curPolId);
+            });
+            document.getElementById('btn-open-import-policies')?.addEventListener('click', () => openCatalogImportDialog('policies'));
+            document.getElementById('btn-export-policies-xlsx')?.addEventListener('click', () => handleExportList('policies', 'xlsx'));
+            document.getElementById('btn-export-policies-csv')?.addEventListener('click', () => handleExportList('policies', 'csv'));
+            document.getElementById('pol-form-customer-select')?.addEventListener('change', (e) => {
+                const selectedId = String(e.target.value || '').trim();
+                const found = (AppState.customersCache || []).find((c) => String(c.customer_id || '').trim() === selectedId);
+                if (found) {
+                    document.getElementById('pol-form-cust-name').value = found.FullName || '';
+                    document.getElementById('pol-form-cust-identity').value = found.IdentityNumber || '';
+                    document.getElementById('pol-form-cust-dob').value = toInputDateValue(found.DateOfBirth);
+                    document.getElementById('pol-form-cust-phone').value = found.Phone || '';
+                    document.getElementById('pol-form-cust-email').value = found.Email || '';
+                    document.getElementById('pol-form-cust-address').value = found.Address || '';
+                }
+            });
+            document.getElementById('policy-form')?.addEventListener('submit', handleSavePolicy);
+
+            // Hộp thoại Import dùng chung (Tải mẫu + Submit Import)
+            document.getElementById('btn-download-import-template-xlsx')?.addEventListener('click', async () => {
+                try {
+                    const entity = document.getElementById('catalog-import-entity')?.value || 'policies';
+                    if (entity === 'providers') {
+                        await window.PortalAPI.downloadProviderTemplate('xlsx');
+                    } else {
+                        await window.PortalAPI.downloadPolicyTemplate('xlsx');
+                    }
+                    showToast('Đã tải tệp mẫu Excel (.xlsx) thành công.', 'success');
+                } catch (err) {
+                    showToast(`Không thể tải tệp mẫu: ${err.message}`, 'error');
+                }
+            });
+            document.getElementById('btn-download-import-template-csv')?.addEventListener('click', async () => {
+                try {
+                    const entity = document.getElementById('catalog-import-entity')?.value || 'policies';
+                    if (entity === 'providers') {
+                        await window.PortalAPI.downloadProviderTemplate('csv');
+                    } else {
+                        await window.PortalAPI.downloadPolicyTemplate('csv');
+                    }
+                    showToast('Đã tải tệp mẫu CSV (.csv) thành công.', 'success');
+                } catch (err) {
+                    showToast(`Không thể tải tệp mẫu: ${err.message}`, 'error');
+                }
+            });
+            document.getElementById('catalog-import-form')?.addEventListener('submit', handleCatalogImportSubmit);
+
+            // Nút đóng dùng chung cho các hộp thoại <dialog> mới
+            document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const targetId = btn.getAttribute('data-close-dialog');
+                    if (targetId) document.getElementById(targetId)?.close();
+                });
+            });
+
             // 9. Phân hệ Cấu hình (Sub-tabs, Quản trị Tài khoản, Chi tiết nhân viên, Phân quyền linh hoạt & Đổi mật khẩu)
             document.querySelectorAll('#tab-accounts .subtab-btn[data-config-subtab]').forEach((btn) => {
                 btn.addEventListener('click', () => {
@@ -5746,6 +6723,8 @@
                         showAccountsListView();
                     } else if (subTabId === 'subtab-config-permissions') {
                         loadPermissionsMatrix();
+                    } else if (subTabId === 'subtab-config-devices') {
+                        loadDeviceSessions();
                     }
                 });
             });
@@ -5908,6 +6887,27 @@
             });
 
             document.getElementById('btn-logout')?.addEventListener('click', performLogout);
+
+            // Sự kiện Giám sát thiết bị & Phiên đăng nhập (Sub-tab 3 trong Cấu hình)
+            document.getElementById('btn-refresh-device-sessions')?.addEventListener('click', () => {
+                loadDeviceSessions();
+            });
+            document.getElementById('btn-revoke-other-sessions')?.addEventListener('click', () => {
+                handleRevokeOtherSessions();
+            });
+            document.getElementById('btn-filter-device-sessions')?.addEventListener('click', () => {
+                loadDeviceSessions();
+            });
+            document.getElementById('filter-device-status')?.addEventListener('change', () => {
+                loadDeviceSessions();
+            });
+            document.getElementById('filter-device-keyword')?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    loadDeviceSessions();
+                }
+            });
+            window.addEventListener('portal:session-invalidated', handleSessionInvalidated);
 
             // 11. Khởi tạo nút chuyển đổi Sáng/Tối và ẩn/hiện mật khẩu màn hình đăng nhập
             initThemeToggle();

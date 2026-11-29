@@ -5,6 +5,7 @@
  */
 
 const authService = require('../services/authService');
+const sessionService = require('../services/sessionService');
 
 /**
  * Trích xuất chuỗi Token từ header Authorization hoặc mã tài khoản từ header x-account-id
@@ -61,11 +62,28 @@ async function authenticate(req, res, next) {
         }
 
         let account = null;
+        let activeSessionId = null;
 
         // 1. Giải mã từ Bearer Token nếu có
         if (token) {
             const decoded = authService.verifyToken(token);
             if (decoded && (decoded.accountId || decoded.sub || decoded.username)) {
+                // Kiểm tra trạng thái phiên trong PostgreSQL nếu token có gắn SessionID (sid)
+                if (decoded.sid) {
+                    const sessionCheck = await sessionService.validateAndTouchSession(decoded.sid);
+                    if (!sessionCheck.valid) {
+                        // Tuyệt đối không fallback sang x-account-id khi phiên đã bị thu hồi hoặc hết hạn
+                        return res.status(401).json({
+                            success: false,
+                            error: {
+                                message: sessionCheck.reason || 'Phiên đăng nhập đã bị thu hồi hoặc hết hạn. Vui lòng đăng nhập lại.',
+                                code: sessionCheck.code || 'SESSION_REVOKED',
+                                statusCode: 401
+                            }
+                        });
+                    }
+                    activeSessionId = decoded.sid;
+                }
                 account = await authService.getAccountById(decoded.accountId || decoded.sub || decoded.username);
             } else {
                 // Thử tra cứu trực tiếp nếu client gửi mã AccountID/Username trong Bearer
@@ -100,6 +118,7 @@ async function authenticate(req, res, next) {
         }
 
         req.user = account;
+        req.sessionId = activeSessionId;
         next();
     } catch (error) {
         console.error('Lỗi trong middleware xác thực người dùng:', error.message);

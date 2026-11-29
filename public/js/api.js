@@ -223,7 +223,41 @@
             lastchangedat: 'LastChangedAt',
             last_changed_at: 'LastChangedAt',
             lastnote: 'LastNote',
-            last_note: 'LastNote'
+            last_note: 'LastNote',
+            sessionid: 'SessionID',
+            session_id: 'SessionID',
+            devicename: 'DeviceName',
+            device_name: 'DeviceName',
+            osname: 'OSName',
+            os_name: 'OSName',
+            browsername: 'BrowserName',
+            browser_name: 'BrowserName',
+            devicetype: 'DeviceType',
+            device_type: 'DeviceType',
+            useragent: 'UserAgent',
+            user_agent: 'UserAgent',
+            ipaddress: 'IPAddress',
+            ip_address: 'IPAddress',
+            status: 'Status',
+            securityflag: 'SecurityFlag',
+            security_flag: 'SecurityFlag',
+            securitynote: 'SecurityNote',
+            security_note: 'SecurityNote',
+            created_at: 'CreatedAt',
+            lastactivityat: 'LastActivityAt',
+            last_activity_at: 'LastActivityAt',
+            expiresat: 'ExpiresAt',
+            expires_at: 'ExpiresAt',
+            revokedat: 'RevokedAt',
+            revoked_at: 'RevokedAt',
+            revokedby: 'RevokedBy',
+            revoked_by: 'RevokedBy',
+            revokedbyusername: 'RevokedByUsername',
+            revoked_by_username: 'RevokedByUsername',
+            revokereason: 'RevokeReason',
+            revoke_reason: 'RevokeReason',
+            iscurrentsession: 'IsCurrentSession',
+            is_current_session: 'IsCurrentSession'
         };
 
         const out = { ...row };
@@ -323,13 +357,28 @@
         },
 
         /**
-         * Đăng xuất khỏi hệ thống và xóa phiên lưu trữ
+         * Đăng xuất khỏi hệ thống: thông báo Backend đánh dấu LOGGED_OUT và xóa phiên lưu trữ
          */
-        logout() {
+        async logout() {
             try {
-                this.clearSession();
+                const token = safeGetStorage(STORAGE_KEYS.TOKEN, '');
+                if (token) {
+                    try {
+                        await fetch('/api/auth/logout', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                Authorization: `Bearer ${token}`
+                            }
+                        });
+                    } catch (netErr) {
+                        console.warn('[PortalAPI] Không thể gửi yêu cầu đăng xuất lên máy chủ:', netErr.message);
+                    }
+                }
             } catch (error) {
                 console.error('[PortalAPI] Lỗi khi đăng xuất:', error.message);
+            } finally {
+                this.clearSession();
             }
         },
 
@@ -401,12 +450,33 @@
                 }
 
                 if (!response.ok) {
+                    const errCode = payload && payload.error && payload.error.code ? payload.error.code : null;
                     const errMsg =
                         (payload && payload.error && payload.error.message) ||
                         (payload && payload.message) ||
                         `Lỗi HTTP ${response.status}`;
+
+                    // Nếu máy chủ báo phiên đã bị thu hồi hoặc hết hạn, xóa phiên local và thông báo giao diện
+                    if (
+                        response.status === 401 &&
+                        (errCode === 'SESSION_REVOKED' || errCode === 'SESSION_EXPIRED') &&
+                        !String(url).includes('/api/auth/login')
+                    ) {
+                        this.clearSession();
+                        try {
+                            window.dispatchEvent(
+                                new CustomEvent('portal:session-invalidated', {
+                                    detail: { code: errCode, message: errMsg }
+                                })
+                            );
+                        } catch (evtErr) {
+                            console.warn('[PortalAPI] Không thể phát sự kiện session-invalidated:', evtErr.message);
+                        }
+                    }
+
                     const err = new Error(errMsg);
                     err.statusCode = response.status;
+                    err.code = errCode;
                     err.payload = payload;
                     throw err;
                 }
@@ -701,6 +771,86 @@
             }
         },
 
+        /**
+         * Lấy danh sách thiết bị & phiên đăng nhập thực tế từ PostgreSQL (/api/auth/sessions)
+         * @param {Object} [filters={}] ({ status, keyword, onlyAlerts })
+         * @returns {Promise<Object>}
+         */
+        async getDeviceSessions(filters = {}) {
+            try {
+                const params = new URLSearchParams();
+                if (filters.status) params.set('status', filters.status);
+                if (filters.keyword) params.set('keyword', filters.keyword);
+                if (filters.onlyAlerts) params.set('onlyAlerts', 'true');
+                const qs = params.toString() ? `?${params.toString()}` : '';
+
+                const res = await this.request(`/api/auth/sessions${qs}`, { method: 'GET' });
+                const raw = res.data || res;
+                const rawSessions = Array.isArray(raw.sessions)
+                    ? raw.sessions
+                    : Array.isArray(res.sessions)
+                      ? res.sessions
+                      : [];
+
+                return {
+                    success: true,
+                    summary: raw.summary || res.summary || {
+                        activeDevicesCount: 0,
+                        loginsLast24hCount: 0,
+                        securityAlertsCount: 0,
+                        revokedLast24hCount: 0
+                    },
+                    currentSessionId: raw.currentSessionId || res.currentSessionId || null,
+                    data: rawSessions.map(normalizeRecord)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Thu hồi một phiên thiết bị cụ thể (/api/auth/sessions/:sessionId/revoke)
+         * @param {string} sessionId Mã phiên cần thu hồi
+         * @param {string} [reason] Lý do thu hồi
+         * @returns {Promise<Object>}
+         */
+        async revokeDeviceSession(sessionId, reason = '') {
+            try {
+                const res = await this.request(`/api/auth/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+                    method: 'POST',
+                    body: JSON.stringify({ reason })
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã thu hồi phiên thiết bị thành công.',
+                    data: normalizeRecord(res.session || res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Thu hồi toàn bộ các phiên thiết bị đang hoạt động khác (/api/auth/sessions/revoke-others)
+         * @param {string} [reason] Lý do thu hồi
+         * @returns {Promise<Object>}
+         */
+        async revokeOtherDeviceSessions(reason = '') {
+            try {
+                const res = await this.request('/api/auth/sessions/revoke-others', {
+                    method: 'POST',
+                    body: JSON.stringify({ reason })
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã thu hồi toàn bộ phiên thiết bị khác.',
+                    revokedCount: Number(res.revokedCount ?? res.data?.revokedCount ?? 0)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
         // ====================================================================
         // NHÓM API NGHIỆP VỤ PORTAL & HỒ SƠ (/api/portal/* & /api/claims/*)
         // ====================================================================
@@ -759,6 +909,104 @@
                     message: res.message || 'Nộp hồ sơ bồi thường mới thành công.',
                     data: normalizeRecord(res.data)
                 };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Chỉnh sửa thông tin hồ sơ bồi thường, y tế và bảng kê chi phí (PUT /api/portal/claims/:id)
+         * @param {string} claimId Mã hồ sơ
+         * @param {Object} payload Dữ liệu cập nhật
+         * @returns {Promise<Object>}
+         */
+        async updateClaim(claimId, payload) {
+            try {
+                const currentUser = this.getCurrentUser();
+                const res = await this.request(`/api/portal/claims/${encodeURIComponent(claimId)}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        ...payload,
+                        actorId: payload.actorId || (currentUser ? currentUser.EmployeeID || currentUser.AccountID : 'EMP003')
+                    })
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã cập nhật hồ sơ bồi thường thành công.',
+                    data: normalizeClaimDetails(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tải tệp nhị phân (Excel/CSV/Template) có kèm Bearer Token và tự động lưu trên trình duyệt
+         * @param {string} url Đường dẫn API xuất file
+         * @param {string} fallbackFilename Tên tệp dự phòng
+         * @returns {Promise<{ fileName: string }>}
+         */
+        async downloadFile(url, fallbackFilename = 'export.xlsx') {
+            try {
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: this.getHeaders(true)
+                });
+
+                if (!response.ok) {
+                    let errMsg = `Không thể tải tệp (HTTP ${response.status})`;
+                    try {
+                        const errJson = await response.json();
+                        errMsg =
+                            (errJson && errJson.error && errJson.error.message) ||
+                            (errJson && errJson.message) ||
+                            errMsg;
+                    } catch {
+                        // Giữ nguyên thông báo lỗi mặc định
+                    }
+                    const err = new Error(errMsg);
+                    err.statusCode = response.status;
+                    throw err;
+                }
+
+                const blob = await response.blob();
+                const rawHeaderName = response.headers.get('x-export-filename') || '';
+                const fileName = rawHeaderName ? decodeURIComponent(rawHeaderName) : fallbackFilename;
+
+                const objectUrl = window.URL.createObjectURL(blob);
+                try {
+                    const a = document.createElement('a');
+                    a.href = objectUrl;
+                    a.download = fileName;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                } finally {
+                    window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1500);
+                }
+
+                return { fileName };
+            } catch (error) {
+                console.error(`[PortalAPI] Lỗi khi tải tệp (${url}):`, error.message);
+                throw error;
+            }
+        },
+
+        /**
+         * Xuất danh sách hồ sơ bồi thường ra Excel (.xlsx) hoặc CSV (.csv)
+         * @param {Object} [filters={}] ({ status, keyword })
+         * @param {string} [format='xlsx']
+         */
+        async exportClaims(filters = {}, format = 'xlsx') {
+            try {
+                const params = new URLSearchParams();
+                if (filters.status) params.set('status', filters.status);
+                if (filters.keyword) params.set('keyword', filters.keyword);
+                params.set('format', format === 'csv' ? 'csv' : 'xlsx');
+                return await this.downloadFile(
+                    `/api/portal/claims/export?${params.toString()}`,
+                    `danh-sach-ho-so.${format === 'csv' ? 'csv' : 'xlsx'}`
+                );
             } catch (error) {
                 throw error;
             }
@@ -1166,6 +1414,232 @@
             } catch (error) {
                 throw error;
             }
+        },
+
+        /**
+         * Tra cứu danh sách khách hàng để liên kết khi tạo/sửa hợp đồng (/api/catalogs/customers)
+         * @param {string} [keyword='']
+         * @returns {Promise<Object>}
+         */
+        async getCustomers(keyword = '') {
+            try {
+                const qs = keyword ? `?keyword=${encodeURIComponent(keyword)}` : '';
+                const res = await this.request(`/api/catalogs/customers${qs}`, { method: 'GET' });
+                const list = Array.isArray(res.data) ? res.data.map(normalizeRecord) : [];
+                return { success: true, total: list.length, data: list };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Thêm mới cơ sở y tế / bệnh viện bảo lãnh (POST /api/catalogs/providers)
+         */
+        async createProvider(payload) {
+            try {
+                const res = await this.request('/api/catalogs/providers', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã thêm cơ sở y tế thành công.',
+                    data: normalizeRecord(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Chỉnh sửa cơ sở y tế / bệnh viện bảo lãnh (PUT /api/catalogs/providers/:id)
+         */
+        async updateProvider(providerId, payload) {
+            try {
+                const res = await this.request(`/api/catalogs/providers/${encodeURIComponent(providerId)}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(payload || {})
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã cập nhật cơ sở y tế thành công.',
+                    data: normalizeRecord(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Import danh sách cơ sở y tế từ tệp Excel/CSV (POST /api/catalogs/providers/import)
+         */
+        async importProviders(file) {
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                const res = await this.request('/api/catalogs/providers/import', {
+                    method: 'POST',
+                    body: formData
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Import danh sách cơ sở y tế hoàn tất.',
+                    data: res.data || {}
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tải tệp mẫu Import Cơ sở y tế (GET /api/catalogs/providers/import-template)
+         */
+        async downloadProviderTemplate(format = 'xlsx') {
+            const fmt = format === 'csv' ? 'csv' : 'xlsx';
+            return await this.downloadFile(
+                `/api/catalogs/providers/import-template?format=${fmt}`,
+                `mau-import-co-so-y-te.${fmt}`
+            );
+        },
+
+        /**
+         * Xuất danh sách cơ sở y tế ra Excel/CSV (GET /api/catalogs/providers/export)
+         */
+        async exportProviders(filters = {}, format = 'xlsx') {
+            const params = new URLSearchParams();
+            if (filters.isCashless !== undefined && filters.isCashless !== '') {
+                params.set('isCashless', filters.isCashless);
+            }
+            if (filters.keyword) params.set('keyword', filters.keyword);
+            const fmt = format === 'csv' ? 'csv' : 'xlsx';
+            params.set('format', fmt);
+            return await this.downloadFile(
+                `/api/catalogs/providers/export?${params.toString()}`,
+                `danh-sach-co-so-y-te.${fmt}`
+            );
+        },
+
+        /**
+         * Thêm mới đơn vị bảo hiểm đối tác (POST /api/catalogs/insurers)
+         */
+        async createInsurer(payload) {
+            try {
+                const res = await this.request('/api/catalogs/insurers', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã thêm đơn vị bảo hiểm thành công.',
+                    data: normalizeRecord(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Chỉnh sửa đơn vị bảo hiểm đối tác (PUT /api/catalogs/insurers/:id)
+         */
+        async updateInsurer(insurerId, payload) {
+            try {
+                const res = await this.request(`/api/catalogs/insurers/${encodeURIComponent(insurerId)}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(payload || {})
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã cập nhật đơn vị bảo hiểm thành công.',
+                    data: normalizeRecord(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tạo mới hợp đồng bảo hiểm kèm khách hàng (POST /api/catalogs/policies)
+         */
+        async createPolicy(payload) {
+            try {
+                const res = await this.request('/api/catalogs/policies', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã tạo hợp đồng mới thành công.',
+                    data: res.data || null
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Chỉnh sửa hợp đồng bảo hiểm & khách hàng (PUT /api/catalogs/policies/:id)
+         */
+        async updatePolicy(policyId, payload) {
+            try {
+                const res = await this.request(`/api/catalogs/policies/${encodeURIComponent(policyId)}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(payload || {})
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã cập nhật hợp đồng thành công.',
+                    data: res.data || null
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Import danh sách hợp đồng bảo hiểm từ tệp Excel/CSV (POST /api/catalogs/policies/import)
+         */
+        async importPolicies(file) {
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                const res = await this.request('/api/catalogs/policies/import', {
+                    method: 'POST',
+                    body: formData
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Import danh sách hợp đồng hoàn tất.',
+                    data: res.data || {}
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tải tệp mẫu Import Hợp đồng (GET /api/catalogs/policies/import-template)
+         */
+        async downloadPolicyTemplate(format = 'xlsx') {
+            const fmt = format === 'csv' ? 'csv' : 'xlsx';
+            return await this.downloadFile(
+                `/api/catalogs/policies/import-template?format=${fmt}`,
+                `mau-import-hop-dong.${fmt}`
+            );
+        },
+
+        /**
+         * Xuất danh sách hợp đồng bảo hiểm ra Excel/CSV (GET /api/catalogs/policies/export)
+         */
+        async exportPolicies(filters = {}, format = 'xlsx') {
+            const params = new URLSearchParams();
+            if (filters.keyword) params.set('keyword', filters.keyword);
+            if (filters.status) params.set('status', filters.status);
+            const fmt = format === 'csv' ? 'csv' : 'xlsx';
+            params.set('format', fmt);
+            return await this.downloadFile(
+                `/api/catalogs/policies/export?${params.toString()}`,
+                `danh-sach-hop-dong.${fmt}`
+            );
         }
     };
 

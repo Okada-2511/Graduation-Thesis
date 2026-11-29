@@ -10,6 +10,7 @@
 
 const crypto = require('crypto');
 const db = require('../config/database');
+const tabularFileService = require('./tabularFileService');
 
 /**
  * Chuẩn hóa tên trạng thái về định dạng chuẩn của Portal
@@ -333,7 +334,7 @@ async function createClaim(payload = {}) {
             `INSERT INTO Claim (
                 claim_id, policy_id, insurer_id, ClaimNumber, InsurerClaimRef,
                 ClaimType, ClaimDate, IncidentDate, ClaimAmount, ClaimStatus,
-                Description, ReceivedChannel, CreatedBy, AssignedTo
+                Description, ReceivedChannel, created_by, AssignedTo
             ) VALUES (
                 $1, $2, $3, $4, NULL,
                 $5, CURRENT_DATE, $6, $7, 'Received',
@@ -356,7 +357,7 @@ async function createClaim(payload = {}) {
 
         // 4. Thêm bản ghi vào bảng MedicalRecord
         const medMaxRes = await client.query(
-            `SELECT COALESCE(MAX(CAST(SUBSTRING(RecordID FROM 4) AS INTEGER)), 0) AS max_num
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(record_id FROM 4) AS INTEGER)), 0) AS max_num
              FROM MedicalRecord WHERE record_id ~ '^MED[0-9]+$';`
         );
         const recordId = `MED${String(Number(medMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
@@ -380,7 +381,7 @@ async function createClaim(payload = {}) {
 
         // 5. Thêm danh sách chi phí vào bảng ClaimExpense
         const expMaxRes = await client.query(
-            `SELECT COALESCE(MAX(CAST(SUBSTRING(ExpenseID FROM 4) AS INTEGER)), 0) AS max_num
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(expense_id FROM 4) AS INTEGER)), 0) AS max_num
              FROM ClaimExpense WHERE expense_id ~ '^EXP[0-9]+$';`
         );
         let expBase = Number(expMaxRes.rows[0]?.max_num || 0);
@@ -1470,10 +1471,432 @@ async function getClaimHistoryDetail(claimId) {
     }
 }
 
+/**
+ * Chỉnh sửa thông tin hồ sơ bồi thường, thông tin điều trị y tế và bảng kê chi phí (PostgreSQL Transaction)
+ * Chỉ cho phép chỉnh sửa khi hồ sơ chưa gửi DNBH chờ duyệt hoặc chưa có phán quyết cuối cùng.
+ * @param {string} claimId Mã hồ sơ bồi thường
+ * @param {Object} payload Dữ liệu cập nhật (policyId, providerId, claimType, incidentDate, admissionDate, dischargeDate, diagnosisCode, diagnosisDescription, description, assignedTo, expenses)
+ * @param {string} [actorId='EMP003'] Mã nhân viên thực hiện
+ * @returns {Promise<Object>} Chi tiết hồ sơ sau khi cập nhật
+ */
+async function updateClaim(claimId, payload = {}, actorId = 'EMP003') {
+    const cleanClaimId = String(claimId || '').trim();
+    if (!cleanClaimId) {
+        const err = new Error('Thiếu mã hồ sơ bồi thường cần chỉnh sửa.');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const EDITABLE_STATUSES = new Set(['Received', 'PreValidationOk', 'NeedMoreInfo', 'FailedSubmission']);
+    let client = null;
+
+    try {
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        // 1. Khóa bản ghi Claim hiện hành để kiểm tra trạng thái
+        const curRes = await client.query(`SELECT * FROM Claim WHERE claim_id = $1 FOR UPDATE;`, [cleanClaimId]);
+        if (curRes.rowCount === 0) {
+            const err = new Error(`Không tìm thấy hồ sơ bồi thường với mã ${cleanClaimId}.`);
+            err.statusCode = 404;
+            throw err;
+        }
+
+        const curClaim = curRes.rows[0];
+        const oldStatus = curClaim.claimstatus || curClaim.ClaimStatus;
+        const normOldStatus = normalizeClaimStatus(oldStatus);
+
+        if (!EDITABLE_STATUSES.has(normOldStatus)) {
+            const err = new Error(
+                `Hồ sơ ${cleanClaimId} đang ở trạng thái "${normOldStatus}" (đã gửi DNBH hoặc đã chốt kết quả thẩm định) nên không thể chỉnh sửa.`
+            );
+            err.statusCode = 400;
+            throw err;
+        }
+
+        // 2. Xác định hợp đồng & đồng bộ DNBH tương ứng
+        const nextPolicyId = String(payload.policyId || payload.PolicyID || curClaim.policy_id || '').trim();
+        const polRes = await client.query(
+            `SELECT policy_id, insurer_id, PolicyNumber FROM InsurancePolicy WHERE policy_id = $1 LIMIT 1;`,
+            [nextPolicyId]
+        );
+        if (polRes.rowCount === 0) {
+            const err = new Error(`Không tìm thấy hợp đồng bảo hiểm với mã ${nextPolicyId}.`);
+            err.statusCode = 404;
+            throw err;
+        }
+        const nextInsurerId = String(polRes.rows[0].insurer_id || curClaim.insurer_id || '').trim();
+
+        const nextClaimType = String(payload.claimType || payload.ClaimType || curClaim.claimtype || 'OUTPATIENT').trim();
+        const nextIncidentDate =
+            tabularFileService.parseDateInput(payload.incidentDate || payload.IncidentDate) ||
+            (curClaim.incidentdate instanceof Date
+                ? curClaim.incidentdate.toISOString().slice(0, 10)
+                : String(curClaim.incidentdate || '').slice(0, 10));
+        const nextDescription = String(payload.description ?? payload.Description ?? curClaim.description ?? '').trim();
+        const nextAssignedTo =
+            payload.assignedTo !== undefined || payload.AssignedTo !== undefined
+                ? String(payload.assignedTo ?? payload.AssignedTo ?? '').trim() || null
+                : curClaim.assignedto
+                  ? String(curClaim.assignedto).trim()
+                  : null;
+
+        // 3. Đồng bộ bảng kê chi phí ClaimExpense & tính tổng số tiền yêu cầu mới
+        let nextClaimAmount = Number(curClaim.claimamount || 0);
+        let expenseCountSummary = null;
+
+        if (Array.isArray(payload.expenses)) {
+            const cleanedExpenses = payload.expenses
+                .map((item, idx) => ({
+                    expenseId: String(item.expenseId || item.ExpenseID || '').trim() || null,
+                    expenseType: String(item.expenseType || item.ExpenseType || '').trim() || `Khoản mục chi phí #${idx + 1}`,
+                    benefitCode: String(item.benefitCode || item.BenefitCode || 'OUT_GEN').trim(),
+                    requestedAmount: Math.max(0, Number(item.requestedAmount ?? item.RequestedAmount ?? item.amount ?? 0) || 0)
+                }))
+                .filter((item) => item.expenseType);
+
+            if (cleanedExpenses.length === 0) {
+                const err = new Error('Bảng kê chi phí phải có ít nhất 1 khoản mục hợp lệ.');
+                err.statusCode = 400;
+                throw err;
+            }
+
+            const existingExpRes = await client.query(
+                `SELECT expense_id FROM ClaimExpense WHERE claim_id = $1;`,
+                [cleanClaimId]
+            );
+            const existingExpIds = new Set(existingExpRes.rows.map((r) => String(r.expense_id || '').trim()));
+            const keepIds = new Set();
+
+            const expMaxRes = await client.query(
+                `SELECT COALESCE(MAX(CAST(SUBSTRING(expense_id FROM 4) AS INTEGER)), 0) AS max_num
+                 FROM ClaimExpense WHERE expense_id ~ '^EXP[0-9]+$';`
+            );
+            let expSeq = Number(expMaxRes.rows[0]?.max_num || 0);
+
+            nextClaimAmount = 0;
+            for (const item of cleanedExpenses) {
+                nextClaimAmount += item.requestedAmount;
+                if (item.expenseId && existingExpIds.has(item.expenseId)) {
+                    keepIds.add(item.expenseId);
+                    await client.query(
+                        `UPDATE ClaimExpense
+                         SET ExpenseType = $1,
+                             BenefitCode = $2,
+                             RequestedAmount = $3,
+                             EligibleAmount = $3
+                         WHERE expense_id = $4 AND claim_id = $5;`,
+                        [item.expenseType, item.benefitCode, item.requestedAmount, item.expenseId, cleanClaimId]
+                    );
+                } else {
+                    expSeq += 1;
+                    const newExpId = `EXP${String(expSeq).padStart(3, '0')}`;
+                    keepIds.add(newExpId);
+                    await client.query(
+                        `INSERT INTO ClaimExpense (
+                            expense_id, claim_id, ExpenseType, BenefitCode, RequestedAmount,
+                            EligibleAmount, RejectedAmount, ApprovedAmount, Reason
+                        ) VALUES ($1, $2, $3, $4, $5, $5, NULL, NULL, NULL);`,
+                        [newExpId, cleanClaimId, item.expenseType, item.benefitCode, item.requestedAmount]
+                    );
+                }
+            }
+
+            // Xóa các khoản mục chi phí đã bị người dùng gỡ bỏ khỏi bảng kê
+            for (const oldId of existingExpIds) {
+                if (!keepIds.has(oldId)) {
+                    await client.query(`DELETE FROM ClaimExpense WHERE expense_id = $1 AND claim_id = $2;`, [
+                        oldId,
+                        cleanClaimId
+                    ]);
+                }
+            }
+            expenseCountSummary = cleanedExpenses.length;
+        }
+
+        // Nếu hồ sơ đang ở PreValidationOk thì chuyển về Received để yêu cầu chạy lại Tiền kiểm sau khi sửa
+        const nextStatus = normOldStatus === 'PreValidationOk' ? 'Received' : normOldStatus;
+
+        await client.query(
+            `UPDATE Claim
+             SET policy_id = $1,
+                 insurer_id = $2,
+                 ClaimType = $3,
+                 IncidentDate = $4::date,
+                 ClaimAmount = $5,
+                 ClaimStatus = $6,
+                 Description = $7,
+                 AssignedTo = $8
+             WHERE claim_id = $9;`,
+            [
+                nextPolicyId,
+                nextInsurerId,
+                nextClaimType,
+                nextIncidentDate,
+                nextClaimAmount,
+                nextStatus,
+                nextDescription || curClaim.description || 'Cập nhật hồ sơ bồi thường',
+                nextAssignedTo,
+                cleanClaimId
+            ]
+        );
+
+        // 4. Cập nhật (hoặc tạo mới nếu chưa có) bản ghi MedicalRecord
+        const medRes = await client.query(
+            `SELECT * FROM MedicalRecord WHERE claim_id = $1 ORDER BY record_id ASC LIMIT 1;`,
+            [cleanClaimId]
+        );
+        const curMed = medRes.rows[0] || null;
+        const nextProviderId = String(
+            payload.providerId || payload.ProviderID || curMed?.provider_id || 'HCP001'
+        ).trim();
+        const nextDiagnosisCode = String(
+            payload.diagnosisCode || payload.DiagnosisCode || curMed?.diagnosiscode || 'K29.7'
+        )
+            .trim()
+            .toUpperCase();
+        const nextDiagnosisDesc = String(
+            payload.diagnosisDescription ?? payload.DiagnosisDescription ?? curMed?.diagnosisdescription ?? nextDescription
+        ).trim();
+        const nextAdmissionDate =
+            tabularFileService.parseDateInput(payload.admissionDate || payload.AdmissionDate) ||
+            (curMed?.admissiondate instanceof Date
+                ? curMed.admissiondate.toISOString().slice(0, 10)
+                : String(curMed?.admissiondate || nextIncidentDate).slice(0, 10));
+        const rawDischarge = payload.dischargeDate !== undefined ? payload.dischargeDate : payload.DischargeDate;
+        const nextDischargeDate =
+            rawDischarge === '' || rawDischarge === null
+                ? null
+                : tabularFileService.parseDateInput(rawDischarge) ||
+                  (curMed?.dischargedate instanceof Date
+                      ? curMed.dischargedate.toISOString().slice(0, 10)
+                      : curMed?.dischargedate
+                        ? String(curMed.dischargedate).slice(0, 10)
+                        : null);
+
+        if (curMed) {
+            await client.query(
+                `UPDATE MedicalRecord
+                 SET provider_id = $1,
+                     DiagnosisCode = $2,
+                     DiagnosisDescription = $3,
+                     AdmissionDate = $4::date,
+                     DischargeDate = $5::date,
+                     TreatmentType = $6
+                 WHERE record_id = $7;`,
+                [
+                    nextProviderId,
+                    nextDiagnosisCode,
+                    nextDiagnosisDesc || 'Khám và điều trị theo chỉ định y khoa',
+                    nextAdmissionDate,
+                    nextDischargeDate,
+                    nextClaimType,
+                    curMed.record_id
+                ]
+            );
+        } else {
+            const medMaxRes = await client.query(
+                `SELECT COALESCE(MAX(CAST(SUBSTRING(record_id FROM 4) AS INTEGER)), 0) AS max_num
+                 FROM MedicalRecord WHERE record_id ~ '^MED[0-9]+$';`
+            );
+            const newRecordId = `MED${String(Number(medMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
+            await client.query(
+                `INSERT INTO MedicalRecord (
+                    record_id, claim_id, provider_id, DiagnosisCode, DiagnosisDescription,
+                    AdmissionDate, DischargeDate, TreatmentType
+                ) VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8);`,
+                [
+                    newRecordId,
+                    cleanClaimId,
+                    nextProviderId,
+                    nextDiagnosisCode,
+                    nextDiagnosisDesc || 'Khám và điều trị theo chỉ định y khoa',
+                    nextAdmissionDate,
+                    nextDischargeDate,
+                    nextClaimType
+                ]
+            );
+        }
+
+        // 5. Ghi nhận nhật ký chỉnh sửa vào ClaimHistory
+        const hisMaxRes = await client.query(
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
+             FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
+        );
+        const hisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
+        const oldAmount = Number(curClaim.claimamount || 0);
+        const parts = ['Cập nhật thông tin hồ sơ bồi thường'];
+        if (oldAmount !== nextClaimAmount) {
+            parts.push(
+                `tổng tiền ${oldAmount.toLocaleString('vi-VN')} đ → ${nextClaimAmount.toLocaleString('vi-VN')} đ`
+            );
+        }
+        if (expenseCountSummary !== null) {
+            parts.push(`${expenseCountSummary} khoản mục chi phí`);
+        }
+        if (normOldStatus === 'PreValidationOk' && nextStatus === 'Received') {
+            parts.push('chuyển về Mới tiếp nhận để tiền kiểm lại');
+        }
+        const historyNote = parts.join('; ').slice(0, 255);
+
+        await client.query(
+            `INSERT INTO ClaimHistory (
+                history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+            ) VALUES ($1, $2, 'Employee', $3, $4, $5, $6, CURRENT_TIMESTAMP);`,
+            [hisId, cleanClaimId, String(actorId || 'EMP003').trim(), oldStatus, nextStatus, historyNote]
+        );
+
+        await client.query('COMMIT');
+        return await getPortalClaimById(cleanClaimId);
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi ROLLBACK updateClaim:', rbErr.message);
+            }
+        }
+        console.error(`Lỗi khi chỉnh sửa hồ sơ ${cleanClaimId}:`, error.message);
+        throw error;
+    } finally {
+        if (client) client.release();
+    }
+}
+
+/**
+ * Xuất danh sách hồ sơ bồi thường theo bộ lọc hiện hành ra tệp Excel (.xlsx) hoặc CSV (.csv)
+ * @param {Object} [filters={}] ({ status, keyword })
+ * @param {string} [format='xlsx'] Định dạng xuất
+ */
+async function exportClaims(filters = {}, format = 'xlsx') {
+    try {
+        const { status, keyword } = filters || {};
+        let sql = `
+            SELECT
+                c.claim_id, c.ClaimNumber, c.ClaimType, c.ClaimDate, c.IncidentDate,
+                c.ClaimAmount, c.ClaimStatus, c.InsurerClaimRef, c.Description,
+                p.PolicyNumber,
+                cust.FullName AS CustomerName,
+                cust.IdentityNumber,
+                ins.InsurerCode,
+                ins.InsurerName,
+                m.DiagnosisCode,
+                m.DiagnosisDescription,
+                hp.ProviderName,
+                COALESCE(
+                    (SELECT SUM(ce.ApprovedAmount) FROM ClaimExpense ce WHERE ce.claim_id = c.claim_id),
+                    0
+                ) AS ApprovedAmount
+            FROM Claim c
+            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
+            JOIN customer cust ON p.customer_id = cust.customer_id
+            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
+            LEFT JOIN LATERAL (
+                SELECT provider_id, DiagnosisCode, DiagnosisDescription
+                FROM MedicalRecord
+                WHERE claim_id = c.claim_id
+                ORDER BY record_id ASC
+                LIMIT 1
+            ) m ON TRUE
+            LEFT JOIN HealthcareProvider hp ON m.provider_id = hp.provider_id
+            WHERE 1=1
+        `;
+        const params = [];
+
+        if (status && status !== 'ALL') {
+            const statusGroupMap = {
+                PreValidationOk: ['PreValidationOk', 'Ready to Submit', 'READY TO SUBMIT'],
+                NeedMoreInfo: ['NeedMoreInfo', 'Need_More_Info', 'Pending Docs', 'PENDING DOCS'],
+                SubmittedToInsurer: ['SubmittedToInsurer', 'Submitted'],
+                Approved: ['Approved', 'APPROVED'],
+                PartiallyApproved: ['PartiallyApproved', 'Partially_Approved', 'Partially Approved', 'Partially approved'],
+                Rejected: ['Rejected', 'REJECTED']
+            };
+            const mappedGroup = statusGroupMap[status];
+            if (mappedGroup) {
+                params.push(mappedGroup);
+                sql += ` AND c.ClaimStatus = ANY($${params.length}::text[])`;
+            } else {
+                params.push(status);
+                sql += ` AND c.ClaimStatus = $${params.length}`;
+            }
+        }
+        if (keyword) {
+            params.push(`%${String(keyword).trim()}%`);
+            sql += ` AND (
+                c.ClaimNumber ILIKE $${params.length}
+                OR cust.FullName ILIKE $${params.length}
+                OR p.PolicyNumber ILIKE $${params.length}
+                OR COALESCE(c.InsurerClaimRef, '') ILIKE $${params.length}
+            )`;
+        }
+
+        sql += ` ORDER BY c.ClaimDate DESC, c.claim_id DESC;`;
+        const result = await db.query(sql, params);
+
+        const formatDateStr = (d) => {
+            if (!d) return '';
+            const dt = d instanceof Date ? d : new Date(d);
+            if (Number.isNaN(dt.getTime())) return String(d);
+            return dt.toISOString().slice(0, 10);
+        };
+
+        const columns = [
+            { header: 'Mã hệ thống', key: 'ClaimID', width: 12 },
+            { header: 'Số hồ sơ', key: 'ClaimNumber', width: 22 },
+            { header: 'Số hợp đồng', key: 'PolicyNumber', width: 20 },
+            { header: 'Khách hàng', key: 'CustomerName', width: 24 },
+            { header: 'Số CCCD', key: 'IdentityNumber', width: 16 },
+            { header: 'Đơn vị bảo hiểm', key: 'InsurerName', width: 28 },
+            { header: 'Cơ sở y tế', key: 'ProviderName', width: 30 },
+            { header: 'Loại điều trị', key: 'ClaimType', width: 14 },
+            { header: 'Mã bệnh ICD-10', key: 'DiagnosisCode', width: 14 },
+            { header: 'Chẩn đoán', key: 'DiagnosisDescription', width: 30 },
+            { header: 'Ngày khám', key: 'IncidentDate', width: 14 },
+            { header: 'Ngày nộp', key: 'ClaimDate', width: 14 },
+            { header: 'Số tiền yêu cầu (VNĐ)', key: 'ClaimAmount', width: 20, numFmt: '#,##0' },
+            { header: 'Số tiền được duyệt (VNĐ)', key: 'ApprovedAmount', width: 22, numFmt: '#,##0' },
+            { header: 'Trạng thái', key: 'ClaimStatus', width: 18 },
+            { header: 'Mã tham chiếu DNBH', key: 'InsurerClaimRef', width: 22 }
+        ];
+
+        const rows = result.rows.map((r) => ({
+            ClaimID: String(r.claim_id || '').trim(),
+            ClaimNumber: r.claimnumber || '',
+            PolicyNumber: r.policynumber || '',
+            CustomerName: r.customername || '',
+            IdentityNumber: r.identitynumber || '',
+            InsurerName: r.insurername || '',
+            ProviderName: r.providername || '',
+            ClaimType: r.claimtype || '',
+            DiagnosisCode: r.diagnosiscode || '',
+            DiagnosisDescription: r.diagnosisdescription || '',
+            IncidentDate: formatDateStr(r.incidentdate),
+            ClaimDate: formatDateStr(r.claimdate),
+            ClaimAmount: Number(r.claimamount || 0),
+            ApprovedAmount: Number(r.approvedamount || 0),
+            ClaimStatus: normalizeClaimStatus(r.claimstatus),
+            InsurerClaimRef: r.insurerclaimref || ''
+        }));
+
+        return await tabularFileService.buildTabularBuffer({
+            sheetName: 'HoSoBoiThuong',
+            columns,
+            rows,
+            format
+        });
+    } catch (error) {
+        console.error('Lỗi trong exportClaims:', error.message);
+        throw error;
+    }
+}
+
 module.exports = {
     normalizeClaimStatus,
     getDashboardStats,
     createClaim,
+    updateClaim,
+    exportClaims,
     submitClaimToInsurer,
     recordInsurerDecision,
     getPortalClaimById,

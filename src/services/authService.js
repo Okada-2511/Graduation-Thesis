@@ -6,6 +6,7 @@
 
 const crypto = require('crypto');
 const db = require('../config/database');
+const sessionService = require('./sessionService');
 
 // Khóa bí mật dùng để ký và xác thực Token phiên đăng nhập (HMAC-SHA256)
 const TOKEN_SECRET = process.env.AUTH_TOKEN_SECRET || 'affina-reimbursement-portal-secret-key-2026';
@@ -392,13 +393,15 @@ function normalizeAccountRecord(row) {
 /**
  * Tạo chuỗi Token xác thực (Base64URL Payload + Chữ ký HMAC-SHA256)
  * @param {Object} account Thông tin tài khoản đã chuẩn hóa
+ * @param {string|null} [sessionId=null] Mã phiên thiết bị gắn với token
  * @returns {string} Chuỗi token
  */
-function generateToken(account) {
+function generateToken(account, sessionId = null) {
     try {
         const now = Math.floor(Date.now() / 1000);
         const payload = {
             sub: account.AccountID,
+            sid: sessionId || null,
             username: account.Username,
             roleId: account.RoleID,
             roleName: account.RoleName,
@@ -456,10 +459,11 @@ function verifyToken(token) {
  * Đăng nhập hệ thống trực tiếp từ bảng Account trong PostgreSQL
  * @param {string} username Tên đăng nhập hoặc AccountID
  * @param {string} password Mật khẩu
+ * @param {Object} [clientContext={}] Ngữ cảnh thiết bị { ipAddress, userAgent }
  * @returns {Promise<Object>}
  */
 
-async function login(username, password) {
+async function login(username, password, clientContext = {}) {
     try {
         await ensurePermissionSchema();
         const cleanUsername = String(username || '').trim();
@@ -504,10 +508,19 @@ async function login(username, password) {
         rawAccount.LastLogin = new Date().toISOString();
 
         const normalized = normalizeAccountRecord(rawAccount);
-        const token = generateToken(normalized);
+        let session = null;
+        try {
+            session = await sessionService.createSession(normalized, clientContext);
+        } catch (sessionErr) {
+            console.warn('Cảnh báo không thể lưu phiên thiết bị khi đăng nhập:', sessionErr.message);
+        }
+        const sessionId = session ? session.SessionID : null;
+        const token = generateToken(normalized, sessionId);
 
         return {
             token,
+            sessionId,
+            session,
             user: normalized,
             account: normalized,
             role: normalized.role,
@@ -710,9 +723,10 @@ async function createAccount(payload = {}) {
  * Cập nhật trạng thái tài khoản (ACTIVE, LOCKED, INACTIVE) trong PostgreSQL
  * @param {string} accountId Mã tài khoản hoặc Username
  * @param {string} status Trạng thái mới
+ * @param {string|null} [actorAccountId=null] Mã tài khoản quản trị viên thực hiện
  * @returns {Promise<Object>}
  */
-async function updateAccountStatus(accountId, status) {
+async function updateAccountStatus(accountId, status, actorAccountId = null) {
     try {
         const cleanId = String(accountId || '').trim();
         const nextStatus = String(status || '').trim().toUpperCase();
@@ -738,7 +752,22 @@ async function updateAccountStatus(accountId, status) {
             throw createHttpError(`Không tìm thấy tài khoản với mã: ${cleanId}`, 404);
         }
 
-        return await getAccountById(result.rows[0].account_id || result.rows[0].AccountID || cleanId);
+        const updatedAccId = result.rows[0].account_id || result.rows[0].AccountID || cleanId;
+
+        // Khi khóa hoặc ngừng kích hoạt tài khoản, tự động thu hồi toàn bộ phiên đang hoạt động
+        if (nextStatus === 'LOCKED' || nextStatus === 'INACTIVE') {
+            try {
+                await sessionService.revokeSessionsByAccount(
+                    updatedAccId,
+                    actorAccountId,
+                    `Tài khoản bị chuyển sang trạng thái ${nextStatus}`
+                );
+            } catch (revokeErr) {
+                console.warn('Cảnh báo khi tự động thu hồi phiên của tài khoản bị khóa:', revokeErr.message);
+            }
+        }
+
+        return await getAccountById(updatedAccId);
     } catch (error) {
         console.error('Lỗi trong updateAccountStatus:', error.message);
         throw error;

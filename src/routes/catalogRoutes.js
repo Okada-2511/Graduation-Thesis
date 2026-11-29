@@ -1,13 +1,133 @@
 /**
  * @file catalogRoutes.js
- * @description Định tuyến API quản lý các danh mục cơ sở y tế, đơn vị bảo hiểm và hợp đồng
+ * @description Định tuyến API quản lý các danh mục cơ sở y tế, đơn vị bảo hiểm, khách hàng và hợp đồng
+ *              (bao gồm CRUD, Import Excel/CSV, tải Tệp mẫu Template và Export danh sách)
  * @project Hệ thống trung gian bồi thường bảo hiểm
  */
 
 const express = require('express');
 const router = express.Router();
-const db = require('../config/database');
+const multer = require('multer');
+const catalogService = require('../services/catalogService');
 const { optionalAuthenticate, authorizePermission } = require('../middlewares/authMiddleware');
+
+// Cấu hình Multer nhận tệp Import Excel (.xlsx) hoặc CSV (.csv) trong bộ nhớ (tối đa 10MB)
+const uploadSpreadsheet = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        const lowerName = String(file.originalname || '').toLowerCase();
+        const isAllowedExt = lowerName.endsWith('.xlsx') || lowerName.endsWith('.csv');
+        if (isAllowedExt) {
+            return cb(null, true);
+        }
+        const err = new Error('Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp Excel (.xlsx) hoặc CSV (.csv).');
+        err.statusCode = 400;
+        return cb(err);
+    }
+});
+
+/**
+ * Helper gửi Buffer tệp tải xuống (Excel/CSV) với header chuẩn UTF-8
+ */
+function sendDownloadBuffer(res, fileObj, baseFilename) {
+    const filename = `${baseFilename}.${fileObj.extension}`;
+    const encoded = encodeURIComponent(filename);
+    res.setHeader('Content-Type', fileObj.contentType);
+    res.setHeader('X-Export-Filename', encoded);
+    res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${filename}"; filename*=UTF-8''${encoded}`
+    );
+    return res.send(fileObj.buffer);
+}
+
+// ============================================================================
+// 1. KHÁCH HÀNG (CUSTOMERS)
+// ============================================================================
+
+/**
+ * GET /api/catalogs/customers
+ * Tra cứu danh sách khách hàng để chọn khi tạo/chỉnh sửa hợp đồng
+ */
+router.get('/customers', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
+    try {
+        const customers = await catalogService.listCustomers(req.query?.keyword || '');
+        res.json({
+            success: true,
+            total: customers.length,
+            data: customers
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+// ============================================================================
+// 2. CƠ SỞ Y TẾ / BỆNH VIỆN BẢO LÃNH (HEALTHCARE PROVIDERS)
+// ============================================================================
+
+/**
+ * GET /api/catalogs/providers/export
+ * Xuất danh sách cơ sở y tế theo bộ lọc hiện tại ra Excel (.xlsx) hoặc CSV (.csv)
+ */
+router.get('/providers/export', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
+    try {
+        const { isCashless, status, keyword, format = 'xlsx' } = req.query || {};
+        const fileObj = await catalogService.exportProviders({ isCashless, status, keyword }, format);
+        const stamp = new Date().toISOString().slice(0, 10);
+        return sendDownloadBuffer(res, fileObj, `danh-sach-co-so-y-te-${stamp}`);
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * GET /api/catalogs/providers/import-template
+ * Tải tệp mẫu (Template) để Import danh sách cơ sở y tế / bệnh viện bảo lãnh
+ */
+router.get('/providers/import-template', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const format = req.query?.format || 'xlsx';
+        const fileObj = await catalogService.generateProviderTemplate(format);
+        return sendDownloadBuffer(res, fileObj, 'mau-import-co-so-y-te');
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * POST /api/catalogs/providers/import
+ * Import hàng loạt cơ sở y tế / bệnh viện bảo lãnh từ tệp Excel (.xlsx) hoặc CSV (.csv)
+ */
+router.post(
+    '/providers/import',
+    optionalAuthenticate,
+    authorizePermission('CATALOGS', 'FULL'),
+    uploadSpreadsheet.single('file'),
+    async (req, res, next) => {
+        try {
+            if (!req.file) {
+                return res.status(400).json({
+                    success: false,
+                    error: { message: 'Vui lòng chọn tệp Excel (.xlsx) hoặc CSV (.csv) để Import.' }
+                });
+            }
+            const report = await catalogService.importProvidersFromBuffer(
+                req.file.buffer,
+                req.file.originalname,
+                req.file.mimetype
+            );
+            res.json({
+                success: true,
+                message: `Import hoàn tất: Thêm mới ${report.insertedCount}, cập nhật ${report.updatedCount}, lỗi ${report.errorCount}/${report.totalRows} dòng.`,
+                data: report
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
 
 /**
  * GET /api/catalogs/providers
@@ -15,31 +135,56 @@ const { optionalAuthenticate, authorizePermission } = require('../middlewares/au
  */
 router.get('/providers', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
     try {
-        const { isCashless, keyword } = req.query;
-        let sql = `SELECT * FROM HealthcareProvider WHERE 1=1`;
-        const params = [];
-
-        if (isCashless !== undefined) {
-            params.push(isCashless === 'true');
-            sql += ` AND IsCashlessNetwork = $${params.length}`;
-        }
-        if (keyword) {
-            params.push(`%${keyword}%`);
-            sql += ` AND (ProviderName ILIKE $${params.length} OR Address ILIKE $${params.length})`;
-        }
-
-        sql += ` ORDER BY ProviderName ASC;`;
-        const result = await db.query(sql, params);
+        const { isCashless, status, keyword } = req.query || {};
+        const providers = await catalogService.listProviders({ isCashless, status, keyword });
 
         res.json({
             success: true,
-            total: result.rowCount,
-            data: result.rows
+            total: providers.length,
+            data: providers
         });
     } catch (error) {
         next(error);
     }
 });
+
+/**
+ * POST /api/catalogs/providers
+ * Thêm mới một cơ sở y tế / bệnh viện bảo lãnh (Yêu cầu CATALOGS = FULL)
+ */
+router.post('/providers', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const created = await catalogService.createProvider(req.body || {});
+        res.status(201).json({
+            success: true,
+            message: `Đã thêm cơ sở y tế "${created.ProviderName}" thành công.`,
+            data: created
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * PUT /api/catalogs/providers/:id
+ * Chỉnh sửa thông tin cơ sở y tế / bệnh viện bảo lãnh (Yêu cầu CATALOGS = FULL)
+ */
+router.put('/providers/:id', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const updated = await catalogService.updateProvider(req.params.id, req.body || {});
+        res.json({
+            success: true,
+            message: `Đã cập nhật cơ sở y tế "${updated.ProviderName}" thành công.`,
+            data: updated
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+// ============================================================================
+// 3. ĐƠN VỊ BẢO HIỂM ĐỐI TÁC (INSURERS)
+// ============================================================================
 
 /**
  * GET /api/catalogs/insurers
@@ -47,18 +192,13 @@ router.get('/providers', optionalAuthenticate, authorizePermission('CATALOGS', '
  */
 router.get('/insurers', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
     try {
-        // Lưu ý: Không hiển thị trường CredentialRef và WebhookSecretRef ra ngoài API công khai
-        const sql = `
-            SELECT insurer_id, InsurerCode, InsurerName, ApiBaseUrl, ApiVersion, AuthType, ContactEmail, InsurerStatus
-            FROM Insurer
-            ORDER BY InsurerName ASC;
-        `;
-        const result = await db.query(sql);
+        const { keyword, status } = req.query || {};
+        const insurers = await catalogService.listInsurers({ keyword, status });
 
         res.json({
             success: true,
-            total: result.rowCount,
-            data: result.rows
+            total: insurers.length,
+            data: insurers
         });
     } catch (error) {
         next(error);
@@ -66,37 +206,152 @@ router.get('/insurers', optionalAuthenticate, authorizePermission('CATALOGS', 'V
 });
 
 /**
+ * POST /api/catalogs/insurers
+ * Thêm mới doanh nghiệp bảo hiểm đối tác (Yêu cầu CATALOGS = FULL)
+ */
+router.post('/insurers', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const created = await catalogService.createInsurer(req.body || {});
+        res.status(201).json({
+            success: true,
+            message: `Đã thêm đơn vị bảo hiểm "${created.InsurerName}" thành công.`,
+            data: created
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * PUT /api/catalogs/insurers/:id
+ * Chỉnh sửa doanh nghiệp bảo hiểm đối tác (Yêu cầu CATALOGS = FULL)
+ */
+router.put('/insurers/:id', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const updated = await catalogService.updateInsurer(req.params.id, req.body || {});
+        res.json({
+            success: true,
+            message: `Đã cập nhật đơn vị bảo hiểm "${updated.InsurerName}" thành công.`,
+            data: updated
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+// ============================================================================
+// 4. HỢP ĐỒNG BẢO HIỂM THAM CHIẾU (INSURANCE POLICIES)
+// ============================================================================
+
+/**
+ * GET /api/catalogs/policies/export
+ * Xuất danh sách hợp đồng bảo hiểm theo bộ lọc hiện tại ra Excel (.xlsx) hoặc CSV (.csv)
+ */
+router.get('/policies/export', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
+    try {
+        const { customerId, status, keyword, format = 'xlsx' } = req.query || {};
+        const fileObj = await catalogService.exportPolicies({ customerId, status, keyword }, format);
+        const stamp = new Date().toISOString().slice(0, 10);
+        return sendDownloadBuffer(res, fileObj, `danh-sach-hop-dong-${stamp}`);
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * GET /api/catalogs/policies/import-template
+ * Tải tệp mẫu (Template) để Import danh sách hợp đồng bảo hiểm
+ */
+router.get('/policies/import-template', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const format = req.query?.format || 'xlsx';
+        const fileObj = await catalogService.generatePolicyTemplate(format);
+        return sendDownloadBuffer(res, fileObj, 'mau-import-hop-dong');
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * POST /api/catalogs/policies/import
+ * Import hàng loạt hợp đồng bảo hiểm từ tệp Excel (.xlsx) hoặc CSV (.csv)
+ */
+router.post(
+    '/policies/import',
+    optionalAuthenticate,
+    authorizePermission('CATALOGS', 'FULL'),
+    uploadSpreadsheet.single('file'),
+    async (req, res, next) => {
+        try {
+            if (!req.file) {
+                return res.status(400).json({
+                    success: false,
+                    error: { message: 'Vui lòng chọn tệp Excel (.xlsx) hoặc CSV (.csv) để Import.' }
+                });
+            }
+            const report = await catalogService.importPoliciesFromBuffer(
+                req.file.buffer,
+                req.file.originalname,
+                req.file.mimetype
+            );
+            res.json({
+                success: true,
+                message: `Import hoàn tất: Thêm mới ${report.insertedCount}, cập nhật ${report.updatedCount}, lỗi ${report.errorCount}/${report.totalRows} dòng.`,
+                data: report
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+/**
  * GET /api/catalogs/policies
  * Tra cứu danh mục hợp đồng bảo hiểm tham chiếu (UC22)
  */
 router.get('/policies', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
     try {
-        const { customerId, keyword } = req.query;
-        let sql = `
-            SELECT p.*, c.FullName AS CustomerName, c.IdentityNumber, i.InsurerName
-            FROM InsurancePolicy p
-            JOIN customer c ON p.customer_id = c.customer_id
-            JOIN Insurer i ON p.insurer_id = i.insurer_id
-            WHERE 1=1
-        `;
-        const params = [];
-
-        if (customerId) {
-            params.push(customerId);
-            sql += ` AND p.customer_id = $${params.length}`;
-        }
-        if (keyword) {
-            params.push(`%${keyword}%`);
-            sql += ` AND (p.PolicyNumber ILIKE $${params.length} OR p.InsurerPolicyNumber ILIKE $${params.length} OR c.FullName ILIKE $${params.length} OR c.IdentityNumber ILIKE $${params.length})`;
-        }
-
-        sql += ` ORDER BY p.CreatedAt DESC;`;
-        const result = await db.query(sql, params);
+        const { customerId, status, keyword } = req.query || {};
+        const policies = await catalogService.listPolicies({ customerId, status, keyword });
 
         res.json({
             success: true,
-            total: result.rowCount,
-            data: result.rows
+            total: policies.length,
+            data: policies
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * POST /api/catalogs/policies
+ * Tạo mới hợp đồng bảo hiểm (và tự động tạo/cập nhật khách hàng liên kết)
+ */
+router.post('/policies', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const created = await catalogService.createPolicy(req.body || {});
+        res.status(201).json({
+            success: true,
+            message: `Đã tạo hợp đồng "${created.policy.PolicyNumber}" thành công.`,
+            data: created
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * PUT /api/catalogs/policies/:id
+ * Chỉnh sửa hợp đồng bảo hiểm và thông tin khách hàng liên kết
+ */
+router.put('/policies/:id', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const updated = await catalogService.updatePolicy(req.params.id, req.body || {});
+        res.json({
+            success: true,
+            message: `Đã cập nhật hợp đồng "${updated.policy.PolicyNumber}" thành công.`,
+            data: updated
         });
     } catch (error) {
         next(error);
@@ -117,115 +372,17 @@ router.get('/policies/:id', optionalAuthenticate, authorizePermission('CATALOGS'
             });
         }
 
-        // 1. Truy vấn thông tin hợp đồng, khách hàng và doanh nghiệp bảo hiểm (không trả về trường bí mật của Insurer)
-        const policySql = `
-            SELECT
-                p.policy_id,
-                p.PolicyNumber,
-                p.InsurerPolicyNumber,
-                p.StartDate,
-                p.EndDate,
-                p.PolicyStatus,
-                p.CreatedAt AS PolicyCreatedAt,
-                p.LastSyncedAt AS PolicyLastSyncedAt,
-                c.customer_id,
-                c.FullName AS CustomerName,
-                c.DateOfBirth AS CustomerDOB,
-                c.Phone AS CustomerPhone,
-                c.Email AS CustomerEmail,
-                c.Address AS CustomerAddress,
-                c.IdentityNumber,
-                c.ConsentAt,
-                c.ConsentVersion,
-                i.insurer_id,
-                i.InsurerCode,
-                i.InsurerName,
-                i.ContactEmail AS InsurerEmail,
-                i.InsurerStatus
-            FROM InsurancePolicy p
-            JOIN customer c ON p.customer_id = c.customer_id
-            JOIN Insurer i ON p.insurer_id = i.insurer_id
-            WHERE p.policy_id = $1
-            LIMIT 1;
-        `;
-        const policyResult = await db.query(policySql, [policyId]);
-
-        if (policyResult.rows.length === 0) {
+        const detail = await catalogService.getPolicyById(policyId);
+        if (!detail) {
             return res.status(404).json({
                 success: false,
                 message: `Không tìm thấy hợp đồng bảo hiểm với mã ${policyId}.`
             });
         }
 
-        const raw = policyResult.rows[0];
-
-        // 2. Truy vấn danh sách hồ sơ bồi thường liên quan đến hợp đồng này
-        let claims = [];
-        try {
-            const claimsSql = `
-                SELECT
-                    claim_id,
-                    ClaimNumber,
-                    ClaimType,
-                    ClaimDate,
-                    IncidentDate,
-                    ClaimAmount,
-                    ClaimStatus,
-                    InsurerClaimRef,
-                    Description
-                FROM Claim
-                WHERE policy_id = $1
-                ORDER BY ClaimDate DESC, claim_id DESC;
-            `;
-            const claimsResult = await db.query(claimsSql, [policyId]);
-            claims = claimsResult.rows.map((r) => ({
-                ClaimID: (r.claim_id || r.claimid || '').trim(),
-                ClaimNumber: r.claimnumber,
-                ClaimType: r.claimtype,
-                ClaimDate: r.claimdate,
-                IncidentDate: r.incidentdate,
-                ClaimAmount: Number(r.claimamount || 0),
-                ClaimStatus: r.claimstatus,
-                InsurerClaimRef: r.insurerclaimref,
-                Description: r.description
-            }));
-        } catch (claimsErr) {
-            console.warn('Cảnh báo khi truy vấn danh sách hồ sơ của hợp đồng:', claimsErr.message);
-        }
-
         res.json({
             success: true,
-            data: {
-                policy: {
-                    PolicyID: (raw.policy_id || raw.policyid || '').trim(),
-                    PolicyNumber: raw.policynumber,
-                    InsurerPolicyNumber: raw.insurerpolicynumber,
-                    StartDate: raw.startdate,
-                    EndDate: raw.enddate,
-                    PolicyStatus: raw.policystatus,
-                    CreatedAt: raw.policycreatedat,
-                    LastSyncedAt: raw.policylastsyncedat
-                },
-                customer: {
-                    customer_id: (raw.customer_id || '').trim(),
-                    FullName: raw.customername,
-                    DateOfBirth: raw.customerdob,
-                    Phone: raw.customerphone,
-                    Email: raw.customeremail,
-                    Address: raw.customeraddress,
-                    IdentityNumber: raw.identitynumber,
-                    ConsentAt: raw.consentat,
-                    ConsentVersion: raw.consentversion
-                },
-                insurer: {
-                    InsurerID: (raw.insurer_id || raw.insurerid || '').trim(),
-                    InsurerCode: raw.insurercode,
-                    InsurerName: raw.insurername,
-                    ContactEmail: raw.insureremail,
-                    InsurerStatus: raw.insurerstatus
-                },
-                claims
-            }
+            data: detail
         });
     } catch (error) {
         next(error);
@@ -233,4 +390,3 @@ router.get('/policies/:id', optionalAuthenticate, authorizePermission('CATALOGS'
 });
 
 module.exports = router;
-

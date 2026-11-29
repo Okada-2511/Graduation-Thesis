@@ -14,8 +14,39 @@
 const express = require('express');
 const router = express.Router();
 const portalService = require('../services/portalService');
+const authService = require('../services/authService');
 const db = require('../config/database');
 const { optionalAuthenticate, authorizePermission } = require('../middlewares/authMiddleware');
+
+/**
+ * Middleware cho phép chỉnh sửa hồ sơ bồi thường đối với người có quyền Tạo hồ sơ (CLAIMS_INTAKE >= CREATE)
+ * hoặc quyền Thẩm định hồ sơ (CLAIMS_ASSESSMENT >= EXECUTE)
+ */
+function authorizeEditClaim(req, res, next) {
+    try {
+        if (!req.user) {
+            return res.status(401).json({
+                success: false,
+                error: { message: 'Chưa xác thực người dùng. Vui lòng đăng nhập.', statusCode: 401 }
+            });
+        }
+        const canIntakeCreate = authService.hasEffectivePermission(req.user, 'CLAIMS_INTAKE', 'CREATE');
+        const canAssess = authService.hasEffectivePermission(req.user, 'CLAIMS_ASSESSMENT', 'EXECUTE');
+        if (!canIntakeCreate && !canAssess) {
+            return res.status(403).json({
+                success: false,
+                error: {
+                    message: `Tài khoản "${req.user.Username}" không có quyền chỉnh sửa hồ sơ bồi thường.`,
+                    statusCode: 403
+                }
+            });
+        }
+        next();
+    } catch (error) {
+        console.error('Lỗi trong middleware authorizeEditClaim:', error.message);
+        next(error);
+    }
+}
 
 /**
  * GET /api/portal/dashboard
@@ -117,6 +148,30 @@ router.get('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE',
 });
 
 /**
+ * GET /api/portal/claims/export
+ * Xuất danh sách hồ sơ bồi thường theo bộ lọc hiện hành ra tệp Excel (.xlsx) hoặc CSV (.csv)
+ */
+router.get('/claims/export', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW'), async (req, res, next) => {
+    try {
+        const { status, keyword, format = 'xlsx' } = req.query || {};
+        const fileObj = await portalService.exportClaims({ status, keyword }, format);
+        const stamp = new Date().toISOString().slice(0, 10);
+        const filename = `danh-sach-ho-so-boi-thuong-${stamp}.${fileObj.extension}`;
+        const encoded = encodeURIComponent(filename);
+        res.setHeader('Content-Type', fileObj.contentType);
+        res.setHeader('X-Export-Filename', encoded);
+        res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${filename}"; filename*=UTF-8''${encoded}`
+        );
+        return res.send(fileObj.buffer);
+    } catch (error) {
+        console.error('Lỗi tại endpoint GET /api/portal/claims/export:', error.message);
+        next(error);
+    }
+});
+
+/**
  * GET /api/portal/claims/:id
  * Lấy chi tiết đầy đủ của một hồ sơ bồi thường từ PostgreSQL
  */
@@ -159,6 +214,41 @@ router.post('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE'
         next(error);
     }
 });
+
+/**
+ * Hàm xử lý chỉnh sửa hồ sơ bồi thường (PUT / PATCH)
+ */
+async function handleUpdateClaim(req, res, next) {
+    try {
+        const claimId = req.params.id;
+        const actorId =
+            (req.body && (req.body.actorId || req.body.employeeId)) ||
+            (req.user && (req.user.EmployeeID || req.user.AccountID)) ||
+            'EMP003';
+        const updatedClaim = await portalService.updateClaim(claimId, req.body || {}, actorId);
+
+        return res.json({
+            success: true,
+            message: `Đã cập nhật hồ sơ bồi thường ${updatedClaim?.claim?.ClaimNumber || claimId} thành công.`,
+            data: updatedClaim
+        });
+    } catch (error) {
+        console.error('Lỗi tại endpoint PUT/PATCH /api/portal/claims/:id:', error.message);
+        next(error);
+    }
+}
+
+/**
+ * PUT /api/portal/claims/:id
+ * Chỉnh sửa thông tin hồ sơ bồi thường, thông tin y tế và bảng kê chi phí
+ */
+router.put('/claims/:id', optionalAuthenticate, authorizeEditClaim, handleUpdateClaim);
+
+/**
+ * PATCH /api/portal/claims/:id
+ * Hỗ trợ phương thức PATCH tương đương PUT
+ */
+router.patch('/claims/:id', optionalAuthenticate, authorizeEditClaim, handleUpdateClaim);
 
 /**
  * POST /api/portal/claims/:id/validate

@@ -11,6 +11,7 @@ BEGIN;
 -- PHẦN 1: XÓA CÁC BẢNG NẾU ĐÃ TỒN TẠI (Đảm bảo chạy lại script không bị lỗi)
 -- ============================================================================
 DROP TABLE IF EXISTS IntegrationLog CASCADE;
+DROP TABLE IF EXISTS user_session CASCADE;
 DROP TABLE IF EXISTS InfoRequest CASCADE;
 DROP TABLE IF EXISTS InsurerResponse CASCADE;
 DROP TABLE IF EXISTS ClaimSubmission CASCADE;
@@ -104,6 +105,32 @@ CREATE TABLE Account (
 );
 
 COMMENT ON TABLE Account IS 'Danh mục tài khoản đăng nhập hệ thống dành cho nhân viên và khách hàng';
+
+-- 3c. Bảng Giám sát thiết bị & Phiên đăng nhập (user_session)
+CREATE TABLE user_session (
+    session_id VARCHAR(36) NOT NULL,
+    account_id CHAR(6) NOT NULL,
+    device_name VARCHAR(120) NOT NULL,
+    os_name VARCHAR(60),
+    browser_name VARCHAR(60),
+    device_type VARCHAR(30) NOT NULL DEFAULT 'DESKTOP',
+    user_agent VARCHAR(500),
+    ip_address VARCHAR(64),
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    security_flag VARCHAR(50),
+    security_note VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_activity_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ,
+    revoked_by CHAR(6),
+    revoke_reason VARCHAR(255),
+    CONSTRAINT pk_user_session PRIMARY KEY (session_id),
+    CONSTRAINT fk_user_session_account FOREIGN KEY (account_id)
+        REFERENCES Account(AccountID) ON DELETE NO ACTION ON UPDATE NO ACTION
+);
+
+COMMENT ON TABLE user_session IS 'Theo dõi thiết bị, phiên đăng nhập và trạng thái thu hồi phiên theo thời gian thực';
 
 -- 4. Bảng Cơ sở y tế
 CREATE TABLE HealthcareProvider (
@@ -385,6 +412,11 @@ CREATE INDEX idx_integration_correlation ON IntegrationLog(CorrelationID);
 
 -- Chỉ mục phân tích thời gian gọi API
 CREATE INDEX idx_integration_created_at ON IntegrationLog(CreatedAt);
+
+-- Chỉ mục tối ưu truy vấn giám sát thiết bị & phiên đăng nhập
+CREATE INDEX idx_user_session_account_status ON user_session(account_id, status);
+CREATE INDEX idx_user_session_status_activity ON user_session(status, last_activity_at DESC);
+CREATE INDEX idx_user_session_created_at ON user_session(created_at DESC);
 
 COMMIT;
 

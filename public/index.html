@@ -397,6 +397,12 @@
                                 <span id="claims-count-badge" class="badge badge-neutral">0</span>
                             </h2>
                             <div class="panel-actions">
+                                <button type="button" id="btn-export-claims-xlsx" class="btn btn-outline btn-sm" title="Xuất danh sách hồ sơ ra Excel">
+                                    Xuất Excel
+                                </button>
+                                <button type="button" id="btn-export-claims-csv" class="btn btn-outline btn-sm" title="Xuất danh sách hồ sơ ra CSV">
+                                    Xuất CSV
+                                </button>
                                 <button type="button" class="btn btn-primary btn-sm" data-goto-tab="tab-new-claim">
                                     + Tạo hồ sơ
                                 </button>
@@ -465,6 +471,9 @@
                             </div>
 
                             <div class="claim-detail-topbar-actions">
+                                <button type="button" id="btn-open-edit-claim" class="btn btn-outline btn-sm hidden">
+                                    ✎ Chỉnh sửa hồ sơ
+                                </button>
                                 <button type="button" id="btn-run-prevalidation" class="btn btn-teal btn-sm">
                                     Tiền kiểm tra
                                 </button>
@@ -1142,6 +1151,16 @@
 
                     <!-- Cơ sở y tế -->
                     <div id="subtab-providers" class="subtab-pane active panel-card">
+                        <div class="panel-header">
+                            <h2 class="panel-title">Danh mục Cơ sở y tế &amp; Bệnh viện bảo lãnh</h2>
+                            <div class="panel-actions">
+                                <button type="button" id="btn-export-providers-xlsx" class="btn btn-outline btn-sm">Xuất Excel</button>
+                                <button type="button" id="btn-export-providers-csv" class="btn btn-outline btn-sm">Xuất CSV</button>
+                                <button type="button" id="btn-open-import-providers" class="btn btn-secondary btn-sm catalog-manage-only">Import CSYT</button>
+                                <button type="button" id="btn-open-create-provider" class="btn btn-primary btn-sm catalog-manage-only">+ Thêm CSYT</button>
+                            </div>
+                        </div>
+
                         <div class="filter-bar">
                             <div class="filter-group">
                                 <select id="filter-provider-cashless" class="form-select">
@@ -1152,7 +1171,7 @@
                             </div>
                             <div class="filter-group filter-group-grow">
                                 <input type="text" id="filter-provider-keyword" class="form-input"
-                                    placeholder="Tìm theo tên cơ sở y tế..." />
+                                    placeholder="Tìm theo tên cơ sở y tế, địa chỉ, SĐT..." />
                             </div>
                             <div class="filter-actions">
                                 <button type="button" id="btn-filter-providers"
@@ -1166,14 +1185,16 @@
                                     <tr>
                                         <th>Tên cơ sở y tế</th>
                                         <th>Loại hình</th>
+                                        <th>Địa chỉ</th>
                                         <th>Điện thoại</th>
                                         <th>Bảo lãnh</th>
                                         <th>Trạng thái</th>
+                                        <th class="text-right">Thao tác</th>
                                     </tr>
                                 </thead>
                                 <tbody id="catalog-providers-tbody">
                                     <tr>
-                                        <td colspan="5" class="text-center text-muted">Đang tải...</td>
+                                        <td colspan="7" class="text-center text-muted">Đang tải...</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -1184,19 +1205,38 @@
 
                     <!-- Đơn vị bảo hiểm -->
                     <div id="subtab-insurers" class="subtab-pane panel-card">
+                        <div class="panel-header">
+                            <h2 class="panel-title">Danh mục Đơn vị bảo hiểm đối tác</h2>
+                            <div class="panel-actions">
+                                <button type="button" id="btn-open-create-insurer" class="btn btn-primary btn-sm catalog-manage-only">+ Thêm DNBH</button>
+                            </div>
+                        </div>
+
+                        <div class="filter-bar">
+                            <div class="filter-group filter-group-grow">
+                                <input type="text" id="filter-insurer-keyword" class="form-input"
+                                    placeholder="Tìm theo mã đối tác, tên doanh nghiệp bảo hiểm hoặc email..." />
+                            </div>
+                            <div class="filter-actions">
+                                <button type="button" id="btn-filter-insurers" class="btn btn-secondary btn-sm">Tìm</button>
+                            </div>
+                        </div>
+
                         <div class="table-responsive">
                             <table class="data-table" id="catalog-insurers-table">
                                 <thead>
                                     <tr>
                                         <th>Mã</th>
                                         <th>Tên doanh nghiệp bảo hiểm</th>
+                                        <th>Xác thực API</th>
                                         <th>Email hỗ trợ</th>
                                         <th>Trạng thái</th>
+                                        <th class="text-right">Thao tác</th>
                                     </tr>
                                 </thead>
                                 <tbody id="catalog-insurers-tbody">
                                     <tr>
-                                        <td colspan="4" class="text-center text-muted">Đang tải...</td>
+                                        <td colspan="6" class="text-center text-muted">Đang tải...</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -1209,10 +1249,20 @@
                     <div id="subtab-policies" class="subtab-pane">
                         <!-- Danh sách hợp đồng -->
                         <div id="policies-list-view" class="panel-card">
+                            <div class="panel-header">
+                                <h2 class="panel-title">Danh mục Hợp đồng bảo hiểm</h2>
+                                <div class="panel-actions">
+                                    <button type="button" id="btn-export-policies-xlsx" class="btn btn-outline btn-sm">Xuất Excel</button>
+                                    <button type="button" id="btn-export-policies-csv" class="btn btn-outline btn-sm">Xuất CSV</button>
+                                    <button type="button" id="btn-open-import-policies" class="btn btn-secondary btn-sm catalog-manage-only">Import hợp đồng</button>
+                                    <button type="button" id="btn-open-create-policy" class="btn btn-primary btn-sm catalog-manage-only">+ Thêm hợp đồng</button>
+                                </div>
+                            </div>
+
                             <div class="filter-bar">
                                 <div class="filter-group filter-group-grow">
                                     <input type="text" id="filter-policy-keyword" class="form-input"
-                                        placeholder="Tìm theo số hợp đồng hoặc khách hàng..."
+                                        placeholder="Tìm theo số hợp đồng, CCCD hoặc tên khách hàng..."
                                         aria-label="Tìm theo số hợp đồng hoặc khách hàng" />
                                 </div>
                                 <div class="filter-actions">
@@ -1230,11 +1280,12 @@
                                             <th scope="col">Đơn vị bảo hiểm</th>
                                             <th scope="col">Hiệu lực</th>
                                             <th scope="col">Trạng thái</th>
+                                            <th scope="col" class="text-right">Thao tác</th>
                                         </tr>
                                     </thead>
                                     <tbody id="catalog-policies-tbody">
                                         <tr>
-                                            <td colspan="5" class="text-center text-muted">Đang tải...</td>
+                                            <td colspan="6" class="text-center text-muted">Đang tải...</td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -1261,6 +1312,11 @@
                                     Hợp đồng <span id="policy-detail-number">-</span>
                                 </h2>
                                 <span id="policy-detail-status-badge" class="badge badge-active">-</span>
+                                <div class="policy-detail-bar-actions">
+                                    <button type="button" id="btn-edit-current-policy" class="btn btn-primary btn-sm catalog-manage-only">
+                                        ✎ Chỉnh sửa hợp đồng &amp; khách hàng
+                                    </button>
+                                </div>
                             </div>
 
                             <!-- Lưới 3 thẻ thông tin: Hợp đồng | Khách hàng | Đơn vị bảo hiểm -->
@@ -1866,35 +1922,57 @@
                         </div>
                     </div>
 
-                    <!-- Sub-tab 3: Giám sát thiết bị (Demo) -->
+                    <!-- Sub-tab 3: Giám sát thiết bị & Phiên đăng nhập -->
                     <div id="subtab-config-devices" class="subtab-pane panel-card">
-                        <div class="panel-header">
+                        <div class="panel-header device-panel-header">
                             <div class="account-create-heading">
                                 <div class="account-detail-title-row">
                                     <h2 class="panel-title">Giám sát thiết bị &amp; Phiên đăng nhập</h2>
-                                    <span class="badge badge-warning">Bản xem trước (Demo)</span>
+                                    <span class="badge badge-active" id="device-monitor-live-badge">Trực tiếp · PostgreSQL</span>
                                 </div>
-                                <p class="form-hint">Theo dõi các thiết bị nội bộ đang kết nối vào Portal và thu hồi phiên khi phát hiện bất thường.</p>
+                                <p class="form-hint">Theo dõi các thiết bị nội bộ đang kết nối vào Portal theo thời gian thực và thu hồi phiên ngay lập tức khi phát hiện bất thường.</p>
+                            </div>
+                            <div class="device-header-actions">
+                                <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-device-sessions">Làm mới</button>
+                                <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-revoke-other-sessions">Thu hồi tất cả phiên khác</button>
                             </div>
                         </div>
 
                         <div class="config-kpi-strip">
                             <div class="config-mini-stat">
                                 <span class="config-mini-label">Thiết bị đang hoạt động</span>
-                                <strong class="config-mini-value" id="demo-active-devices-count">3</strong>
+                                <strong class="config-mini-value" id="sessions-active-count">0</strong>
                             </div>
                             <div class="config-mini-stat">
                                 <span class="config-mini-label">Phiên đăng nhập 24h qua</span>
-                                <strong class="config-mini-value">12</strong>
+                                <strong class="config-mini-value" id="sessions-24h-count">0</strong>
                             </div>
-                            <div class="config-mini-stat">
+                            <div class="config-mini-stat" id="sessions-alerts-card">
                                 <span class="config-mini-label">Cảnh báo bảo mật</span>
-                                <strong class="config-mini-value">0</strong>
+                                <strong class="config-mini-value" id="sessions-alerts-count">0</strong>
                             </div>
                         </div>
 
+                        <div class="filter-bar device-filter-bar">
+                            <div class="filter-group filter-group-grow">
+                                <input type="text" id="filter-device-keyword" class="form-control"
+                                    placeholder="Tìm theo tài khoản, họ tên, địa chỉ IP hoặc thiết bị..." />
+                            </div>
+                            <div class="filter-group">
+                                <select id="filter-device-status" class="form-control">
+                                    <option value="ACTIVE" selected>Đang hoạt động</option>
+                                    <option value="ALL">Tất cả trạng thái</option>
+                                    <option value="ALERTS">Chỉ xem cảnh báo bảo mật</option>
+                                    <option value="REVOKED">Đã thu hồi</option>
+                                    <option value="LOGGED_OUT">Đã đăng xuất</option>
+                                    <option value="EXPIRED">Đã hết hạn</option>
+                                </select>
+                            </div>
+                            <button type="button" class="btn btn-secondary btn-sm" id="btn-filter-device-sessions">Lọc</button>
+                        </div>
+
                         <div class="table-responsive">
-                            <table class="data-table" id="demo-devices-table">
+                            <table class="data-table" id="device-sessions-table">
                                 <thead>
                                     <tr>
                                         <th>Tài khoản</th>
@@ -1905,36 +1983,9 @@
                                         <th class="text-right">Thao tác</th>
                                     </tr>
                                 </thead>
-                                <tbody>
-                                    <tr data-demo-device-row="DEV-01">
-                                        <td><strong>admin</strong> (Phan Hồng Phúc)</td>
-                                        <td>Windows 11 · Chrome 131</td>
-                                        <td><span class="code-pill">10.24.18.42</span></td>
-                                        <td>Vừa xong (Phiên hiện tại)</td>
-                                        <td><span class="badge badge-active">Đang hoạt động</span></td>
-                                        <td class="text-right"><span class="text-muted">Phiên hiện tại</span></td>
-                                    </tr>
-                                    <tr data-demo-device-row="DEV-02">
-                                        <td><strong>claims</strong> (Okada)</td>
-                                        <td>macOS 15 · Edge 130</td>
-                                        <td><span class="code-pill">10.24.19.105</span></td>
-                                        <td>14 phút trước</td>
-                                        <td><span class="badge badge-active">Đang hoạt động</span></td>
-                                        <td class="text-right">
-                                            <button type="button" class="btn btn-danger-ghost btn-sm"
-                                                data-action="revoke-demo-device" data-device-id="DEV-02">Thu hồi phiên</button>
-                                        </td>
-                                    </tr>
-                                    <tr data-demo-device-row="DEV-03">
-                                        <td><strong>senior_tuan</strong> (Nguyễn Minh Tuấn)</td>
-                                        <td>Windows 11 · Chrome 131</td>
-                                        <td><span class="code-pill">10.24.20.88</span></td>
-                                        <td>1 giờ trước</td>
-                                        <td><span class="badge badge-active">Đang hoạt động</span></td>
-                                        <td class="text-right">
-                                            <button type="button" class="btn btn-danger-ghost btn-sm"
-                                                data-action="revoke-demo-device" data-device-id="DEV-03">Thu hồi phiên</button>
-                                        </td>
+                                <tbody id="device-sessions-tbody">
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted">Đang tải danh sách thiết bị &amp; phiên đăng nhập...</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -2085,6 +2136,353 @@
                 <button type="button" id="btn-record-insurer-decision" class="btn btn-primary btn-sm" autofocus>Xác nhận &amp; Lưu kết quả DNBH</button>
             </div>
         </div>
+    </dialog>
+
+    <!-- 1. Hộp thoại Chỉnh sửa Hồ sơ Bồi thường & Bảng kê Chi phí -->
+    <dialog id="claim-edit-dialog" class="doc-preview-dialog modal-decision-dialog modal-decision-dialog-wide" closedby="any" aria-labelledby="claim-edit-dialog-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="claim-edit-dialog-title" class="doc-preview-title">Chỉnh sửa hồ sơ bồi thường</h2>
+                </div>
+                <p id="claim-edit-dialog-subtitle" class="doc-preview-meta">Cập nhật thông tin hợp đồng, chẩn đoán y tế và bảng kê chi phí trước khi gửi sang DNBH</p>
+            </div>
+            <div class="doc-preview-actions">
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng cửa sổ chỉnh sửa hồ sơ">✕</button>
+                </form>
+            </div>
+        </header>
+        <form id="claim-edit-form" class="modal-decision-body" novalidate>
+            <input type="hidden" id="edit-claim-id" />
+            <div class="form-grid-3">
+                <div class="form-field">
+                    <label for="edit-claim-policy-id" class="form-label">Hợp đồng bảo hiểm <span class="required">*</span></label>
+                    <select id="edit-claim-policy-id" class="form-select" required></select>
+                </div>
+                <div class="form-field">
+                    <label for="edit-claim-provider-id" class="form-label">Cơ sở y tế <span class="required">*</span></label>
+                    <select id="edit-claim-provider-id" class="form-select" required></select>
+                </div>
+                <div class="form-field">
+                    <label for="edit-claim-type" class="form-label">Loại điều trị <span class="required">*</span></label>
+                    <select id="edit-claim-type" class="form-select" required>
+                        <option value="OUTPATIENT">Ngoại trú</option>
+                        <option value="INPATIENT">Nội trú</option>
+                        <option value="DENTAL">Nha khoa</option>
+                        <option value="MATERNITY">Thai sản</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="edit-claim-diagnosis-code" class="form-label">Mã bệnh (ICD-10) <span class="required">*</span></label>
+                    <input type="text" id="edit-claim-diagnosis-code" class="form-input" required />
+                </div>
+                <div class="form-field form-field-span-2">
+                    <label for="edit-claim-diagnosis-desc" class="form-label">Chẩn đoán y khoa <span class="required">*</span></label>
+                    <input type="text" id="edit-claim-diagnosis-desc" class="form-input" required />
+                </div>
+                <div class="form-field">
+                    <label for="edit-claim-incident-date" class="form-label">Ngày khám / sự kiện <span class="required">*</span></label>
+                    <input type="date" id="edit-claim-incident-date" class="form-input" required />
+                </div>
+                <div class="form-field">
+                    <label for="edit-claim-admission-date" class="form-label">Ngày nhập viện</label>
+                    <input type="date" id="edit-claim-admission-date" class="form-input" />
+                </div>
+                <div class="form-field">
+                    <label for="edit-claim-discharge-date" class="form-label">Ngày xuất viện</label>
+                    <input type="date" id="edit-claim-discharge-date" class="form-input" />
+                </div>
+            </div>
+
+            <div class="form-field mt-8">
+                <label for="edit-claim-description" class="form-label">Ghi chú / Mô tả hồ sơ</label>
+                <textarea id="edit-claim-description" class="form-textarea" rows="2"></textarea>
+            </div>
+
+            <div class="decision-expenses-section mt-12">
+                <div class="decision-expenses-header">
+                    <div>
+                        <h4 class="decision-box-title" style="margin: 0;">Bảng kê chi phí yêu cầu bồi thường</h4>
+                        <span class="text-muted" style="font-size: 12px;">Tổng số tiền hồ sơ sẽ tự động tính lại từ danh sách khoản mục bên dưới</span>
+                    </div>
+                    <button type="button" id="btn-edit-add-expense-row" class="btn btn-outline btn-sm">+ Thêm dòng chi phí</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="data-table expense-builder-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 44%;">Khoản mục chi phí</th>
+                                <th style="width: 26%;">Nhóm quyền lợi</th>
+                                <th style="width: 22%;" class="text-right">Số tiền (VNĐ)</th>
+                                <th style="width: 8%;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="edit-claim-expenses-tbody"></tbody>
+                        <tfoot>
+                            <tr class="expense-summary-foot">
+                                <td colspan="2" class="text-right"><strong>Tổng tiền yêu cầu mới:</strong></td>
+                                <td class="text-right"><strong id="edit-claim-total-amount" class="highlight-amount">0 ₫</strong></td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <div class="modal-decision-footer">
+                <button type="button" class="btn btn-outline btn-sm" data-close-dialog="claim-edit-dialog">Hủy</button>
+                <button type="submit" id="btn-save-edit-claim" class="btn btn-primary btn-sm">Lưu thay đổi hồ sơ</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- 2. Hộp thoại Thêm mới / Chỉnh sửa Hợp đồng Bảo hiểm & Khách hàng -->
+    <dialog id="policy-form-dialog" class="doc-preview-dialog modal-decision-dialog modal-decision-dialog-wide" closedby="any" aria-labelledby="policy-form-dialog-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="policy-form-dialog-title" class="doc-preview-title">Thêm hợp đồng bảo hiểm</h2>
+                </div>
+                <p class="doc-preview-meta">Quản lý thông tin hợp đồng tham chiếu và hồ sơ người được bảo hiểm liên kết</p>
+            </div>
+            <div class="doc-preview-actions">
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng hộp thoại hợp đồng">✕</button>
+                </form>
+            </div>
+        </header>
+        <form id="policy-form" class="modal-decision-body" novalidate>
+            <input type="hidden" id="policy-form-id" />
+            <h4 class="decision-box-title">1. Thông tin Hợp đồng bảo hiểm</h4>
+            <div class="form-grid-3">
+                <div class="form-field">
+                    <label for="pol-form-number" class="form-label">Số hợp đồng nội bộ <span class="required">*</span></label>
+                    <input type="text" id="pol-form-number" class="form-input" placeholder="VD: AFF-BV-2026-010" required />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-insurer-number" class="form-label">Số HĐ tại DNBH <span class="required">*</span></label>
+                    <input type="text" id="pol-form-insurer-number" class="form-input" placeholder="VD: BV-HEALTH-99890" required />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-insurer-id" class="form-label">Đơn vị bảo hiểm <span class="required">*</span></label>
+                    <select id="pol-form-insurer-id" class="form-select" required></select>
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-start-date" class="form-label">Ngày bắt đầu hiệu lực <span class="required">*</span></label>
+                    <input type="date" id="pol-form-start-date" class="form-input" required />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-end-date" class="form-label">Ngày kết thúc hiệu lực <span class="required">*</span></label>
+                    <input type="date" id="pol-form-end-date" class="form-input" required />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-status" class="form-label">Trạng thái hợp đồng</label>
+                    <select id="pol-form-status" class="form-select">
+                        <option value="EFFECTIVE">Còn hiệu lực (EFFECTIVE)</option>
+                        <option value="EXPIRED">Hết hạn (EXPIRED)</option>
+                        <option value="CANCELLED">Đã hủy (CANCELLED)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="section-header-inline mt-12">
+                <h4 class="decision-box-title mb-0">2. Thông tin Khách hàng / Người được bảo hiểm</h4>
+                <div style="min-width: 260px;">
+                    <select id="pol-form-customer-select" class="form-select form-select-sm" aria-label="Chọn khách hàng sẵn có">
+                        <option value="">-- Nhập khách hàng mới / theo CCCD --</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-grid-3 mt-8">
+                <div class="form-field">
+                    <label for="pol-form-cust-name" class="form-label">Họ và tên khách hàng <span class="required">*</span></label>
+                    <input type="text" id="pol-form-cust-name" class="form-input" required />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-cust-identity" class="form-label">Số CCCD / Định danh <span class="required">*</span></label>
+                    <input type="text" id="pol-form-cust-identity" class="form-input" required />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-cust-dob" class="form-label">Ngày sinh</label>
+                    <input type="date" id="pol-form-cust-dob" class="form-input" />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-cust-phone" class="form-label">Số điện thoại</label>
+                    <input type="text" id="pol-form-cust-phone" class="form-input" />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-cust-email" class="form-label">Email</label>
+                    <input type="email" id="pol-form-cust-email" class="form-input" />
+                </div>
+                <div class="form-field">
+                    <label for="pol-form-cust-address" class="form-label">Địa chỉ liên hệ</label>
+                    <input type="text" id="pol-form-cust-address" class="form-input" />
+                </div>
+            </div>
+
+            <div class="modal-decision-footer">
+                <button type="button" class="btn btn-outline btn-sm" data-close-dialog="policy-form-dialog">Hủy</button>
+                <button type="submit" id="btn-save-policy" class="btn btn-primary btn-sm">Lưu hợp đồng</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- 3. Hộp thoại Thêm mới / Chỉnh sửa Cơ sở y tế / Bệnh viện bảo lãnh -->
+    <dialog id="provider-form-dialog" class="doc-preview-dialog modal-decision-dialog" closedby="any" aria-labelledby="provider-form-dialog-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="provider-form-dialog-title" class="doc-preview-title">Thêm cơ sở y tế</h2>
+                </div>
+                <p class="doc-preview-meta">Cập nhật danh mục bệnh viện, phòng khám và trạng thái mạng lưới bảo lãnh viện phí</p>
+            </div>
+            <div class="doc-preview-actions">
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng hộp thoại cơ sở y tế">✕</button>
+                </form>
+            </div>
+        </header>
+        <form id="provider-form" class="modal-decision-body" novalidate>
+            <input type="hidden" id="prov-form-id" />
+            <div class="decision-form-grid">
+                <div class="form-field">
+                    <label for="prov-form-name" class="form-label">Tên cơ sở y tế <span class="required">*</span></label>
+                    <input type="text" id="prov-form-name" class="form-input" placeholder="VD: Bệnh viện Đa khoa Tâm Anh" required />
+                </div>
+                <div class="form-field">
+                    <label for="prov-form-type" class="form-label">Loại hình cơ sở <span class="required">*</span></label>
+                    <input type="text" id="prov-form-type" class="form-input" placeholder="VD: Bệnh viện Đa khoa Quốc tế" required />
+                </div>
+                <div class="form-field">
+                    <label for="prov-form-phone" class="form-label">Số điện thoại <span class="required">*</span></label>
+                    <input type="text" id="prov-form-phone" class="form-input" placeholder="VD: 02871026789" required />
+                </div>
+                <div class="form-field">
+                    <label for="prov-form-status" class="form-label">Trạng thái</label>
+                    <select id="prov-form-status" class="form-select">
+                        <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
+                        <option value="INACTIVE">Ngừng hợp tác (INACTIVE)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-field mt-8">
+                <label for="prov-form-address" class="form-label">Địa chỉ <span class="required">*</span></label>
+                <input type="text" id="prov-form-address" class="form-input" placeholder="Số nhà, đường, quận/huyện, tỉnh/thành..." required />
+            </div>
+            <label class="form-checkbox-row mt-12">
+                <input type="checkbox" id="prov-form-cashless" />
+                <span>Thuộc mạng lưới <strong>Bảo lãnh viện phí trực tiếp (Cashless Network)</strong></span>
+            </label>
+            <div class="modal-decision-footer">
+                <button type="button" class="btn btn-outline btn-sm" data-close-dialog="provider-form-dialog">Hủy</button>
+                <button type="submit" id="btn-save-provider" class="btn btn-primary btn-sm">Lưu cơ sở y tế</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- 4. Hộp thoại Thêm mới / Chỉnh sửa Đơn vị Bảo hiểm đối tác -->
+    <dialog id="insurer-form-dialog" class="doc-preview-dialog modal-decision-dialog" closedby="any" aria-labelledby="insurer-form-dialog-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="insurer-form-dialog-title" class="doc-preview-title">Thêm đơn vị bảo hiểm</h2>
+                </div>
+                <p class="doc-preview-meta">Cấu hình thông tin doanh nghiệp bảo hiểm đối tác liên thông API</p>
+            </div>
+            <div class="doc-preview-actions">
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng hộp thoại đơn vị bảo hiểm">✕</button>
+                </form>
+            </div>
+        </header>
+        <form id="insurer-form" class="modal-decision-body" novalidate>
+            <input type="hidden" id="ins-form-id" />
+            <div class="decision-form-grid">
+                <div class="form-field">
+                    <label for="ins-form-code" class="form-label">Mã đối tác (InsurerCode) <span class="required">*</span></label>
+                    <input type="text" id="ins-form-code" class="form-input" placeholder="VD: BAOVIET, PVI, PTI" required />
+                </div>
+                <div class="form-field">
+                    <label for="ins-form-auth-type" class="form-label">Cơ chế xác thực API</label>
+                    <select id="ins-form-auth-type" class="form-select">
+                        <option value="API_KEY">API Key</option>
+                        <option value="OAUTH2">OAuth 2.0</option>
+                        <option value="MTLS">mTLS</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-field mt-8">
+                <label for="ins-form-name" class="form-label">Tên doanh nghiệp bảo hiểm <span class="required">*</span></label>
+                <input type="text" id="ins-form-name" class="form-input" placeholder="VD: Tổng Công ty Bảo hiểm Bảo Việt" required />
+            </div>
+            <div class="decision-form-grid mt-8">
+                <div class="form-field">
+                    <label for="ins-form-api-url" class="form-label">API Base URL</label>
+                    <input type="url" id="ins-form-api-url" class="form-input" placeholder="https://api.insurer.vn/v1" />
+                </div>
+                <div class="form-field">
+                    <label for="ins-form-email" class="form-label">Email hỗ trợ nghiệp vụ</label>
+                    <input type="email" id="ins-form-email" class="form-input" placeholder="claims@insurer.vn" />
+                </div>
+                <div class="form-field">
+                    <label for="ins-form-api-version" class="form-label">Phiên bản API</label>
+                    <input type="text" id="ins-form-api-version" class="form-input" value="v1" />
+                </div>
+                <div class="form-field">
+                    <label for="ins-form-status" class="form-label">Trạng thái</label>
+                    <select id="ins-form-status" class="form-select">
+                        <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
+                        <option value="INACTIVE">Tạm ngưng (INACTIVE)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-decision-footer">
+                <button type="button" class="btn btn-outline btn-sm" data-close-dialog="insurer-form-dialog">Hủy</button>
+                <button type="submit" id="btn-save-insurer" class="btn btn-primary btn-sm">Lưu đơn vị bảo hiểm</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- 5. Hộp thoại Dùng chung cho Import Excel (.xlsx) / CSV (.csv) -->
+    <dialog id="catalog-import-dialog" class="doc-preview-dialog modal-decision-dialog" closedby="any" aria-labelledby="catalog-import-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="catalog-import-title" class="doc-preview-title">Import dữ liệu từ Excel / CSV</h2>
+                </div>
+                <p id="catalog-import-subtitle" class="doc-preview-meta">Tải tệp mẫu, điền dữ liệu và tải lên để thêm mới hoặc cập nhật (Upsert) hàng loạt vào PostgreSQL</p>
+            </div>
+            <div class="doc-preview-actions">
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng hộp thoại Import">✕</button>
+                </form>
+            </div>
+        </header>
+        <form id="catalog-import-form" class="modal-decision-body" novalidate>
+            <input type="hidden" id="catalog-import-entity" value="policies" />
+            <div class="insurer-flow-guide" id="catalog-import-guide"></div>
+
+            <div class="import-template-bar">
+                <span class="text-muted" style="font-size: 13px;">Tải tệp mẫu chuẩn để điền dữ liệu:</span>
+                <div class="device-header-actions">
+                    <button type="button" id="btn-download-import-template-xlsx" class="btn btn-outline btn-sm">Tải mẫu Excel (.xlsx)</button>
+                    <button type="button" id="btn-download-import-template-csv" class="btn btn-outline btn-sm">Tải mẫu CSV (.csv)</button>
+                </div>
+            </div>
+
+            <div class="form-field mt-12">
+                <label for="catalog-import-file" class="form-label">Chọn tệp dữ liệu (.xlsx hoặc .csv, tối đa 10MB) <span class="required">*</span></label>
+                <input type="file" id="catalog-import-file" class="form-input" accept=".xlsx,.csv" required />
+            </div>
+
+            <div id="catalog-import-report" class="import-report-box hidden"></div>
+
+            <div class="modal-decision-footer">
+                <button type="button" class="btn btn-outline btn-sm" data-close-dialog="catalog-import-dialog">Đóng</button>
+                <button type="submit" id="btn-submit-catalog-import" class="btn btn-primary btn-sm">Thực hiện Import</button>
+            </div>
+        </form>
     </dialog>
 
     <script src="/js/api.js"></script>

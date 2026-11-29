@@ -7,6 +7,7 @@
 const express = require('express');
 const router = express.Router();
 const authService = require('../services/authService');
+const sessionService = require('../services/sessionService');
 const { authenticate, optionalAuthenticate, authorizeRoles, authorizePermission } = require('../middlewares/authMiddleware');
 
 
@@ -28,18 +29,53 @@ router.post('/login', async (req, res, next) => {
                 ? req.body.password
                 : req.body?.Password;
 
-        const loginResult = await authService.login(username, password);
+        const clientContext = sessionService.extractClientContext(req);
+        const loginResult = await authService.login(username, password, clientContext);
 
         res.json({
             success: true,
             message: 'Đăng nhập hệ thống thành công.',
             token: loginResult.token,
+            sessionId: loginResult.sessionId,
+            session: loginResult.session,
             user: loginResult.user,
             account: loginResult.account,
             role: loginResult.role,
             employee: loginResult.employee,
             customer: loginResult.customer,
             data: loginResult
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * POST /api/auth/logout
+ * Đăng xuất phiên hiện tại và cập nhật trạng thái LOGGED_OUT trong PostgreSQL
+ */
+router.post('/logout', async (req, res, next) => {
+    try {
+        const authHeader = req.headers['authorization'] || req.headers['Authorization'] || '';
+        let token = null;
+        if (authHeader && typeof authHeader === 'string') {
+            token = authHeader.toLowerCase().startsWith('bearer ')
+                ? authHeader.slice(7).trim()
+                : authHeader.trim();
+        }
+
+        let loggedOut = false;
+        if (token) {
+            const decoded = authService.verifyToken(token);
+            if (decoded && decoded.sid) {
+                loggedOut = await sessionService.markSessionLoggedOut(decoded.sid);
+            }
+        }
+
+        res.json({
+            success: true,
+            message: 'Đã đăng xuất khỏi hệ thống.',
+            loggedOut
         });
     } catch (error) {
         next(error);
@@ -64,6 +100,7 @@ router.get('/me', optionalAuthenticate, async (req, res, next) => {
 
         res.json({
             success: true,
+            sessionId: req.sessionId || null,
             user: req.user,
             account: req.user,
             role: req.user.role,
@@ -322,7 +359,11 @@ async function handleUpdateAccountStatus(req, res, next) {
             targetStatus = currentAcc.AccountStatus === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
         }
 
-        const updatedAccount = await authService.updateAccountStatus(accountId, targetStatus);
+        const updatedAccount = await authService.updateAccountStatus(
+            accountId,
+            targetStatus,
+            req.user?.AccountID || null
+        );
 
         res.json({
             success: true,
@@ -422,5 +463,168 @@ router.patch('/accounts/:id/password', optionalAuthenticate, authorizeAdminOrSel
  * Hỗ trợ thêm phương thức PUT tương đương PATCH
  */
 router.put('/accounts/:id/password', optionalAuthenticate, authorizeAdminOrSelf, handleChangeAccountPassword);
+
+// ============================================================================
+// NHÓM API GIÁM SÁT THIẾT BỊ & PHIÊN ĐĂNG NHẬP (/api/auth/sessions/*)
+// ============================================================================
+
+/**
+ * GET /api/auth/sessions
+ * Lấy danh sách phiên thiết bị và thống kê KPI giám sát theo thời gian thực từ PostgreSQL
+ * Yêu cầu quyền SYSTEM_CONFIG = FULL
+ */
+router.get(
+    '/sessions',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    async (req, res, next) => {
+        try {
+            const { status, keyword, search, onlyAlerts } = req.query || {};
+            const data = await sessionService.listSessions({
+                status: status || 'ACTIVE',
+                keyword: keyword || search || '',
+                onlyAlerts: onlyAlerts === 'true' || onlyAlerts === '1',
+                currentSessionId: req.sessionId || null
+            });
+
+            res.json({
+                success: true,
+                summary: data.summary,
+                currentSessionId: data.currentSessionId,
+                total: data.sessions.length,
+                sessions: data.sessions,
+                data
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+/**
+ * POST /api/auth/sessions/revoke-others
+ * Thu hồi toàn bộ các phiên đang hoạt động khác trên hệ thống (giữ lại phiên hiện tại)
+ * Yêu cầu quyền SYSTEM_CONFIG = FULL
+ */
+router.post(
+    '/sessions/revoke-others',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    async (req, res, next) => {
+        try {
+            const reason = req.body?.reason || 'Thu hồi hàng loạt bởi Quản trị viên';
+            const result = await sessionService.revokeOtherSessions(
+                req.sessionId || null,
+                req.user?.AccountID || null,
+                reason
+            );
+
+            res.json({
+                success: true,
+                message:
+                    result.revokedCount > 0
+                        ? `Đã thu hồi thành công ${result.revokedCount} phiên thiết bị khác.`
+                        : 'Hiện không có phiên thiết bị nào khác đang hoạt động.',
+                revokedCount: result.revokedCount,
+                data: result
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+/**
+ * Hàm xử lý thu hồi một phiên đăng nhập thiết bị cụ thể
+ */
+async function handleRevokeSession(req, res, next) {
+    try {
+        const sessionId = req.params.sessionId;
+        const reason = req.body?.reason || 'Thu hồi bởi Quản trị viên';
+        const revokedSession = await sessionService.revokeSession(
+            sessionId,
+            req.user?.AccountID || null,
+            reason,
+            req.sessionId || null
+        );
+
+        res.json({
+            success: true,
+            message: 'Đã thu hồi phiên thiết bị thành công.',
+            session: revokedSession,
+            data: revokedSession
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/**
+ * POST /api/auth/sessions/:sessionId/revoke
+ * Thu hồi một phiên thiết bị cụ thể (Yêu cầu quyền SYSTEM_CONFIG = FULL)
+ */
+router.post(
+    '/sessions/:sessionId/revoke',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    handleRevokeSession
+);
+
+/**
+ * DELETE /api/auth/sessions/:sessionId
+ * Hỗ trợ thêm phương thức DELETE tương đương POST /:sessionId/revoke
+ */
+router.delete(
+    '/sessions/:sessionId',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    handleRevokeSession
+);
+
+/**
+ * POST /api/auth/accounts/:id/revoke-sessions
+ * Thu hồi toàn bộ phiên đang hoạt động của một tài khoản cụ thể (Yêu cầu quyền SYSTEM_CONFIG = FULL)
+ */
+router.post(
+    '/accounts/:id/revoke-sessions',
+    optionalAuthenticate,
+    authorizePermission('SYSTEM_CONFIG', 'FULL'),
+    async (req, res, next) => {
+        try {
+            const targetAccount = await authService.getAccountById(req.params.id);
+            if (!targetAccount) {
+                return res.status(404).json({
+                    success: false,
+                    error: {
+                        message: `Không tìm thấy tài khoản với mã: ${req.params.id}`,
+                        statusCode: 404
+                    }
+                });
+            }
+
+            const isSelf =
+                req.user &&
+                String(req.user.AccountID || '').trim().toUpperCase() ===
+                    String(targetAccount.AccountID || '').trim().toUpperCase();
+            const reason = req.body?.reason || 'Thu hồi toàn bộ phiên tài khoản bởi Quản trị viên';
+
+            const result = await sessionService.revokeSessionsByAccount(
+                targetAccount.AccountID,
+                req.user?.AccountID || null,
+                reason,
+                isSelf ? req.sessionId || null : null
+            );
+
+            res.json({
+                success: true,
+                message: `Đã thu hồi ${result.revokedCount} phiên hoạt động của tài khoản "${targetAccount.Username}".`,
+                revokedCount: result.revokedCount,
+                data: result
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
 
 module.exports = router;
