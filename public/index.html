@@ -139,24 +139,9 @@
             </div>
         </div>
 
-        <!-- Cột bên phải: Hình minh họa tổ ong & Thương hiệu Keigo Portal -->
-        <aside class="auth-brand-pane" aria-label="Nhận diện thương hiệu Keigo Portal">
-            <div class="auth-brand-overlay" aria-hidden="true"></div>
-            <div class="auth-brand-showcase">
-                <div class="auth-brand-emblem" aria-hidden="true">
-                    <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                        <path d="M9 12l2 2 4-4" />
-                    </svg>
-                </div>
-                <div class="auth-brand-name">Keigo Portal</div>
-                <p class="auth-brand-tagline">Hệ thống Quản lý Bồi thường Bảo hiểm</p>
-            </div>
-
-            <div class="auth-brand-footer" aria-hidden="true">
-                <span class="auth-brand-mark">KP</span>
-            </div>
+        <!-- Cột bên phải: Hình nền tổ ong màu vàng -->
+        <aside class="auth-brand-pane" aria-hidden="true">
+            <div class="auth-brand-overlay"></div>
         </aside>
     </section>
 
@@ -167,22 +152,10 @@
              ================================================================ -->
         <aside class="sidebar" id="app-sidebar">
             <div class="sidebar-brand">
-                <div class="brand-logo" aria-hidden="true">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                        <path d="M9 12l2 2 4-4" />
-                    </svg>
-                </div>
                 <div class="brand-text">
                     <span class="brand-title">Keigo Portal</span>
                     <span class="brand-subtitle">Quản lý bồi thường</span>
                 </div>
-                <button type="button" id="btn-collapse-sidebar" class="sidebar-collapse-btn" title="Thu gọn / Mở rộng menu"
-                    aria-label="Thu gọn hoặc mở rộng menu">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polyline points="15 18 9 12 15 6" />
-                    </svg>
-                </button>
             </div>
 
             <!-- Danh sách phân hệ điều hướng -->
@@ -214,7 +187,6 @@
                         </svg>
                     </span>
                     <span class="nav-title">Hồ sơ bồi thường</span>
-                    <span id="nav-claims-count" class="nav-badge hidden" aria-label="Tổng số hồ sơ">0</span>
                 </button>
 
                 <button type="button" class="nav-item" data-tab="tab-new-claim" id="nav-tab-new-claim" title="Nộp hồ sơ mới">
@@ -783,21 +755,57 @@
                                 <h3 class="form-section-title">Thông tin chung</h3>
                                 <div class="form-grid-3">
                                     <div class="form-field">
-                                        <label for="claim-policy-id" class="form-label">Hợp đồng <span
+                                        <label for="claim-policy-search" class="form-label">Hợp đồng <span
                                                 class="required">*</span></label>
-                                        <select id="claim-policy-id" name="policyId" class="form-select" required>
-                                            <option value="POL001">AFF-BV-2026-001 - Nguyễn Văn An</option>
-                                            <option value="POL002">AFF-PVI-2026-002 - Phạm Thị Bích</option>
-                                        </select>
+                                        <div class="searchable-select" id="claim-policy-combobox" data-field="policy">
+                                            <input type="hidden" id="claim-policy-id" name="policyId" required />
+                                            <div class="searchable-select-control">
+                                                <span class="searchable-select-icon" aria-hidden="true">
+                                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <circle cx="11" cy="11" r="8" />
+                                                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                                    </svg>
+                                                </span>
+                                                <input type="text" id="claim-policy-search"
+                                                    class="form-input searchable-select-input"
+                                                    placeholder="Tìm theo số HĐ, tên khách hàng, CCCD..."
+                                                    autocomplete="off" spellcheck="false" role="combobox"
+                                                    aria-autocomplete="list" aria-expanded="false"
+                                                    aria-controls="claim-policy-dropdown" />
+                                                <button type="button" id="claim-policy-clear"
+                                                    class="searchable-select-clear hidden" title="Xóa hợp đồng đã chọn"
+                                                    aria-label="Xóa hợp đồng đã chọn">&times;</button>
+                                            </div>
+                                            <div id="claim-policy-dropdown" class="searchable-select-dropdown hidden"
+                                                role="listbox" aria-label="Kết quả tìm kiếm hợp đồng"></div>
+                                        </div>
                                     </div>
 
                                     <div class="form-field">
-                                        <label for="claim-provider-id" class="form-label">Cơ sở y tế <span
+                                        <label for="claim-provider-search" class="form-label">Cơ sở y tế <span
                                                 class="required">*</span></label>
-                                        <select id="claim-provider-id" name="providerId" class="form-select" required>
-                                            <option value="HCP001">Bệnh viện Chợ Rẫy</option>
-                                            <option value="HCP002">Phòng khám Quốc tế Sài Gòn</option>
-                                        </select>
+                                        <div class="searchable-select" id="claim-provider-combobox" data-field="provider">
+                                            <input type="hidden" id="claim-provider-id" name="providerId" required />
+                                            <div class="searchable-select-control">
+                                                <span class="searchable-select-icon" aria-hidden="true">
+                                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <circle cx="11" cy="11" r="8" />
+                                                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                                    </svg>
+                                                </span>
+                                                <input type="text" id="claim-provider-search"
+                                                    class="form-input searchable-select-input"
+                                                    placeholder="Tìm tên bệnh viện, phòng khám, địa chỉ..."
+                                                    autocomplete="off" spellcheck="false" role="combobox"
+                                                    aria-autocomplete="list" aria-expanded="false"
+                                                    aria-controls="claim-provider-dropdown" />
+                                                <button type="button" id="claim-provider-clear"
+                                                    class="searchable-select-clear hidden" title="Xóa cơ sở y tế đã chọn"
+                                                    aria-label="Xóa cơ sở y tế đã chọn">&times;</button>
+                                            </div>
+                                            <div id="claim-provider-dropdown" class="searchable-select-dropdown hidden"
+                                                role="listbox" aria-label="Kết quả tìm kiếm cơ sở y tế"></div>
+                                        </div>
                                     </div>
 
                                     <div class="form-field">
@@ -817,17 +825,39 @@
                                 <h3 class="form-section-title">Thông tin y tế</h3>
                                 <div class="form-grid-3">
                                     <div class="form-field">
-                                        <label for="claim-diagnosis-code" class="form-label">Mã bệnh (ICD-10) <span
+                                        <label for="claim-diagnosis-search" class="form-label">Mã bệnh (ICD-10) <span
                                                 class="required">*</span></label>
-                                        <input type="text" id="claim-diagnosis-code" name="diagnosisCode"
-                                            class="form-input" value="K29.7" required />
+                                        <div class="searchable-select" id="claim-diagnosis-combobox" data-field="icd10">
+                                            <input type="hidden" id="claim-diagnosis-code" name="diagnosisCode" required />
+                                            <div class="searchable-select-control">
+                                                <span class="searchable-select-icon" aria-hidden="true">
+                                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <circle cx="11" cy="11" r="8" />
+                                                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                                    </svg>
+                                                </span>
+                                                <input type="text" id="claim-diagnosis-search"
+                                                    class="form-input searchable-select-input"
+                                                    placeholder="Tìm mã ICD-10 hoặc tên bệnh (VD: K29.7, viêm dạ dày)..."
+                                                    autocomplete="off" spellcheck="false" role="combobox"
+                                                    aria-autocomplete="list" aria-expanded="false"
+                                                    aria-controls="claim-diagnosis-dropdown" />
+                                                <button type="button" id="claim-diagnosis-clear"
+                                                    class="searchable-select-clear hidden" title="Xóa mã bệnh đã chọn"
+                                                    aria-label="Xóa mã bệnh đã chọn">&times;</button>
+                                            </div>
+                                            <div id="claim-diagnosis-dropdown" class="searchable-select-dropdown hidden"
+                                                role="listbox" aria-label="Kết quả tìm kiếm mã bệnh ICD-10"></div>
+                                        </div>
                                     </div>
 
                                     <div class="form-field form-field-span-2">
                                         <label for="claim-diagnosis-desc" class="form-label">Chẩn đoán <span
                                                 class="required">*</span></label>
                                         <input type="text" id="claim-diagnosis-desc" name="diagnosisDescription"
-                                            class="form-input" value="Viêm dạ dày cấp tính" required />
+                                            class="form-input"
+                                            placeholder="Tự gợi ý theo mã bệnh đã chọn hoặc nhập chẩn đoán chi tiết..."
+                                            required />
                                     </div>
 
                                     <div class="form-field">

@@ -9,6 +9,7 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const catalogService = require('../services/catalogService');
+const icd10Catalog = require('../data/icd10Catalog');
 const { optionalAuthenticate, authorizePermission } = require('../middlewares/authMiddleware');
 
 // Cấu hình Multer nhận tệp Import Excel (.xlsx) hoặc CSV (.csv) trong bộ nhớ (tối đa 10MB)
@@ -383,6 +384,30 @@ router.get('/policies/:id', optionalAuthenticate, authorizePermission('CATALOGS'
         res.json({
             success: true,
             data: detail
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+// ============================================================================
+// 5. DANH MỤC MÃ BỆNH CHUẨN ICD-10 (WHO / BỘ Y TẾ)
+// ============================================================================
+
+/**
+ * GET /api/catalogs/icd10
+ * Tra cứu danh mục mã bệnh ICD-10 quy định sẵn theo mã hoặc tên bệnh tiếng Việt
+ */
+router.get('/icd10', optionalAuthenticate, async (req, res, next) => {
+    try {
+        const keyword = req.query?.keyword || '';
+        const limit = req.query?.limit || 25;
+        const items = icd10Catalog.searchIcd10(keyword, limit);
+
+        res.json({
+            success: true,
+            total: items.length,
+            data: items
         });
     } catch (error) {
         next(error);

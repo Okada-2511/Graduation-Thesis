@@ -1368,6 +1368,30 @@
         },
 
         /**
+         * Tra cứu danh mục mã bệnh chuẩn ICD-10 (/api/catalogs/icd10)
+         * @param {Object} [filters={}] Bộ lọc ({ keyword, limit })
+         * @returns {Promise<Object>}
+         */
+        async getIcd10Codes(filters = {}) {
+            try {
+                const params = new URLSearchParams();
+                if (filters.keyword) params.set('keyword', filters.keyword);
+                if (filters.limit) params.set('limit', String(filters.limit));
+                const qs = params.toString() ? `?${params.toString()}` : '';
+
+                const res = await this.request(`/api/catalogs/icd10${qs}`, { method: 'GET' });
+                const list = Array.isArray(res.data) ? res.data : [];
+                return {
+                    success: true,
+                    total: list.length,
+                    data: list
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
          * Tra cứu danh mục hợp đồng bảo hiểm tham chiếu (/api/catalogs/policies)
          * @param {Object} [filters={}] Bộ lọc ({ customerId, keyword })
          * @returns {Promise<Object>}

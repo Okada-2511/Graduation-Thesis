@@ -765,11 +765,6 @@
             const elApprovedAmt = document.getElementById('kpi-approved-amount');
 
             if (elTotalClaims) elTotalClaims.textContent = totalClaims.toLocaleString('vi-VN');
-            const navClaimsCountEl = document.getElementById('nav-claims-count');
-            if (navClaimsCountEl) {
-                navClaimsCountEl.textContent = String(totalClaims);
-                navClaimsCountEl.classList.toggle('hidden', totalClaims <= 0);
-            }
             if (elTotalAmt) elTotalAmt.textContent = formatCurrency(totalReqAmt);
             if (elPrevalOk) elPrevalOk.textContent = prevalOk.toLocaleString('vi-VN');
             if (elNeedInfo) elNeedInfo.textContent = needInfo.toLocaleString('vi-VN');
@@ -1012,14 +1007,6 @@
 
             const badgeEl = document.getElementById('claims-count-badge');
             if (badgeEl) badgeEl.textContent = String(claims.length);
-
-            if (!filters.status && !filters.keyword) {
-                const navClaimsCountEl = document.getElementById('nav-claims-count');
-                if (navClaimsCountEl) {
-                    navClaimsCountEl.textContent = String(claims.length);
-                    navClaimsCountEl.classList.toggle('hidden', claims.length <= 0);
-                }
-            }
 
             renderClaimsTable();
         } catch (error) {
@@ -3234,10 +3221,482 @@
     // ============================================================================
 
     /**
+     * Lưu trữ tham chiếu các thành phần Tìm kiếm & Chọn (Searchable Combobox) của form nộp hồ sơ mới
+     */
+    const NewClaimComboboxes = {
+        policy: null,
+        provider: null,
+        diagnosis: null,
+        lastAutoFilledDiagnosis: ''
+    };
+
+    /**
+     * Chuẩn hóa chuỗi tiếng Việt không dấu, chữ thường để hỗ trợ tìm kiếm linh hoạt
+     * @param {string} value Chuỗi đầu vào
+     * @returns {string}
+     */
+    function normalizeSearchText(value) {
+        return String(value || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/đ/g, 'd')
+            .replace(/Đ/g, 'D')
+            .toLowerCase()
+            .trim();
+    }
+
+    /**
+     * Khởi tạo thành phần Tìm kiếm & Chọn (Searchable Combobox) tái sử dụng
+     * @param {Object} config Cấu hình thành phần
+     * @returns {Object|null} Bộ điều khiển combobox
+     */
+    function createSearchableSelect(config) {
+        const rootEl = document.getElementById(config.rootId);
+        const hiddenInput = document.getElementById(config.hiddenId);
+        const searchInput = document.getElementById(config.inputId);
+        const clearBtn = document.getElementById(config.clearId);
+        const dropdownEl = document.getElementById(config.dropdownId);
+
+        if (!rootEl || !hiddenInput || !searchInput || !dropdownEl) {
+            return null;
+        }
+
+        let currentItems = [];
+        let activeIndex = -1;
+        let selectedItem = null;
+        let selectedLabel = '';
+        let debounceTimer = null;
+        let requestSeq = 0;
+
+        /**
+         * Cập nhật trạng thái hiển thị nút xóa và viền đã chọn
+         */
+        function syncVisualState() {
+            const hasValue = Boolean(hiddenInput.value);
+            const hasText = Boolean(searchInput.value.trim());
+            rootEl.classList.toggle('is-selected', hasValue);
+            if (hasValue) {
+                rootEl.classList.remove('is-invalid');
+            }
+            if (clearBtn) {
+                clearBtn.classList.toggle('hidden', !hasValue && !hasText);
+            }
+        }
+
+        /**
+         * Đóng danh sách gợi ý
+         */
+        function closeDropdown() {
+            dropdownEl.classList.add('hidden');
+            searchInput.setAttribute('aria-expanded', 'false');
+            activeIndex = -1;
+        }
+
+        /**
+         * Mở danh sách gợi ý
+         */
+        function openDropdown() {
+            dropdownEl.classList.remove('hidden');
+            searchInput.setAttribute('aria-expanded', 'true');
+        }
+
+        /**
+         * Highlight dòng đang chọn bằng bàn phím
+         */
+        function updateActiveOption() {
+            const optionEls = dropdownEl.querySelectorAll('.searchable-select-option');
+            optionEls.forEach((el, idx) => {
+                const isActive = idx === activeIndex;
+                el.classList.toggle('is-active', isActive);
+                if (isActive) {
+                    el.scrollIntoView({ block: 'nearest' });
+                }
+            });
+        }
+
+        /**
+         * Chọn một mục từ danh sách kết quả
+         * @param {Object} item Mục được chọn
+         */
+        function selectItem(item) {
+            if (!item) return;
+            selectedItem = item;
+            const val = String(config.getValue(item) || '').trim();
+            const label = String(config.getDisplayLabel(item) || '').trim();
+            selectedLabel = label;
+            hiddenInput.value = val;
+            searchInput.value = label;
+            syncVisualState();
+            closeDropdown();
+            if (typeof config.onSelect === 'function') {
+                config.onSelect(item);
+            }
+        }
+
+        /**
+         * Xóa lựa chọn hiện tại
+         * @param {Object} [opts={}] ({ focus: boolean, silent: boolean })
+         */
+        function clearSelection(opts = {}) {
+            selectedItem = null;
+            selectedLabel = '';
+            hiddenInput.value = '';
+            searchInput.value = '';
+            rootEl.classList.remove('is-invalid');
+            syncVisualState();
+            closeDropdown();
+            if (!opts.silent && typeof config.onClear === 'function') {
+                config.onClear();
+            }
+            if (opts.focus) {
+                searchInput.focus();
+            }
+        }
+
+        /**
+         * Kết xuất danh sách gợi ý trong dropdown
+         * @param {Array<Object>} items Danh sách mục
+         * @param {string} keyword Từ khóa đang tìm
+         */
+        function renderDropdown(items, keyword) {
+            currentItems = Array.isArray(items) ? items : [];
+            activeIndex = currentItems.length > 0 ? 0 : -1;
+
+            if (currentItems.length === 0) {
+                const emptyText = keyword
+                    ? config.emptyText || 'Không tìm thấy kết quả phù hợp.'
+                    : config.hintText || 'Nhập từ khóa để tìm kiếm...';
+                dropdownEl.innerHTML = `<div class="searchable-select-empty">${escapeHtml(emptyText)}</div>`;
+                openDropdown();
+                return;
+            }
+
+            const chosenVal = hiddenInput.value;
+            const hintHtml = !keyword && config.hintText
+                ? `<div class="searchable-select-hint">${escapeHtml(config.hintText)}</div>`
+                : '';
+
+            dropdownEl.innerHTML =
+                hintHtml +
+                currentItems
+                    .map((item, idx) => {
+                        const val = String(config.getValue(item) || '').trim();
+                        const isChosen = Boolean(chosenVal && val === chosenVal);
+                        const activeClass = idx === activeIndex ? 'is-active' : '';
+                        const chosenClass = isChosen ? 'is-chosen' : '';
+                        return `
+                            <button type="button"
+                                class="searchable-select-option ${activeClass} ${chosenClass}"
+                                role="option"
+                                aria-selected="${isChosen ? 'true' : 'false'}"
+                                data-option-index="${idx}">
+                                ${config.renderOption(item)}
+                            </button>
+                        `;
+                    })
+                    .join('');
+
+            openDropdown();
+        }
+
+        /**
+         * Thực thi tìm kiếm dữ liệu (hỗ trợ cả đồng bộ và bất đồng bộ)
+         * @param {string} keyword Từ khóa tìm kiếm
+         */
+        async function executeSearch(keyword) {
+            const seq = ++requestSeq;
+            try {
+                dropdownEl.innerHTML = '<div class="searchable-select-empty">Đang tìm kiếm...</div>';
+                openDropdown();
+
+                const results = await config.searchItems(keyword);
+                if (seq !== requestSeq) return; // Bỏ qua kết quả cũ nếu người dùng đã gõ tiếp
+                renderDropdown(results, keyword);
+            } catch (error) {
+                if (seq !== requestSeq) return;
+                console.error(`[SearchableSelect:${config.rootId}] Lỗi tìm kiếm:`, error.message);
+                dropdownEl.innerHTML =
+                    '<div class="searchable-select-empty">Không thể tải dữ liệu tìm kiếm. Vui lòng thử lại.</div>';
+                openDropdown();
+            }
+        }
+
+        /**
+         * Kích hoạt tìm kiếm có debounce
+         * @param {string} keyword Từ khóa
+         * @param {boolean} [immediate=false] Chạy ngay không chờ debounce
+         */
+        function triggerSearch(keyword, immediate = false) {
+            if (debounceTimer) {
+                window.clearTimeout(debounceTimer);
+                debounceTimer = null;
+            }
+            if (immediate) {
+                executeSearch(keyword);
+                return;
+            }
+            const delay = typeof config.debounceMs === 'number' ? config.debounceMs : 200;
+            debounceTimer = window.setTimeout(() => {
+                executeSearch(keyword);
+            }, delay);
+        }
+
+        // Gõ tìm kiếm
+        searchInput.addEventListener('input', () => {
+            const currentText = searchInput.value;
+            if (selectedItem && currentText !== selectedLabel) {
+                selectedItem = null;
+                selectedLabel = '';
+                hiddenInput.value = '';
+                if (typeof config.onClear === 'function') {
+                    config.onClear();
+                }
+            }
+            syncVisualState();
+            triggerSearch(currentText.trim(), false);
+        });
+
+        // Focus mở gợi ý tìm kiếm
+        searchInput.addEventListener('focus', () => {
+            const kw = hiddenInput.value ? '' : searchInput.value.trim();
+            triggerSearch(kw, true);
+        });
+
+        // Điều hướng bàn phím
+        searchInput.addEventListener('keydown', (e) => {
+            const isOpen = !dropdownEl.classList.contains('hidden');
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (!isOpen) {
+                    triggerSearch(hiddenInput.value ? '' : searchInput.value.trim(), true);
+                    return;
+                }
+                if (currentItems.length > 0) {
+                    activeIndex = (activeIndex + 1) % currentItems.length;
+                    updateActiveOption();
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!isOpen || currentItems.length === 0) return;
+                activeIndex = (activeIndex - 1 + currentItems.length) % currentItems.length;
+                updateActiveOption();
+            } else if (e.key === 'Enter') {
+                if (isOpen && activeIndex >= 0 && currentItems[activeIndex]) {
+                    e.preventDefault();
+                    selectItem(currentItems[activeIndex]);
+                }
+            } else if (e.key === 'Escape') {
+                if (isOpen) {
+                    e.preventDefault();
+                    closeDropdown();
+                }
+            }
+        });
+
+        // Click chọn mục trong dropdown (dùng mousedown để không bị blur trước khi chọn)
+        dropdownEl.addEventListener('mousedown', (e) => {
+            const optionBtn = e.target.closest('.searchable-select-option');
+            if (!optionBtn) return;
+            e.preventDefault();
+            const idx = Number(optionBtn.getAttribute('data-option-index'));
+            if (!Number.isNaN(idx) && currentItems[idx]) {
+                selectItem(currentItems[idx]);
+            }
+        });
+
+        // Nút xóa lựa chọn nhanh
+        if (clearBtn) {
+            clearBtn.addEventListener('click', () => {
+                clearSelection({ focus: true });
+                triggerSearch('', true);
+            });
+        }
+
+        // Click ra ngoài đóng dropdown
+        document.addEventListener('click', (e) => {
+            if (!rootEl.contains(e.target)) {
+                closeDropdown();
+            }
+        });
+
+        syncVisualState();
+
+        return {
+            selectItem,
+            clear: clearSelection,
+            getValue: () => hiddenInput.value.trim(),
+            getSelectedItem: () => selectedItem,
+            markInvalid: () => {
+                rootEl.classList.add('is-invalid');
+                searchInput.focus();
+                triggerSearch(searchInput.value.trim(), true);
+            },
+            clearInvalid: () => {
+                rootEl.classList.remove('is-invalid');
+            }
+        };
+    }
+
+    /**
+     * Khởi tạo 3 bộ Tìm kiếm & Chọn cho Biểu mẫu Nộp hồ sơ mới (Hợp đồng, Cơ sở y tế, Mã bệnh ICD-10)
+     */
+    function initNewClaimComboboxes() {
+        // 1. Combobox Hợp đồng
+        if (!NewClaimComboboxes.policy) {
+            NewClaimComboboxes.policy = createSearchableSelect({
+                rootId: 'claim-policy-combobox',
+                hiddenId: 'claim-policy-id',
+                inputId: 'claim-policy-search',
+                clearId: 'claim-policy-clear',
+                dropdownId: 'claim-policy-dropdown',
+                debounceMs: 180,
+                hintText: 'Gõ số hợp đồng, tên khách hàng, CCCD hoặc DNBH để tìm kiếm',
+                emptyText: 'Không tìm thấy hợp đồng bảo hiểm phù hợp.',
+                getValue: (p) => p.PolicyID,
+                getDisplayLabel: (p) => `${p.PolicyNumber || p.PolicyID} - ${p.CustomerName || ''}`.trim(),
+                renderOption: (p) => {
+                    const isEffective = String(p.PolicyStatus || '').toUpperCase() === 'EFFECTIVE';
+                    const statusLabel = isEffective ? 'Hiệu lực' : (p.PolicyStatus || 'Khác');
+                    const tagClass = isEffective ? 'tag-success' : 'tag-warning';
+                    const subParts = [p.InsurerName, p.IdentityNumber ? `CCCD: ${p.IdentityNumber}` : ''].filter(Boolean);
+                    return `
+                        <div class="searchable-select-option-head">
+                            <span class="searchable-select-option-title">${escapeHtml(p.PolicyNumber || p.PolicyID)} — ${escapeHtml(p.CustomerName || '')}</span>
+                            <span class="searchable-select-tag ${tagClass}">${escapeHtml(statusLabel)}</span>
+                        </div>
+                        <div class="searchable-select-option-sub">${escapeHtml(subParts.join(' • '))}</div>
+                    `;
+                },
+                searchItems: async (keyword) => {
+                    try {
+                        // Đảm bảo đã có dữ liệu hợp đồng trong AppState
+                        if (!Array.isArray(AppState.policies) || AppState.policies.length === 0) {
+                            const res = await window.PortalAPI.getPolicies();
+                            AppState.policies = res.data || [];
+                        }
+                        const kw = normalizeSearchText(keyword);
+                        if (!kw) {
+                            return AppState.policies.slice(0, 8);
+                        }
+                        const tokens = kw.split(/\s+/).filter(Boolean);
+                        const matched = AppState.policies.filter((p) => {
+                            const hay = normalizeSearchText(
+                                `${p.PolicyID || ''} ${p.PolicyNumber || ''} ${p.InsurerPolicyNumber || ''} ${p.CustomerName || ''} ${p.IdentityNumber || ''} ${p.InsurerName || ''}`
+                            );
+                            return tokens.every((tok) => hay.includes(tok));
+                        });
+                        return matched.slice(0, 12);
+                    } catch (error) {
+                        console.error('[PortalApp] Lỗi tìm kiếm hợp đồng:', error.message);
+                        throw error;
+                    }
+                }
+            });
+        }
+
+        // 2. Combobox Cơ sở y tế
+        if (!NewClaimComboboxes.provider) {
+            NewClaimComboboxes.provider = createSearchableSelect({
+                rootId: 'claim-provider-combobox',
+                hiddenId: 'claim-provider-id',
+                inputId: 'claim-provider-search',
+                clearId: 'claim-provider-clear',
+                dropdownId: 'claim-provider-dropdown',
+                debounceMs: 180,
+                hintText: 'Gõ tên bệnh viện, phòng khám hoặc địa chỉ để tìm kiếm',
+                emptyText: 'Không tìm thấy cơ sở y tế phù hợp.',
+                getValue: (pr) => pr.ProviderID,
+                getDisplayLabel: (pr) =>
+                    `${pr.ProviderName || pr.ProviderID} ${pr.IsCashlessNetwork ? '(Bảo lãnh viện phí)' : '(Thanh toán trả sau)'}`,
+                renderOption: (pr) => {
+                    const cashlessText = pr.IsCashlessNetwork ? 'Bảo lãnh VP' : 'Trả sau';
+                    const tagClass = pr.IsCashlessNetwork ? 'tag-teal' : '';
+                    const subParts = [pr.ProviderType, pr.Address].filter(Boolean);
+                    return `
+                        <div class="searchable-select-option-head">
+                            <span class="searchable-select-option-title">${escapeHtml(pr.ProviderName || pr.ProviderID)}</span>
+                            <span class="searchable-select-tag ${tagClass}">${escapeHtml(cashlessText)}</span>
+                        </div>
+                        <div class="searchable-select-option-sub">${escapeHtml(subParts.join(' • '))}</div>
+                    `;
+                },
+                searchItems: async (keyword) => {
+                    try {
+                        if (!Array.isArray(AppState.providers) || AppState.providers.length === 0) {
+                            const res = await window.PortalAPI.getProviders();
+                            AppState.providers = res.data || [];
+                        }
+                        const kw = normalizeSearchText(keyword);
+                        if (!kw) {
+                            return AppState.providers.slice(0, 8);
+                        }
+                        const tokens = kw.split(/\s+/).filter(Boolean);
+                        const matched = AppState.providers.filter((pr) => {
+                            const hay = normalizeSearchText(
+                                `${pr.ProviderID || ''} ${pr.ProviderName || ''} ${pr.ProviderType || ''} ${pr.Address || ''} ${pr.Phone || ''}`
+                            );
+                            return tokens.every((tok) => hay.includes(tok));
+                        });
+                        return matched.slice(0, 12);
+                    } catch (error) {
+                        console.error('[PortalApp] Lỗi tìm kiếm cơ sở y tế:', error.message);
+                        throw error;
+                    }
+                }
+            });
+        }
+
+        // 3. Combobox Mã bệnh (ICD-10) quy định sẵn
+        if (!NewClaimComboboxes.diagnosis) {
+            NewClaimComboboxes.diagnosis = createSearchableSelect({
+                rootId: 'claim-diagnosis-combobox',
+                hiddenId: 'claim-diagnosis-code',
+                inputId: 'claim-diagnosis-search',
+                clearId: 'claim-diagnosis-clear',
+                dropdownId: 'claim-diagnosis-dropdown',
+                debounceMs: 200,
+                hintText: 'Gõ mã ICD-10 (VD: K29.7, J06.9) hoặc tên bệnh để tra cứu',
+                emptyText: 'Không tìm thấy mã bệnh ICD-10 phù hợp trong danh mục quy định.',
+                getValue: (item) => item.code,
+                getDisplayLabel: (item) => `${item.code} - ${item.name}`,
+                renderOption: (item) => `
+                    <div class="searchable-select-option-head">
+                        <span class="searchable-select-option-title">${escapeHtml(item.name)}</span>
+                        <span class="searchable-select-tag tag-primary">${escapeHtml(item.code)}</span>
+                    </div>
+                    <div class="searchable-select-option-sub">Nhóm bệnh: ${escapeHtml(item.group || 'Chung')}</div>
+                `,
+                searchItems: async (keyword) => {
+                    try {
+                        const res = await window.PortalAPI.getIcd10Codes({ keyword, limit: 15 });
+                        return res.data || [];
+                    } catch (error) {
+                        console.error('[PortalApp] Lỗi tra cứu mã bệnh ICD-10:', error.message);
+                        throw error;
+                    }
+                },
+                onSelect: (item) => {
+                    // Tự động gợi ý điền ô Chẩn đoán nếu đang trống hoặc đang giữ gợi ý cũ (vẫn cho phép người dùng sửa tự do)
+                    const descInput = document.getElementById('claim-diagnosis-desc');
+                    if (descInput && item && item.name) {
+                        const currentDesc = descInput.value.trim();
+                        if (!currentDesc || currentDesc === NewClaimComboboxes.lastAutoFilledDiagnosis) {
+                            descInput.value = item.name;
+                            NewClaimComboboxes.lastAutoFilledDiagnosis = item.name;
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    /**
      * Chuẩn bị dữ liệu danh mục Hợp đồng, Cơ sở y tế và ngày mặc định cho Form nộp hồ sơ mới
      */
     async function prepareNewClaimForm() {
         try {
+            initNewClaimComboboxes();
+
             const [polRes, provRes] = await Promise.all([
                 window.PortalAPI.getPolicies(),
                 window.PortalAPI.getProviders()
@@ -3245,32 +3704,6 @@
 
             AppState.policies = polRes.data || [];
             AppState.providers = provRes.data || [];
-
-            const policySelect = document.getElementById('claim-policy-id');
-            if (policySelect && AppState.policies.length > 0) {
-                policySelect.innerHTML = AppState.policies
-                    .map(
-                        (p) => `
-                        <option value="${escapeHtml(p.PolicyID)}">
-                            ${escapeHtml(p.PolicyNumber)} - ${escapeHtml(p.CustomerName)} (${escapeHtml(p.InsurerName)})
-                        </option>
-                    `
-                    )
-                    .join('');
-            }
-
-            const providerSelect = document.getElementById('claim-provider-id');
-            if (providerSelect && AppState.providers.length > 0) {
-                providerSelect.innerHTML = AppState.providers
-                    .map(
-                        (pr) => `
-                        <option value="${escapeHtml(pr.ProviderID)}">
-                            ${escapeHtml(pr.ProviderName)} ${pr.IsCashlessNetwork ? '(Bảo lãnh viện phí)' : '(Thanh toán trả sau)'}
-                        </option>
-                    `
-                    )
-                    .join('');
-            }
 
             // Đặt ngày mặc định là hôm nay nếu chưa có
             const today = new Date().toISOString().slice(0, 10);
@@ -3367,8 +3800,8 @@
     async function handleCreateNewClaim(event) {
         event.preventDefault();
         try {
-            const policyId = document.getElementById('claim-policy-id')?.value || 'POL001';
-            const providerId = document.getElementById('claim-provider-id')?.value || 'HCP001';
+            const policyId = document.getElementById('claim-policy-id')?.value.trim() || '';
+            const providerId = document.getElementById('claim-provider-id')?.value.trim() || '';
             const claimType = document.getElementById('claim-type')?.value || 'OUTPATIENT';
             const diagnosisCode = document.getElementById('claim-diagnosis-code')?.value.trim() || '';
             const diagnosisDescription = document.getElementById('claim-diagnosis-desc')?.value.trim() || '';
@@ -3377,8 +3810,29 @@
             const dischargeDate = document.getElementById('claim-discharge-date')?.value || '';
             const description = document.getElementById('claim-description')?.value.trim() || '';
 
-            if (!diagnosisCode || !incidentDate) {
-                showToast('Vui lòng nhập đầy đủ Mã bệnh ICD-10 và Ngày khám/sự kiện.', 'warning');
+            if (!policyId) {
+                showToast('Vui lòng tìm kiếm và chọn một Hợp đồng bảo hiểm từ danh sách.', 'warning');
+                NewClaimComboboxes.policy?.markInvalid();
+                return;
+            }
+            if (!providerId) {
+                showToast('Vui lòng tìm kiếm và chọn một Cơ sở y tế từ danh sách.', 'warning');
+                NewClaimComboboxes.provider?.markInvalid();
+                return;
+            }
+            if (!diagnosisCode) {
+                showToast('Vui lòng tìm kiếm và chọn Mã bệnh (ICD-10) từ danh mục quy định sẵn.', 'warning');
+                NewClaimComboboxes.diagnosis?.markInvalid();
+                return;
+            }
+            if (!diagnosisDescription) {
+                showToast('Vui lòng nhập nội dung Chẩn đoán y khoa.', 'warning');
+                document.getElementById('claim-diagnosis-desc')?.focus();
+                return;
+            }
+            if (!incidentDate) {
+                showToast('Vui lòng chọn Ngày khám / xảy ra sự kiện bảo hiểm.', 'warning');
+                document.getElementById('claim-incident-date')?.focus();
                 return;
             }
 
@@ -3444,6 +3898,14 @@
             }
 
             showToast(res.message || 'Nộp hồ sơ bồi thường mới thành công!', 'success');
+
+            // Đặt lại lựa chọn tìm kiếm để lần nộp tiếp theo luôn sạch sẽ
+            NewClaimComboboxes.policy?.clear({ silent: true });
+            NewClaimComboboxes.provider?.clear({ silent: true });
+            NewClaimComboboxes.diagnosis?.clear({ silent: true });
+            NewClaimComboboxes.lastAutoFilledDiagnosis = '';
+            const descElAfterSubmit = document.getElementById('claim-diagnosis-desc');
+            if (descElAfterSubmit) descElAfterSubmit.value = '';
 
             // Chuyển sang phân hệ Quản lý Hồ sơ và mở ngay Modal chi tiết hồ sơ vừa tạo
             await switchTab('tab-claims');
@@ -6186,7 +6648,7 @@
                 });
             });
 
-            // Nút thu gọn / mở rộng Sidebar (góc trái Header & trong Sidebar)
+            // Nút thu gọn / mở rộng Sidebar (góc trái Header)
             const toggleSidebar = () => {
                 try {
                     const sb = document.getElementById('app-sidebar');
@@ -6203,7 +6665,6 @@
             };
 
             document.getElementById('btn-toggle-sidebar')?.addEventListener('click', toggleSidebar);
-            document.getElementById('btn-collapse-sidebar')?.addEventListener('click', toggleSidebar);
 
             // 2. Nút Làm mới dữ liệu & Chuyển nhanh tài khoản trên Header
             const refreshBtn = document.getElementById('btn-refresh-data');
@@ -6590,7 +7051,18 @@
 
             document.getElementById('new-claim-form')?.addEventListener('submit', handleCreateNewClaim);
             document.getElementById('btn-reset-new-claim')?.addEventListener('click', () => {
-                window.setTimeout(() => recalculateNewClaimTotal(), 50);
+                NewClaimComboboxes.policy?.clear({ silent: true });
+                NewClaimComboboxes.provider?.clear({ silent: true });
+                NewClaimComboboxes.diagnosis?.clear({ silent: true });
+                NewClaimComboboxes.lastAutoFilledDiagnosis = '';
+                window.setTimeout(() => {
+                    const today = new Date().toISOString().slice(0, 10);
+                    const incidentDateInput = document.getElementById('claim-incident-date');
+                    const admissionDateInput = document.getElementById('claim-admission-date');
+                    if (incidentDateInput && !incidentDateInput.value) incidentDateInput.value = today;
+                    if (admissionDateInput && !admissionDateInput.value) admissionDateInput.value = today;
+                    recalculateNewClaimTotal();
+                }, 50);
             });
 
             // 8. Phân hệ Danh mục Hệ thống (Sub-tabs & Bộ lọc)
