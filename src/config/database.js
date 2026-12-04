@@ -13,7 +13,7 @@ const pool = new Pool({
     port: parseInt(process.env.DB_PORT || '5432', 10),
     user: process.env.DB_USER || 'postgres',
     password: process.env.DB_PASSWORD || 'postgres',
-    database: process.env.DB_NAME || 'claims_db',
+    database: process.env.DB_NAME || 'Insurance_VI',
     max: 20, // Số lượng kết nối tối đa trong pool
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,

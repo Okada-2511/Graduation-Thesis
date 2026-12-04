@@ -2,7 +2,7 @@ const { query, pool } = require('./src/config/database');
 //truy vấn hồ sơ bồi thường
 async function main() {
     try {
-        const result = await query('SELECT * FROM Claim');
+        const result = await query('SELECT * FROM YeuCauBoiThuong');
         console.log(result.rows);
     } catch (error) {
         console.error('Lỗi:', error.message);
@@ -13,8 +13,8 @@ async function main() {
 
 async function customer_query() {
     try {
-        const result = await query('select * from customer')
-        console.log(result.rows)
+        const result = await query('SELECT * FROM KhachHang');
+        console.log(result.rows);
     }
     catch (error) {
         console.error('Lỗi:', error.message);
@@ -28,18 +28,17 @@ async function customer_query() {
 async function login() {
     try {
         const result = await query(`
-                select 
-                    a.account_id,a.Username, a.Password, a.Email, a.role_id,
-                    a.employee_id,a.AccountStatus, a.CreatedAt, a.LastLogin, 
-                    r.RoleName, r.RoleDescription,
-                    coalesce(e.FullName,a.UserName) as FullName,
-                    e.Phone
-                from
-                account a 
-                    left join role r on a.role_id = r.role_id
-                left join employee e on a.employee_id = e.employee_id
-                `)
-        console.log(result.rows)
+                SELECT 
+                    a.MaTaiKhoan, a.TenDangNhap, a.MatKhau, a.Email, a.MaVaiTro,
+                    a.MaNV, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi, 
+                    r.TenVaiTro, r.MoTaVaiTro,
+                    COALESCE(e.TenNV, a.TenDangNhap) AS FullName,
+                    e.SoDienThoai
+                FROM TaiKhoan a 
+                LEFT JOIN VaiTro r ON a.MaVaiTro = r.MaVaiTro
+                LEFT JOIN NhanVien e ON a.MaNV = e.MaNV
+                `);
+        console.log(result.rows);
     }
     catch (error) {
         console.log('Lỗi:', error.message);

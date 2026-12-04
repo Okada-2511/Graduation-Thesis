@@ -75,9 +75,9 @@ function formatIsoDate(rawDate) {
 async function listCustomers(keyword = '') {
     try {
         let sql = `
-            SELECT customer_id, fullname, dateofbirth, phone, email, address,
-                   identitynumber, consentat, consentversion
-            FROM customer
+            SELECT MaKH, TenKH, NgaySinh, SoDienThoai, Email, DiaChi,
+                   SoCCCD, ThoiGianDongY, PhienBanDongY
+            FROM KhachHang
             WHERE 1=1
         `;
         const params = [];
@@ -85,25 +85,25 @@ async function listCustomers(keyword = '') {
         if (cleanKw) {
             params.push(`%${cleanKw}%`);
             sql += ` AND (
-                customer_id ILIKE $${params.length}
-                OR fullname ILIKE $${params.length}
-                OR identitynumber ILIKE $${params.length}
-                OR phone ILIKE $${params.length}
-                OR email ILIKE $${params.length}
+                MaKH ILIKE $${params.length}
+                OR TenKH ILIKE $${params.length}
+                OR SoCCCD ILIKE $${params.length}
+                OR SoDienThoai ILIKE $${params.length}
+                OR Email ILIKE $${params.length}
             )`;
         }
-        sql += ` ORDER BY fullname ASC, customer_id ASC LIMIT 300;`;
+        sql += ` ORDER BY TenKH ASC, MaKH ASC LIMIT 300;`;
         const res = await db.query(sql, params);
         return res.rows.map((r) => ({
-            customer_id: String(r.customer_id || '').trim(),
-            FullName: r.fullname || '',
-            DateOfBirth: formatIsoDate(r.dateofbirth),
-            Phone: r.phone || '',
+            customer_id: String(r.makh || r.customer_id || '').trim(),
+            FullName: r.tenkh || r.fullname || '',
+            DateOfBirth: formatIsoDate(r.ngaysinh || r.dateofbirth),
+            Phone: r.sodienthoai || r.phone || '',
             Email: r.email || '',
-            Address: r.address || '',
-            IdentityNumber: r.identitynumber || '',
-            ConsentAt: r.consentat || null,
-            ConsentVersion: r.consentversion || null
+            Address: r.diachi || r.address || '',
+            IdentityNumber: r.socccd || r.identitynumber || '',
+            ConsentAt: r.thoigiandongy || r.consentat || null,
+            ConsentVersion: r.phienbandongy || r.consentversion || null
         }));
     } catch (error) {
         console.error('Lỗi trong listCustomers:', error.message);
@@ -136,7 +136,7 @@ async function upsertCustomerInTx(client, input = {}) {
         // Trường hợp 1: Có truyền customer_id cụ thể -> kiểm tra tồn tại và cập nhật các trường được cung cấp
         if (customerId) {
             const existById = await client.query(
-                `SELECT customer_id FROM customer WHERE customer_id = $1 LIMIT 1;`,
+                `SELECT MaKH FROM KhachHang WHERE MaKH = $1 LIMIT 1;`,
                 [customerId]
             );
             if (existById.rowCount > 0) {
@@ -145,16 +145,16 @@ async function upsertCustomerInTx(client, input = {}) {
                 );
                 if (hasAnyField) {
                     await client.query(
-                        `UPDATE customer
-                         SET fullname = COALESCE(NULLIF($1, ''), fullname),
-                             dateofbirth = COALESCE($2::date, dateofbirth),
-                             phone = COALESCE(NULLIF($3, ''), phone),
-                             email = COALESCE(NULLIF($4, ''), email),
-                             address = COALESCE(NULLIF($5, ''), address),
-                             identitynumber = COALESCE(NULLIF($6, ''), identitynumber),
-                             consentversion = COALESCE(NULLIF($7, ''), consentversion),
-                             consentat = COALESCE(consentat, CURRENT_TIMESTAMP)
-                         WHERE customer_id = $8;`,
+                        `UPDATE KhachHang
+                         SET TenKH = COALESCE(NULLIF($1, ''), TenKH),
+                             NgaySinh = COALESCE($2::date, NgaySinh),
+                             SoDienThoai = COALESCE(NULLIF($3, ''), SoDienThoai),
+                             Email = COALESCE(NULLIF($4, ''), Email),
+                             DiaChi = COALESCE(NULLIF($5, ''), DiaChi),
+                             SoCCCD = COALESCE(NULLIF($6, ''), SoCCCD),
+                             PhienBanDongY = COALESCE(NULLIF($7, ''), PhienBanDongY),
+                             ThoiGianDongY = COALESCE(ThoiGianDongY, CURRENT_TIMESTAMP)
+                         WHERE MaKH = $8;`,
                         [fullName, rawDob, rawPhone, rawEmail, rawAddress, identityNumber, consentVersion, customerId]
                     );
                 }
@@ -169,34 +169,34 @@ async function upsertCustomerInTx(client, input = {}) {
             throw createHttpError('Số CCCD / Định danh khách hàng là bắt buộc.', 400);
         }
 
-        // Trường hợp 2: Tìm theo CCCD (IdentityNumber) để tránh tạo trùng khách hàng
+        // Trường hợp 2: Tìm theo CCCD (SoCCCD) để tránh tạo trùng khách hàng
         const existByIdNo = await client.query(
-            `SELECT customer_id FROM customer WHERE TRIM(identitynumber) = TRIM($1) LIMIT 1;`,
+            `SELECT MaKH FROM KhachHang WHERE TRIM(SoCCCD) = TRIM($1) LIMIT 1;`,
             [identityNumber]
         );
         if (existByIdNo.rowCount > 0) {
-            const existingCustId = String(existByIdNo.rows[0].customer_id).trim();
+            const existingCustId = String(existByIdNo.rows[0].makh || existByIdNo.rows[0].customer_id || '').trim();
             await client.query(
-                `UPDATE customer
-                 SET fullname = $1,
-                     dateofbirth = $2::date,
-                     phone = $3,
-                     email = $4,
-                     address = $5,
-                     consentversion = $6,
-                     consentat = COALESCE(consentat, CURRENT_TIMESTAMP)
-                 WHERE customer_id = $7;`,
+                `UPDATE KhachHang
+                 SET TenKH = $1,
+                     NgaySinh = $2::date,
+                     SoDienThoai = $3,
+                     Email = $4,
+                     DiaChi = $5,
+                     PhienBanDongY = $6,
+                     ThoiGianDongY = COALESCE(ThoiGianDongY, CURRENT_TIMESTAMP)
+                 WHERE MaKH = $7;`,
                 [fullName, dob, phone, email, address, consentVersion, existingCustId]
             );
             return existingCustId;
         }
 
-        // Trường hợp 3: Sinh mã CUSxxx mới và thêm bản ghi customer
-        const newCustomerId = await generateNextCode(client, 'customer', 'customer_id', 'CUS');
+        // Trường hợp 3: Sinh mã CUSxxx mới và thêm bản ghi KhachHang
+        const newCustomerId = await generateNextCode(client, 'KhachHang', 'MaKH', 'CUS');
         await client.query(
-            `INSERT INTO customer (
-                customer_id, fullname, dateofbirth, phone, email,
-                address, identitynumber, consentat, consentversion
+            `INSERT INTO KhachHang (
+                MaKH, TenKH, NgaySinh, SoDienThoai, Email,
+                DiaChi, SoCCCD, ThoiGianDongY, PhienBanDongY
             ) VALUES ($1, $2, $3::date, $4, $5, $6, $7, CURRENT_TIMESTAMP, $8);`,
             [newCustomerId, fullName, dob, phone, email, address, identityNumber, consentVersion]
         );
@@ -218,13 +218,13 @@ async function upsertCustomerInTx(client, input = {}) {
  */
 function normalizeProviderRow(r) {
     return {
-        ProviderID: String(r.provider_id || r.providerid || r.ProviderID || '').trim(),
-        ProviderName: r.providername || r.ProviderName || '',
-        ProviderType: r.providertype || r.ProviderType || '',
-        Address: r.address || r.Address || '',
-        Phone: r.phone || r.Phone || '',
-        IsCashlessNetwork: Boolean(r.iscashlessnetwork ?? r.IsCashlessNetwork),
-        ProviderStatus: String(r.providerstatus || r.ProviderStatus || 'ACTIVE').trim().toUpperCase()
+        ProviderID: String(r.macsyt || r.provider_id || r.providerid || r.ProviderID || '').trim(),
+        ProviderName: r.tencsyt || r.providername || r.ProviderName || '',
+        ProviderType: r.loaicsyt || r.providertype || r.ProviderType || '',
+        Address: r.diachi || r.address || r.Address || '',
+        Phone: r.sodienthoai || r.phone || r.Phone || '',
+        IsCashlessNetwork: Boolean(r.thuocmangluoibaolanh ?? r.iscashlessnetwork ?? r.IsCashlessNetwork),
+        ProviderStatus: String(r.trangthaicsyt || r.providerstatus || r.ProviderStatus || 'ACTIVE').trim().toUpperCase()
     };
 }
 
@@ -236,29 +236,29 @@ function normalizeProviderRow(r) {
 async function listProviders(filters = {}) {
     try {
         const { isCashless, status, keyword } = filters || {};
-        let sql = `SELECT * FROM HealthcareProvider WHERE 1=1`;
+        let sql = `SELECT * FROM CoSoYTe WHERE 1=1`;
         const params = [];
 
         if (isCashless !== undefined && isCashless !== '' && isCashless !== null) {
             params.push(String(isCashless) === 'true' || isCashless === true);
-            sql += ` AND IsCashlessNetwork = $${params.length}`;
+            sql += ` AND ThuocMangLuoiBaoLanh = $${params.length}`;
         }
         if (status && String(status).toUpperCase() !== 'ALL') {
             params.push(String(status).trim().toUpperCase());
-            sql += ` AND UPPER(ProviderStatus) = $${params.length}`;
+            sql += ` AND UPPER(TrangThaiCSYT) = $${params.length}`;
         }
         if (keyword) {
             params.push(`%${String(keyword).trim()}%`);
             sql += ` AND (
-                ProviderName ILIKE $${params.length}
-                OR Address ILIKE $${params.length}
-                OR ProviderType ILIKE $${params.length}
-                OR Phone ILIKE $${params.length}
-                OR provider_id ILIKE $${params.length}
+                TenCSYT ILIKE $${params.length}
+                OR DiaChi ILIKE $${params.length}
+                OR LoaiCSYT ILIKE $${params.length}
+                OR SoDienThoai ILIKE $${params.length}
+                OR MaCSYT ILIKE $${params.length}
             )`;
         }
 
-        sql += ` ORDER BY ProviderName ASC, provider_id ASC;`;
+        sql += ` ORDER BY TenCSYT ASC, MaCSYT ASC;`;
         const result = await db.query(sql, params);
         return result.rows.map(normalizeProviderRow);
     } catch (error) {
@@ -293,17 +293,17 @@ async function createProvider(payload = {}) {
         await client.query('BEGIN');
 
         const dupCheck = await client.query(
-            `SELECT provider_id FROM HealthcareProvider WHERE LOWER(TRIM(ProviderName)) = LOWER(TRIM($1)) LIMIT 1;`,
+            `SELECT MaCSYT FROM CoSoYTe WHERE LOWER(TRIM(TenCSYT)) = LOWER(TRIM($1)) LIMIT 1;`,
             [providerName]
         );
         if (dupCheck.rowCount > 0) {
-            throw createHttpError(`Cơ sở y tế "${providerName}" đã tồn tại (${dupCheck.rows[0].provider_id.trim()}).`, 409);
+            throw createHttpError(`Cơ sở y tế "${providerName}" đã tồn tại (${String(dupCheck.rows[0].macsyt || '').trim()}).`, 409);
         }
 
-        const newId = await generateNextCode(client, 'HealthcareProvider', 'provider_id', 'HCP');
+        const newId = await generateNextCode(client, 'CoSoYTe', 'MaCSYT', 'HCP');
         const insertRes = await client.query(
-            `INSERT INTO HealthcareProvider (
-                provider_id, ProviderName, ProviderType, Address, Phone, IsCashlessNetwork, ProviderStatus
+            `INSERT INTO CoSoYTe (
+                MaCSYT, TenCSYT, LoaiCSYT, DiaChi, SoDienThoai, ThuocMangLuoiBaoLanh, TrangThaiCSYT
             ) VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING *;`,
             [newId, providerName, providerType, address, phone, isCashless, providerStatus]
@@ -339,7 +339,7 @@ async function updateProvider(providerId, payload = {}) {
             throw createHttpError('Thiếu mã cơ sở y tế cần cập nhật.', 400);
         }
 
-        const existRes = await db.query(`SELECT * FROM HealthcareProvider WHERE provider_id = $1 LIMIT 1;`, [cleanId]);
+        const existRes = await db.query(`SELECT * FROM CoSoYTe WHERE MaCSYT = $1 LIMIT 1;`, [cleanId]);
         if (existRes.rowCount === 0) {
             throw createHttpError(`Không tìm thấy cơ sở y tế với mã ${cleanId}.`, 404);
         }
@@ -367,14 +367,14 @@ async function updateProvider(providerId, payload = {}) {
         }
 
         const updRes = await db.query(
-            `UPDATE HealthcareProvider
-             SET ProviderName = $1,
-                 ProviderType = $2,
-                 Address = $3,
-                 Phone = $4,
-                 IsCashlessNetwork = $5,
-                 ProviderStatus = $6
-             WHERE provider_id = $7
+            `UPDATE CoSoYTe
+             SET TenCSYT = $1,
+                 LoaiCSYT = $2,
+                 DiaChi = $3,
+                 SoDienThoai = $4,
+                 ThuocMangLuoiBaoLanh = $5,
+                 TrangThaiCSYT = $6
+             WHERE MaCSYT = $7
              RETURNING *;`,
             [providerName, providerType, address, phone, isCashless, providerStatus, cleanId]
         );
@@ -451,41 +451,41 @@ async function importProvidersFromBuffer(buffer, originalName, mimeType) {
                       ? 'INACTIVE'
                       : 'ACTIVE';
 
-                // Tìm bản ghi đã tồn tại theo ProviderID hoặc Tên CSYT
+                // Tìm bản ghi đã tồn tại theo MaCSYT hoặc TenCSYT
                 let existingId = null;
                 if (inputId) {
                     const byId = await client.query(
-                        `SELECT provider_id FROM HealthcareProvider WHERE TRIM(provider_id) = TRIM($1) LIMIT 1;`,
+                        `SELECT MaCSYT FROM CoSoYTe WHERE TRIM(MaCSYT) = TRIM($1) LIMIT 1;`,
                         [inputId]
                     );
-                    if (byId.rowCount > 0) existingId = String(byId.rows[0].provider_id).trim();
+                    if (byId.rowCount > 0) existingId = String(byId.rows[0].macsyt || '').trim();
                 }
                 if (!existingId) {
                     const byName = await client.query(
-                        `SELECT provider_id FROM HealthcareProvider WHERE LOWER(TRIM(ProviderName)) = LOWER(TRIM($1)) LIMIT 1;`,
+                        `SELECT MaCSYT FROM CoSoYTe WHERE LOWER(TRIM(TenCSYT)) = LOWER(TRIM($1)) LIMIT 1;`,
                         [providerName]
                     );
-                    if (byName.rowCount > 0) existingId = String(byName.rows[0].provider_id).trim();
+                    if (byName.rowCount > 0) existingId = String(byName.rows[0].macsyt || '').trim();
                 }
 
                 if (existingId) {
                     await client.query(
-                        `UPDATE HealthcareProvider
-                         SET ProviderName = $1,
-                             ProviderType = $2,
-                             Address = $3,
-                             Phone = $4,
-                             IsCashlessNetwork = $5,
-                             ProviderStatus = $6
-                         WHERE provider_id = $7;`,
+                        `UPDATE CoSoYTe
+                         SET TenCSYT = $1,
+                             LoaiCSYT = $2,
+                             DiaChi = $3,
+                             SoDienThoai = $4,
+                             ThuocMangLuoiBaoLanh = $5,
+                             TrangThaiCSYT = $6
+                         WHERE MaCSYT = $7;`,
                         [providerName, providerType, address, phone, isCashless, normalizedStatus, existingId]
                     );
                     updatedCount += 1;
                 } else {
-                    const newId = await generateNextCode(client, 'HealthcareProvider', 'provider_id', 'HCP');
+                    const newId = await generateNextCode(client, 'CoSoYTe', 'MaCSYT', 'HCP');
                     await client.query(
-                        `INSERT INTO HealthcareProvider (
-                            provider_id, ProviderName, ProviderType, Address, Phone, IsCashlessNetwork, ProviderStatus
+                        `INSERT INTO CoSoYTe (
+                            MaCSYT, TenCSYT, LoaiCSYT, DiaChi, SoDienThoai, ThuocMangLuoiBaoLanh, TrangThaiCSYT
                         ) VALUES ($1, $2, $3, $4, $5, $6, $7);`,
                         [newId, providerName, providerType, address, phone, isCashless, normalizedStatus]
                     );
@@ -609,14 +609,14 @@ async function generateProviderTemplate(format = 'xlsx') {
  */
 function normalizeInsurerRow(r) {
     return {
-        InsurerID: String(r.insurer_id || r.insurerid || r.InsurerID || '').trim(),
-        InsurerCode: r.insurercode || r.InsurerCode || '',
-        InsurerName: r.insurername || r.InsurerName || '',
-        ApiBaseUrl: r.apibaseurl || r.ApiBaseUrl || '',
-        ApiVersion: r.apiversion || r.ApiVersion || 'v1',
-        AuthType: r.authtype || r.AuthType || 'API_KEY',
-        ContactEmail: r.contactemail || r.ContactEmail || '',
-        InsurerStatus: String(r.insurerstatus || r.InsurerStatus || 'ACTIVE').trim().toUpperCase()
+        InsurerID: String(r.manbh || r.insurer_id || r.insurerid || r.InsurerID || '').trim(),
+        InsurerCode: r.kyhieunbh || r.insurercode || r.InsurerCode || '',
+        InsurerName: r.tennbh || r.insurername || r.InsurerName || '',
+        ApiBaseUrl: r.duongdanapi || r.apibaseurl || r.ApiBaseUrl || '',
+        ApiVersion: r.phienbanapi || r.apiversion || r.ApiVersion || 'v1',
+        AuthType: r.loaixacthuc || r.authtype || r.AuthType || 'API_KEY',
+        ContactEmail: r.emaillienhe || r.contactemail || r.ContactEmail || '',
+        InsurerStatus: String(r.trangthainbh || r.insurerstatus || r.InsurerStatus || 'ACTIVE').trim().toUpperCase()
     };
 }
 
@@ -629,27 +629,27 @@ async function listInsurers(filters = {}) {
     try {
         const { keyword, status } = filters || {};
         let sql = `
-            SELECT insurer_id, InsurerCode, InsurerName, ApiBaseUrl, ApiVersion,
-                   AuthType, ContactEmail, InsurerStatus
-            FROM Insurer
+            SELECT MaNBH, KyHieuNBH, TenNBH, DuongDanAPI, PhienBanAPI,
+                   LoaiXacThuc, EmailLienHe, TrangThaiNBH
+            FROM NhaBaoHiem
             WHERE 1=1
         `;
         const params = [];
 
         if (status && String(status).toUpperCase() !== 'ALL') {
             params.push(String(status).trim().toUpperCase());
-            sql += ` AND UPPER(InsurerStatus) = $${params.length}`;
+            sql += ` AND UPPER(TrangThaiNBH) = $${params.length}`;
         }
         if (keyword) {
             params.push(`%${String(keyword).trim()}%`);
             sql += ` AND (
-                InsurerCode ILIKE $${params.length}
-                OR InsurerName ILIKE $${params.length}
-                OR COALESCE(ContactEmail, '') ILIKE $${params.length}
+                KyHieuNBH ILIKE $${params.length}
+                OR TenNBH ILIKE $${params.length}
+                OR COALESCE(EmailLienHe, '') ILIKE $${params.length}
             )`;
         }
 
-        sql += ` ORDER BY InsurerName ASC, insurer_id ASC;`;
+        sql += ` ORDER BY TenNBH ASC, MaNBH ASC;`;
         const res = await db.query(sql, params);
         return res.rows.map(normalizeInsurerRow);
     } catch (error) {
@@ -682,20 +682,20 @@ async function createInsurer(payload = {}) {
         await client.query('BEGIN');
 
         const dupCheck = await client.query(
-            `SELECT insurer_id FROM Insurer WHERE UPPER(TRIM(InsurerCode)) = $1 LIMIT 1;`,
+            `SELECT MaNBH FROM NhaBaoHiem WHERE UPPER(TRIM(KyHieuNBH)) = $1 LIMIT 1;`,
             [insurerCode]
         );
         if (dupCheck.rowCount > 0) {
             throw createHttpError(`Mã đối tác "${insurerCode}" đã tồn tại trong hệ thống.`, 409);
         }
 
-        const newId = await generateNextCode(client, 'Insurer', 'insurer_id', 'INS');
+        const newId = await generateNextCode(client, 'NhaBaoHiem', 'MaNBH', 'INS');
         const insertRes = await client.query(
-            `INSERT INTO Insurer (
-                insurer_id, InsurerCode, InsurerName, ApiBaseUrl, ApiVersion,
-                AuthType, ContactEmail, InsurerStatus
+            `INSERT INTO NhaBaoHiem (
+                MaNBH, KyHieuNBH, TenNBH, DuongDanAPI, PhienBanAPI,
+                LoaiXacThuc, EmailLienHe, TrangThaiNBH
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            RETURNING insurer_id, InsurerCode, InsurerName, ApiBaseUrl, ApiVersion, AuthType, ContactEmail, InsurerStatus;`,
+            RETURNING MaNBH, KyHieuNBH, TenNBH, DuongDanAPI, PhienBanAPI, LoaiXacThuc, EmailLienHe, TrangThaiNBH;`,
             [newId, insurerCode, insurerName, apiBaseUrl, apiVersion, authType, contactEmail || null, insurerStatus]
         );
 
@@ -730,8 +730,8 @@ async function updateInsurer(insurerId, payload = {}) {
         }
 
         const existRes = await db.query(
-            `SELECT insurer_id, InsurerCode, InsurerName, ApiBaseUrl, ApiVersion, AuthType, ContactEmail, InsurerStatus
-             FROM Insurer WHERE insurer_id = $1 LIMIT 1;`,
+            `SELECT MaNBH, KyHieuNBH, TenNBH, DuongDanAPI, PhienBanAPI, LoaiXacThuc, EmailLienHe, TrangThaiNBH
+             FROM NhaBaoHiem WHERE MaNBH = $1 LIMIT 1;`,
             [cleanId]
         );
         if (existRes.rowCount === 0) {
@@ -752,7 +752,7 @@ async function updateInsurer(insurerId, payload = {}) {
         }
 
         const dupCheck = await db.query(
-            `SELECT insurer_id FROM Insurer WHERE UPPER(TRIM(InsurerCode)) = $1 AND insurer_id <> $2 LIMIT 1;`,
+            `SELECT MaNBH FROM NhaBaoHiem WHERE UPPER(TRIM(KyHieuNBH)) = $1 AND MaNBH <> $2 LIMIT 1;`,
             [insurerCode, cleanId]
         );
         if (dupCheck.rowCount > 0) {
@@ -760,16 +760,16 @@ async function updateInsurer(insurerId, payload = {}) {
         }
 
         const updRes = await db.query(
-            `UPDATE Insurer
-             SET InsurerCode = $1,
-                 InsurerName = $2,
-                 ApiBaseUrl = $3,
-                 ApiVersion = $4,
-                 AuthType = $5,
-                 ContactEmail = $6,
-                 InsurerStatus = $7
-             WHERE insurer_id = $8
-             RETURNING insurer_id, InsurerCode, InsurerName, ApiBaseUrl, ApiVersion, AuthType, ContactEmail, InsurerStatus;`,
+            `UPDATE NhaBaoHiem
+             SET KyHieuNBH = $1,
+                 TenNBH = $2,
+                 DuongDanAPI = $3,
+                 PhienBanAPI = $4,
+                 LoaiXacThuc = $5,
+                 EmailLienHe = $6,
+                 TrangThaiNBH = $7
+             WHERE MaNBH = $8
+             RETURNING MaNBH, KyHieuNBH, TenNBH, DuongDanAPI, PhienBanAPI, LoaiXacThuc, EmailLienHe, TrangThaiNBH;`,
             [insurerCode, insurerName, apiBaseUrl, apiVersion, authType, contactEmail || null, insurerStatus, cleanId]
         );
 
@@ -794,43 +794,52 @@ async function listPolicies(filters = {}) {
         const { customerId, status, keyword } = filters || {};
         let sql = `
             SELECT
-                p.*,
-                c.FullName AS CustomerName,
-                c.DateOfBirth AS CustomerDOB,
-                c.Phone AS CustomerPhone,
+                p.MaHDBH AS policy_id,
+                p.MaNBH AS insurer_id,
+                p.MaKH AS customer_id,
+                p.SoHopDong AS policynumber,
+                p.SoHopDongNBH AS insurerpolicynumber,
+                p.NgayBatDau AS startdate,
+                p.NgayKetThuc AS enddate,
+                p.TrangThaiHDBH AS policystatus,
+                p.ThoiGianTao AS createdat,
+                p.ThoiGianDongBoCuoi AS lastsyncedat,
+                c.TenKH AS CustomerName,
+                c.NgaySinh AS CustomerDOB,
+                c.SoDienThoai AS CustomerPhone,
                 c.Email AS CustomerEmail,
-                c.Address AS CustomerAddress,
-                c.IdentityNumber,
-                i.InsurerCode,
-                i.InsurerName
-            FROM InsurancePolicy p
-            JOIN customer c ON p.customer_id = c.customer_id
-            JOIN Insurer i ON p.insurer_id = i.insurer_id
+                c.DiaChi AS CustomerAddress,
+                c.SoCCCD AS IdentityNumber,
+                i.KyHieuNBH AS InsurerCode,
+                i.TenNBH AS InsurerName
+            FROM HopDongBaoHiem p
+            JOIN KhachHang c ON p.MaKH = c.MaKH
+            JOIN NhaBaoHiem i ON p.MaNBH = i.MaNBH
             WHERE 1=1
         `;
         const params = [];
 
         if (customerId) {
             params.push(String(customerId).trim());
-            sql += ` AND p.customer_id = $${params.length}`;
+            sql += ` AND p.MaKH = $${params.length}`;
         }
         if (status && String(status).toUpperCase() !== 'ALL') {
             params.push(String(status).trim().toUpperCase());
-            sql += ` AND UPPER(p.PolicyStatus) = $${params.length}`;
+            sql += ` AND UPPER(p.TrangThaiHDBH) = $${params.length}`;
         }
         if (keyword) {
             params.push(`%${String(keyword).trim()}%`);
             sql += ` AND (
-                p.PolicyNumber ILIKE $${params.length}
-                OR p.InsurerPolicyNumber ILIKE $${params.length}
-                OR p.policy_id ILIKE $${params.length}
-                OR c.FullName ILIKE $${params.length}
-                OR c.IdentityNumber ILIKE $${params.length}
-                OR i.InsurerName ILIKE $${params.length}
+                p.SoHopDong ILIKE $${params.length}
+                OR p.SoHopDongNBH ILIKE $${params.length}
+                OR p.MaHDBH ILIKE $${params.length}
+                OR c.TenKH ILIKE $${params.length}
+                OR c.SoCCCD ILIKE $${params.length}
+                OR i.TenNBH ILIKE $${params.length}
             )`;
         }
 
-        sql += ` ORDER BY p.CreatedAt DESC, p.policy_id DESC;`;
+        sql += ` ORDER BY p.ThoiGianTao DESC, p.MaHDBH DESC;`;
         const result = await db.query(sql, params);
         return result.rows;
     } catch (error) {
@@ -851,32 +860,32 @@ async function getPolicyById(policyId) {
 
         const policySql = `
             SELECT
-                p.policy_id,
-                p.PolicyNumber,
-                p.InsurerPolicyNumber,
-                p.StartDate,
-                p.EndDate,
-                p.PolicyStatus,
-                p.CreatedAt AS PolicyCreatedAt,
-                p.LastSyncedAt AS PolicyLastSyncedAt,
-                c.customer_id,
-                c.FullName AS CustomerName,
-                c.DateOfBirth AS CustomerDOB,
-                c.Phone AS CustomerPhone,
+                p.MaHDBH AS policy_id,
+                p.SoHopDong AS PolicyNumber,
+                p.SoHopDongNBH AS InsurerPolicyNumber,
+                p.NgayBatDau AS StartDate,
+                p.NgayKetThuc AS EndDate,
+                p.TrangThaiHDBH AS PolicyStatus,
+                p.ThoiGianTao AS PolicyCreatedAt,
+                p.ThoiGianDongBoCuoi AS PolicyLastSyncedAt,
+                c.MaKH AS customer_id,
+                c.TenKH AS CustomerName,
+                c.NgaySinh AS CustomerDOB,
+                c.SoDienThoai AS CustomerPhone,
                 c.Email AS CustomerEmail,
-                c.Address AS CustomerAddress,
-                c.IdentityNumber,
-                c.ConsentAt,
-                c.ConsentVersion,
-                i.insurer_id,
-                i.InsurerCode,
-                i.InsurerName,
-                i.ContactEmail AS InsurerEmail,
-                i.InsurerStatus
-            FROM InsurancePolicy p
-            JOIN customer c ON p.customer_id = c.customer_id
-            JOIN Insurer i ON p.insurer_id = i.insurer_id
-            WHERE p.policy_id = $1
+                c.DiaChi AS CustomerAddress,
+                c.SoCCCD AS IdentityNumber,
+                c.ThoiGianDongY AS ConsentAt,
+                c.PhienBanDongY AS ConsentVersion,
+                i.MaNBH AS insurer_id,
+                i.KyHieuNBH AS InsurerCode,
+                i.TenNBH AS InsurerName,
+                i.EmailLienHe AS InsurerEmail,
+                i.TrangThaiNBH AS InsurerStatus
+            FROM HopDongBaoHiem p
+            JOIN KhachHang c ON p.MaKH = c.MaKH
+            JOIN NhaBaoHiem i ON p.MaNBH = i.MaNBH
+            WHERE p.MaHDBH = $1
             LIMIT 1;
         `;
         const policyResult = await db.query(policySql, [cleanId]);
@@ -887,11 +896,13 @@ async function getPolicyById(policyId) {
         try {
             const claimsRes = await db.query(
                 `SELECT
-                    claim_id, ClaimNumber, ClaimType, ClaimDate, IncidentDate,
-                    ClaimAmount, ClaimStatus, InsurerClaimRef, Description
-                 FROM Claim
-                 WHERE policy_id = $1
-                 ORDER BY ClaimDate DESC, claim_id DESC;`,
+                    MaYCBT AS claim_id, SoYCBT AS ClaimNumber, LoaiYCBT AS ClaimType,
+                    NgayYeuCau AS ClaimDate, NgaySuCo AS IncidentDate,
+                    SoTienYeuCau AS ClaimAmount, TrangThaiYCBT AS ClaimStatus,
+                    MaThamChieuNBH AS InsurerClaimRef, MoTa AS Description
+                 FROM YeuCauBoiThuong
+                 WHERE MaHDBH = $1
+                 ORDER BY NgayYeuCau DESC, MaYCBT DESC;`,
                 [cleanId]
             );
             claims = claimsRes.rows.map((r) => ({
@@ -974,7 +985,7 @@ async function createPolicy(payload = {}) {
 
         // Kiểm tra trùng số hợp đồng nội bộ
         const dupPol = await client.query(
-            `SELECT policy_id FROM InsurancePolicy WHERE LOWER(TRIM(PolicyNumber)) = LOWER(TRIM($1)) LIMIT 1;`,
+            `SELECT MaHDBH FROM HopDongBaoHiem WHERE LOWER(TRIM(SoHopDong)) = LOWER(TRIM($1)) LIMIT 1;`,
             [policyNumber]
         );
         if (dupPol.rowCount > 0) {
@@ -982,7 +993,7 @@ async function createPolicy(payload = {}) {
         }
 
         // Kiểm tra DNBH tồn tại
-        const insCheck = await client.query(`SELECT insurer_id FROM Insurer WHERE insurer_id = $1 LIMIT 1;`, [insurerId]);
+        const insCheck = await client.query(`SELECT MaNBH FROM NhaBaoHiem WHERE MaNBH = $1 LIMIT 1;`, [insurerId]);
         if (insCheck.rowCount === 0) {
             throw createHttpError(`Không tìm thấy đơn vị bảo hiểm với mã ${insurerId}.`, 400);
         }
@@ -993,11 +1004,11 @@ async function createPolicy(payload = {}) {
             customerId: payload.customerId || payload.customer_id || customerInput.customerId || customerInput.customer_id
         });
 
-        const newPolicyId = await generateNextCode(client, 'InsurancePolicy', 'policy_id', 'POL');
+        const newPolicyId = await generateNextCode(client, 'HopDongBaoHiem', 'MaHDBH', 'POL');
         await client.query(
-            `INSERT INTO InsurancePolicy (
-                policy_id, insurer_id, customer_id, PolicyNumber, InsurerPolicyNumber,
-                StartDate, EndDate, PolicyStatus, CreatedAt, LastSyncedAt
+            `INSERT INTO HopDongBaoHiem (
+                MaHDBH, MaNBH, MaKH, SoHopDong, SoHopDongNBH,
+                NgayBatDau, NgayKetThuc, TrangThaiHDBH, ThoiGianTao, ThoiGianDongBoCuoi
             ) VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
             [newPolicyId, insurerId, resolvedCustomerId, policyNumber, insurerPolicyNumber, startDate, endDate, policyStatus]
         );
@@ -1036,22 +1047,22 @@ async function updatePolicy(policyId, payload = {}) {
         client = await db.getClient();
         await client.query('BEGIN');
 
-        const curRes = await client.query(`SELECT * FROM InsurancePolicy WHERE policy_id = $1 FOR UPDATE;`, [cleanId]);
+        const curRes = await client.query(`SELECT * FROM HopDongBaoHiem WHERE MaHDBH = $1 FOR UPDATE;`, [cleanId]);
         if (curRes.rowCount === 0) {
             throw createHttpError(`Không tìm thấy hợp đồng bảo hiểm với mã ${cleanId}.`, 404);
         }
         const cur = curRes.rows[0];
 
-        const policyNumber = String(payload.policyNumber ?? payload.PolicyNumber ?? cur.policynumber).trim();
+        const policyNumber = String(payload.policyNumber ?? payload.PolicyNumber ?? cur.sohopdong ?? cur.policynumber).trim();
         const insurerPolicyNumber = String(
-            payload.insurerPolicyNumber ?? payload.InsurerPolicyNumber ?? cur.insurerpolicynumber
+            payload.insurerPolicyNumber ?? payload.InsurerPolicyNumber ?? cur.sohopdongnbh ?? cur.insurerpolicynumber
         ).trim();
-        const insurerId = String(payload.insurerId ?? payload.InsurerID ?? cur.insurer_id).trim();
+        const insurerId = String(payload.insurerId ?? payload.InsurerID ?? cur.manbh ?? cur.insurer_id).trim();
         const startDate =
-            tabularFileService.parseDateInput(payload.startDate ?? payload.StartDate) || formatIsoDate(cur.startdate);
+            tabularFileService.parseDateInput(payload.startDate ?? payload.StartDate) || formatIsoDate(cur.ngaybatdau || cur.startdate);
         const endDate =
-            tabularFileService.parseDateInput(payload.endDate ?? payload.EndDate) || formatIsoDate(cur.enddate);
-        const policyStatus = String(payload.policyStatus ?? payload.PolicyStatus ?? cur.policystatus)
+            tabularFileService.parseDateInput(payload.endDate ?? payload.EndDate) || formatIsoDate(cur.ngayketthuc || cur.enddate);
+        const policyStatus = String(payload.policyStatus ?? payload.PolicyStatus ?? cur.trangthaihdbh ?? cur.policystatus)
             .trim()
             .toUpperCase();
 
@@ -1062,9 +1073,9 @@ async function updatePolicy(policyId, payload = {}) {
             throw createHttpError('Ngày kết thúc hiệu lực phải lớn hơn hoặc bằng Ngày bắt đầu.', 400);
         }
 
-        // Kiểm tra trùng PolicyNumber với hợp đồng khác
+        // Kiểm tra trùng SoHopDong với hợp đồng khác
         const dupPol = await client.query(
-            `SELECT policy_id FROM InsurancePolicy WHERE LOWER(TRIM(PolicyNumber)) = LOWER(TRIM($1)) AND policy_id <> $2 LIMIT 1;`,
+            `SELECT MaHDBH FROM HopDongBaoHiem WHERE LOWER(TRIM(SoHopDong)) = LOWER(TRIM($1)) AND MaHDBH <> $2 LIMIT 1;`,
             [policyNumber, cleanId]
         );
         if (dupPol.rowCount > 0) {
@@ -1074,7 +1085,7 @@ async function updatePolicy(policyId, payload = {}) {
         // Cập nhật khách hàng liên kết nếu client có truyền thông tin khách hàng
         const customerInput = payload.customer && typeof payload.customer === 'object' ? payload.customer : payload;
         const targetCustomerId = String(
-            payload.customerId || payload.customer_id || customerInput.customerId || customerInput.customer_id || cur.customer_id
+            payload.customerId || payload.customer_id || customerInput.customerId || customerInput.customer_id || cur.makh || cur.customer_id
         ).trim();
 
         const hasCustomerFields = Boolean(
@@ -1099,16 +1110,16 @@ async function updatePolicy(policyId, payload = {}) {
         }
 
         await client.query(
-            `UPDATE InsurancePolicy
-             SET insurer_id = $1,
-                 customer_id = $2,
-                 PolicyNumber = $3,
-                 InsurerPolicyNumber = $4,
-                 StartDate = $5::date,
-                 EndDate = $6::date,
-                 PolicyStatus = $7,
-                 LastSyncedAt = CURRENT_TIMESTAMP
-             WHERE policy_id = $8;`,
+            `UPDATE HopDongBaoHiem
+             SET MaNBH = $1,
+                 MaKH = $2,
+                 SoHopDong = $3,
+                 SoHopDongNBH = $4,
+                 NgayBatDau = $5::date,
+                 NgayKetThuc = $6::date,
+                 TrangThaiHDBH = $7,
+                 ThoiGianDongBoCuoi = CURRENT_TIMESTAMP
+             WHERE MaHDBH = $8;`,
             [insurerId, resolvedCustomerId, policyNumber, insurerPolicyNumber, startDate, endDate, policyStatus, cleanId]
         );
 
@@ -1151,14 +1162,14 @@ async function importPoliciesFromBuffer(buffer, originalName, mimeType) {
         client = await db.getClient();
         await client.query('BEGIN');
 
-        // Tải bản đồ ánh xạ DNBH theo InsurerID, InsurerCode và InsurerName
-        const insRes = await client.query(`SELECT insurer_id, InsurerCode, InsurerName FROM Insurer;`);
+        // Tải bản đồ ánh xạ DNBH theo MaNBH, KyHieuNBH và TenNBH
+        const insRes = await client.query(`SELECT MaNBH, KyHieuNBH, TenNBH FROM NhaBaoHiem;`);
         const insurerLookup = new Map();
         for (const r of insRes.rows) {
-            const id = String(r.insurer_id || '').trim();
+            const id = String(r.manbh || r.insurer_id || '').trim();
             if (id) insurerLookup.set(id.toUpperCase(), id);
-            if (r.insurercode) insurerLookup.set(String(r.insurercode).trim().toUpperCase(), id);
-            if (r.insurername) insurerLookup.set(String(r.insurername).trim().toUpperCase(), id);
+            if (r.kyhieunbh) insurerLookup.set(String(r.kyhieunbh).trim().toUpperCase(), id);
+            if (r.tennbh) insurerLookup.set(String(r.tennbh).trim().toUpperCase(), id);
         }
 
         for (let idx = 0; idx < parsedRows.length; idx += 1) {
@@ -1258,31 +1269,31 @@ async function importPoliciesFromBuffer(buffer, originalName, mimeType) {
                 });
 
                 const existingPol = await client.query(
-                    `SELECT policy_id FROM InsurancePolicy WHERE LOWER(TRIM(PolicyNumber)) = LOWER(TRIM($1)) LIMIT 1;`,
+                    `SELECT MaHDBH FROM HopDongBaoHiem WHERE LOWER(TRIM(SoHopDong)) = LOWER(TRIM($1)) LIMIT 1;`,
                     [policyNumber]
                 );
 
                 if (existingPol.rowCount > 0) {
-                    const existPolicyId = String(existingPol.rows[0].policy_id).trim();
+                    const existPolicyId = String(existingPol.rows[0].mahdbh || existingPol.rows[0].policy_id || '').trim();
                     await client.query(
-                        `UPDATE InsurancePolicy
-                         SET insurer_id = $1,
-                             customer_id = $2,
-                             InsurerPolicyNumber = $3,
-                             StartDate = $4::date,
-                             EndDate = $5::date,
-                             PolicyStatus = $6,
-                             LastSyncedAt = CURRENT_TIMESTAMP
-                         WHERE policy_id = $7;`,
+                        `UPDATE HopDongBaoHiem
+                         SET MaNBH = $1,
+                             MaKH = $2,
+                             SoHopDongNBH = $3,
+                             NgayBatDau = $4::date,
+                             NgayKetThuc = $5::date,
+                             TrangThaiHDBH = $6,
+                             ThoiGianDongBoCuoi = CURRENT_TIMESTAMP
+                         WHERE MaHDBH = $7;`,
                         [insurerId, customerId, insurerPolicyNumber, startDate, endDate, policyStatus, existPolicyId]
                     );
                     updatedCount += 1;
                 } else {
-                    const newPolicyId = await generateNextCode(client, 'InsurancePolicy', 'policy_id', 'POL');
+                    const newPolicyId = await generateNextCode(client, 'HopDongBaoHiem', 'MaHDBH', 'POL');
                     await client.query(
-                        `INSERT INTO InsurancePolicy (
-                            policy_id, insurer_id, customer_id, PolicyNumber, InsurerPolicyNumber,
-                            StartDate, EndDate, PolicyStatus, CreatedAt, LastSyncedAt
+                        `INSERT INTO HopDongBaoHiem (
+                            MaHDBH, MaNBH, MaKH, SoHopDong, SoHopDongNBH,
+                            NgayBatDau, NgayKetThuc, TrangThaiHDBH, ThoiGianTao, ThoiGianDongBoCuoi
                         ) VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
                         [newPolicyId, insurerId, customerId, policyNumber, insurerPolicyNumber, startDate, endDate, policyStatus]
                     );

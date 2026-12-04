@@ -127,11 +127,11 @@ let permissionSchemaChecked = false;
 async function ensurePermissionSchema() {
     if (permissionSchemaChecked) return;
     try {
-        await db.query(`ALTER TABLE role ADD COLUMN IF NOT EXISTS permissions JSONB;`);
-        await db.query(`ALTER TABLE account ADD COLUMN IF NOT EXISTS custom_permissions JSONB NOT NULL DEFAULT '{}'::jsonb;`);
+        await db.query(`ALTER TABLE VaiTro ADD COLUMN IF NOT EXISTS QuyenHan JSONB;`);
+        await db.query(`ALTER TABLE TaiKhoan ADD COLUMN IF NOT EXISTS QuyenTuyChinh JSONB NOT NULL DEFAULT '{}'::jsonb;`);
         for (const [roleId, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
             await db.query(
-                `UPDATE role SET permissions = $1::jsonb WHERE role_id = $2 AND permissions IS NULL;`,
+                `UPDATE VaiTro SET QuyenHan = $1::jsonb WHERE MaVaiTro = $2 AND QuyenHan IS NULL;`,
                 [JSON.stringify(perms), roleId]
             );
         }
@@ -302,37 +302,42 @@ function verifyPassword(inputPassword, storedPassword) {
 function normalizeAccountRecord(row) {
     if (!row) return null;
 
-    const accountId = row.AccountID || row.accountid || row.account_id;
-    const username = row.Username || row.username;
+    const accountId = String(row.AccountID || row.accountid || row.account_id || row.mataikhoan || '').trim();
+    const username = row.Username || row.username || row.tendangnhap;
     const email = row.Email || row.email;
-    const roleId = row.RoleID || row.roleid || row.role_id;
-    const roleName = row.RoleName || row.rolename || null;
-    const roleDescription = row.RoleDescription || row.roledescription || null;
-    const employeeId = row.EmployeeID || row.employeeid || row.employee_id || null;
-    const customerId = row.customer_id || row.CustomerID || row.customerid || null;
+    const roleId = String(row.RoleID || row.roleid || row.role_id || row.mavaitro || '').trim();
+    const roleName = row.RoleName || row.rolename || row.tenvaitro || null;
+    const roleDescription = row.RoleDescription || row.roledescription || row.motavaitro || null;
+    const rawEmpId = row.EmployeeID || row.employeeid || row.employee_id || row.manv || null;
+    const employeeId = rawEmpId ? String(rawEmpId).trim() : null;
+    const rawCustId = row.customer_id || row.CustomerID || row.customerid || row.makh || null;
+    const customerId = rawCustId ? String(rawCustId).trim() : null;
     const fullName =
         row.FullName ||
         row.fullname ||
+        row.tennv ||
+        row.tenkh ||
         row.EmployeeName ||
         row.employeename ||
         row.CustomerName ||
         row.customername ||
         username;
-    const phone = row.Phone || row.phone || null;
-    const department = row.Department || row.department || null;
-    const employeeFullName = row.employee_fullname || row.EmployeeFullName || fullName;
+    const phone = row.Phone || row.phone || row.sodienthoai || null;
+    const department = row.Department || row.department || row.phongban || null;
+    const employeeFullName = row.employee_fullname || row.EmployeeFullName || row.tennv || fullName;
     const employeeEmail = row.employee_email || row.EmployeeEmail || email;
-    const employeeStatus = row.employee_status || row.EmployeeStatus || row.employeestatus || null;
-    const employeeRoleId = row.employee_role_id || row.EmployeeRoleID || roleId;
+    const employeeStatus = row.employee_status || row.EmployeeStatus || row.employeestatus || row.trangthainv || null;
+    const rawEmpRoleId = row.employee_role_id || row.EmployeeRoleID || roleId;
+    const employeeRoleId = rawEmpRoleId ? String(rawEmpRoleId).trim() : roleId;
     const employeeRoleName = row.employee_rolename || row.EmployeeRoleName || roleName;
-    const accountStatus = row.AccountStatus || row.accountstatus || 'ACTIVE';
-    const createdAt = row.CreatedAt || row.createdat || null;
-    const lastLogin = row.LastLogin || row.lastlogin || null;
+    const accountStatus = row.AccountStatus || row.accountstatus || row.trangthaitaikhoan || 'ACTIVE';
+    const createdAt = row.CreatedAt || row.createdat || row.thoigiantao || null;
+    const lastLogin = row.LastLogin || row.lastlogin || row.dangnhapcuoi || null;
 
     const { rolePermissions, customPermissions, effectivePermissions } = resolveAccountPermissions(
         roleId,
-        row.role_permissions ?? row.RolePermissions ?? row.permissions,
-        row.custom_permissions ?? row.CustomPermissions
+        row.role_permissions ?? row.RolePermissions ?? row.permissions ?? row.quyenhan,
+        row.custom_permissions ?? row.CustomPermissions ?? row.quyentuychinh
     );
 
     const roleObj = {
@@ -473,17 +478,18 @@ async function login(username, password, clientContext = {}) {
 
         const sql = `
             SELECT
-                a.account_id, a.username, a.password, a.email, a.role_id,
-                a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
-                a.custom_permissions,
-                r.rolename, r.roledescription, r.permissions AS role_permissions,
-                COALESCE(e.fullname,a.username) AS fullname,
-                e.phone AS phone,
-                e.department
-            FROM account a
-            LEFT JOIN role r ON a.role_id = r.role_id
-            LEFT JOIN employee e ON a.employee_id = e.employee_id
-            WHERE LOWER(a.username) = LOWER($1) OR LOWER(a.account_id) = LOWER($1)
+                a.MaTaiKhoan, a.TenDangNhap, a.MatKhau, a.Email, a.MaVaiTro,
+                a.MaNV, a.MaKH, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
+                a.QuyenTuyChinh,
+                r.TenVaiTro, r.MoTaVaiTro, r.QuyenHan AS role_permissions,
+                COALESCE(e.TenNV, kh.TenKH, a.TenDangNhap) AS fullname,
+                COALESCE(e.SoDienThoai, kh.SoDienThoai) AS phone,
+                e.PhongBan
+            FROM TaiKhoan a
+            LEFT JOIN VaiTro r ON a.MaVaiTro = r.MaVaiTro
+            LEFT JOIN NhanVien e ON a.MaNV = e.MaNV
+            LEFT JOIN KhachHang kh ON a.MaKH = kh.MaKH
+            WHERE LOWER(a.TenDangNhap) = LOWER($1) OR LOWER(a.MaTaiKhoan) = LOWER($1)
             LIMIT 1;
         `;
 
@@ -493,18 +499,18 @@ async function login(username, password, clientContext = {}) {
         }
 
         const rawAccount = result.rows[0];
-        const status = String(rawAccount.AccountStatus || rawAccount.accountstatus || 'ACTIVE').toUpperCase();
+        const status = String(rawAccount.AccountStatus || rawAccount.accountstatus || rawAccount.trangthaitaikhoan || 'ACTIVE').toUpperCase();
         if (status === 'LOCKED' || status === 'INACTIVE') {
             throw createHttpError(`Tài khoản đang ở trạng thái ${status}, không thể đăng nhập.`, 403);
         }
 
-        const storedPassword = rawAccount.Password || rawAccount.password || '';
+        const storedPassword = rawAccount.Password || rawAccount.password || rawAccount.matkhau || '';
         if (!verifyPassword(password, storedPassword)) {
             throw createHttpError('Tên đăng nhập hoặc mật khẩu không chính xác.', 401);
         }
 
-        const accId = rawAccount.account_id || rawAccount.AccountID || rawAccount.accountid;
-        await db.query('UPDATE account SET lastlogin = CURRENT_TIMESTAMP WHERE account_id = $1;', [accId]);
+        const accId = String(rawAccount.mataikhoan || rawAccount.account_id || rawAccount.AccountID || rawAccount.accountid || '').trim();
+        await db.query('UPDATE TaiKhoan SET DangNhapCuoi = CURRENT_TIMESTAMP WHERE MaTaiKhoan = $1;', [accId]);
         rawAccount.LastLogin = new Date().toISOString();
 
         const normalized = normalizeAccountRecord(rawAccount);
@@ -546,23 +552,24 @@ async function getAccountById(accountId) {
 
         const sql = `
             SELECT
-                a.account_id, a.username, a.email, a.role_id,
-                a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
-                a.custom_permissions,
-                r.rolename, r.roledescription, r.permissions AS role_permissions,
-                COALESCE(e.fullname, a.username) AS fullname,
-                e.fullname AS employee_fullname,
-                e.email AS employee_email,
-                e.phone AS phone,
-                e.department,
-                e.employeestatus AS employee_status,
-                e.role_id AS employee_role_id,
-                er.rolename AS employee_rolename
-            FROM account a
-            LEFT JOIN role r ON a.role_id = r.role_id
-            LEFT JOIN employee e ON a.employee_id = e.employee_id
-            LEFT JOIN role er ON e.role_id = er.role_id
-            WHERE a.account_id = $1 OR LOWER(a.username) = LOWER($1)
+                a.MaTaiKhoan, a.TenDangNhap, a.Email, a.MaVaiTro,
+                a.MaNV, a.MaKH, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
+                a.QuyenTuyChinh,
+                r.TenVaiTro, r.MoTaVaiTro, r.QuyenHan AS role_permissions,
+                COALESCE(e.TenNV, kh.TenKH, a.TenDangNhap) AS fullname,
+                e.TenNV AS employee_fullname,
+                e.Email AS employee_email,
+                COALESCE(e.SoDienThoai, kh.SoDienThoai) AS phone,
+                e.PhongBan,
+                e.TrangThaiNV AS employee_status,
+                e.MaVaiTro AS employee_role_id,
+                er.TenVaiTro AS employee_rolename
+            FROM TaiKhoan a
+            LEFT JOIN VaiTro r ON a.MaVaiTro = r.MaVaiTro
+            LEFT JOIN NhanVien e ON a.MaNV = e.MaNV
+            LEFT JOIN KhachHang kh ON a.MaKH = kh.MaKH
+            LEFT JOIN VaiTro er ON e.MaVaiTro = er.MaVaiTro
+            WHERE a.MaTaiKhoan = $1 OR LOWER(a.TenDangNhap) = LOWER($1)
             LIMIT 1;
         `;
 
@@ -587,39 +594,40 @@ async function listAccounts(filters = {}) {
 
         let sql = `
             SELECT
-                a.account_id, a.username, a.email, a.role_id,
-                a.employee_id, a.accountstatus, a.createdat, a.lastlogin,
-                a.custom_permissions,
-                r.rolename, r.roledescription, r.permissions AS role_permissions,
-                COALESCE(e.fullname, a.username) AS fullname,
-                e.phone AS phone,
-                e.department
-            FROM account a
-            LEFT JOIN role r ON a.role_id = r.role_id
-            LEFT JOIN employee e ON a.employee_id = e.employee_id
+                a.MaTaiKhoan, a.TenDangNhap, a.Email, a.MaVaiTro,
+                a.MaNV, a.MaKH, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
+                a.QuyenTuyChinh,
+                r.TenVaiTro, r.MoTaVaiTro, r.QuyenHan AS role_permissions,
+                COALESCE(e.TenNV, kh.TenKH, a.TenDangNhap) AS fullname,
+                COALESCE(e.SoDienThoai, kh.SoDienThoai) AS phone,
+                e.PhongBan
+            FROM TaiKhoan a
+            LEFT JOIN VaiTro r ON a.MaVaiTro = r.MaVaiTro
+            LEFT JOIN NhanVien e ON a.MaNV = e.MaNV
+            LEFT JOIN KhachHang kh ON a.MaKH = kh.MaKH
             WHERE 1=1
         `;
         const params = [];
 
         if (status) {
             params.push(String(status).trim().toUpperCase());
-            sql += ` AND UPPER(a.accountstatus) = $${params.length}`;
+            sql += ` AND UPPER(a.TrangThaiTaiKhoan) = $${params.length}`;
         }
         if (roleId) {
             params.push(String(roleId).trim());
-            sql += ` AND a.role_id = $${params.length}`;
+            sql += ` AND a.MaVaiTro = $${params.length}`;
         }
         if (keyword) {
             params.push(`%${String(keyword).trim()}%`);
             sql += ` AND (
-                a.username ILIKE $${params.length}
-                OR a.email ILIKE $${params.length}
-                OR a.account_id ILIKE $${params.length}
-                OR COALESCE(e.fullname, '') ILIKE $${params.length}
+                a.TenDangNhap ILIKE $${params.length}
+                OR a.Email ILIKE $${params.length}
+                OR a.MaTaiKhoan ILIKE $${params.length}
+                OR COALESCE(e.TenNV, kh.TenKH, '') ILIKE $${params.length}
             )`;
         }
 
-        sql += ` ORDER BY a.account_id ASC;`;
+        sql += ` ORDER BY a.MaTaiKhoan ASC;`;
 
         const result = await db.query(sql, params);
         return result.rows.map(normalizeAccountRecord);
@@ -656,7 +664,7 @@ async function createAccount(payload = {}) {
 
         // Kiểm tra trùng tên đăng nhập trong PostgreSQL
         const existCheck = await db.query(
-            'SELECT account_id FROM account WHERE LOWER(username) = LOWER($1) LIMIT 1;',
+            'SELECT MaTaiKhoan FROM TaiKhoan WHERE LOWER(TenDangNhap) = LOWER($1) LIMIT 1;',
             [username]
         );
         if (existCheck.rowCount > 0) {
@@ -667,8 +675,8 @@ async function createAccount(payload = {}) {
         let newAccountId = String(payload.accountId || payload.AccountID || '').trim();
         if (!newAccountId) {
             const maxRes = await db.query(
-                `SELECT COALESCE(MAX(CAST(SUBSTRING(account_id FROM 4) AS INTEGER)), 0) AS max_num
-                 FROM account WHERE account_id ~ '^ACC[0-9]+$';`
+                `SELECT COALESCE(MAX(CAST(SUBSTRING(MaTaiKhoan FROM 4) AS INTEGER)), 0) AS max_num
+                 FROM TaiKhoan WHERE MaTaiKhoan ~ '^ACC[0-9]+$';`
             );
             const nextNum = Number(maxRes.rows[0]?.max_num || 0) + 1;
             newAccountId = `ACC${String(nextNum).padStart(3, '0')}`;
@@ -682,11 +690,11 @@ async function createAccount(payload = {}) {
         );
 
         const insertSql = `
-            INSERT INTO account (
-                account_id, username, password, email, role_id,
-                employee_id, accountstatus, custom_permissions, createdat
+            INSERT INTO TaiKhoan (
+                MaTaiKhoan, TenDangNhap, MatKhau, Email, MaVaiTro,
+                MaNV, TrangThaiTaiKhoan, QuyenTuyChinh, ThoiGianTao
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, CURRENT_TIMESTAMP)
-            RETURNING account_id;
+            RETURNING MaTaiKhoan;
         `;
 
         await db.query(insertSql, [
@@ -703,12 +711,12 @@ async function createAccount(payload = {}) {
         // Nếu tạo tài khoản gắn với nhân viên và bật đồng bộ vai trò
         if (employeeId && payload.syncEmployeeRole !== false) {
             try {
-                await db.query('UPDATE employee SET role_id = $1 WHERE employee_id = $2;', [
+                await db.query('UPDATE NhanVien SET MaVaiTro = $1 WHERE MaNV = $2;', [
                     roleId,
                     String(employeeId).trim()
                 ]);
             } catch (syncErr) {
-                console.warn('Cảnh báo khi đồng bộ vai trò sang bảng employee khi tạo tài khoản:', syncErr.message);
+                console.warn('Cảnh báo khi đồng bộ vai trò sang bảng NhanVien khi tạo tài khoản:', syncErr.message);
             }
         }
 
@@ -741,10 +749,10 @@ async function updateAccountStatus(accountId, status, actorAccountId = null) {
         }
 
         const updateSql = `
-            UPDATE account
-            SET accountstatus = $1
-            WHERE account_id = $2 OR LOWER(username) = LOWER($2)
-            RETURNING account_id;
+            UPDATE TaiKhoan
+            SET TrangThaiTaiKhoan = $1
+            WHERE MaTaiKhoan = $2 OR LOWER(TenDangNhap) = LOWER($2)
+            RETURNING MaTaiKhoan;
         `;
         const result = await db.query(updateSql, [nextStatus, cleanId]);
 
@@ -752,7 +760,7 @@ async function updateAccountStatus(accountId, status, actorAccountId = null) {
             throw createHttpError(`Không tìm thấy tài khoản với mã: ${cleanId}`, 404);
         }
 
-        const updatedAccId = result.rows[0].account_id || result.rows[0].AccountID || cleanId;
+        const updatedAccId = String(result.rows[0].mataikhoan || result.rows[0].account_id || result.rows[0].AccountID || cleanId).trim();
 
         // Khi khóa hoặc ngừng kích hoạt tài khoản, tự động thu hồi toàn bộ phiên đang hoạt động
         if (nextStatus === 'LOCKED' || nextStatus === 'INACTIVE') {
@@ -782,16 +790,16 @@ async function listRoles() {
     try {
         await ensurePermissionSchema();
         const result = await db.query(
-            'SELECT role_id, rolename, roledescription, rolestatus, permissions FROM role ORDER BY role_id ASC;'
+            'SELECT MaVaiTro, TenVaiTro, MoTaVaiTro, TrangThaiVaiTro, QuyenHan FROM VaiTro ORDER BY MaVaiTro ASC;'
         );
         return result.rows.map((r) => {
-            const roleId = String(r.role_id || r.RoleID || r.roleid || '').trim();
-            const { rolePermissions } = resolveAccountPermissions(roleId, r.permissions, null);
+            const roleId = String(r.mavaitro || r.role_id || r.RoleID || r.roleid || '').trim();
+            const { rolePermissions } = resolveAccountPermissions(roleId, r.quyenhan ?? r.permissions, null);
             return {
                 RoleID: roleId,
-                RoleName: r.RoleName || r.rolename,
-                RoleDescription: r.RoleDescription || r.roledescription,
-                RoleStatus: r.RoleStatus || r.rolestatus,
+                RoleName: r.tenvaitro || r.RoleName || r.rolename,
+                RoleDescription: r.motavaitro || r.RoleDescription || r.roledescription,
+                RoleStatus: r.trangthaivaitro || r.RoleStatus || r.rolestatus,
                 Permissions: rolePermissions
             };
         });
@@ -866,7 +874,7 @@ async function updateRolePermissionsMatrix(rolesInput) {
             }
 
             await client.query(
-                `UPDATE role SET permissions = $1::jsonb WHERE role_id = $2;`,
+                `UPDATE VaiTro SET QuyenHan = $1::jsonb WHERE MaVaiTro = $2;`,
                 [JSON.stringify(nextPerms), roleId]
             );
         }
@@ -918,9 +926,9 @@ async function updateAccountRoleAndPermissions(accountId, payload = {}, actorUse
             .trim()
             .toUpperCase();
 
-        // Kiểm tra vai trò đích tồn tại trong bảng role
+        // Kiểm tra vai trò đích tồn tại trong bảng VaiTro
         const roleCheck = await db.query(
-            'SELECT role_id, rolename, permissions FROM role WHERE role_id = $1 LIMIT 1;',
+            'SELECT MaVaiTro, TenVaiTro, QuyenHan FROM VaiTro WHERE MaVaiTro = $1 LIMIT 1;',
             [nextRoleId]
         );
         if (roleCheck.rowCount === 0) {
@@ -942,7 +950,7 @@ async function updateAccountRoleAndPermissions(accountId, payload = {}, actorUse
         // Tính quyền hiệu lực dự kiến để áp dụng chốt chặn chống tự khóa quyền Quản trị
         const previewResolved = resolveAccountPermissions(
             nextRoleId,
-            roleCheck.rows[0].permissions,
+            roleCheck.rows[0].quyenhan ?? roleCheck.rows[0].permissions,
             nextCustomPerms
         );
 
@@ -986,15 +994,15 @@ async function updateAccountRoleAndPermissions(accountId, payload = {}, actorUse
         await client.query('BEGIN');
 
         await client.query(
-            `UPDATE account
-             SET role_id = $1, custom_permissions = $2::jsonb
-             WHERE account_id = $3;`,
+            `UPDATE TaiKhoan
+             SET MaVaiTro = $1, QuyenTuyChinh = $2::jsonb
+             WHERE MaTaiKhoan = $3;`,
             [nextRoleId, JSON.stringify(nextCustomPerms), currentAccount.AccountID]
         );
 
         if (shouldSyncEmployee && currentAccount.EmployeeID) {
             await client.query(
-                `UPDATE employee SET role_id = $1 WHERE employee_id = $2;`,
+                `UPDATE NhanVien SET MaVaiTro = $1 WHERE MaNV = $2;`,
                 [nextRoleId, currentAccount.EmployeeID]
             );
         }
@@ -1026,25 +1034,25 @@ async function listInternalEmployees() {
     try {
         const sql = `
             SELECT
-                e.employee_id,
-                e.role_id,
-                e.fullname,
-                e.email,
-                e.phone,
-                e.department,
-                e.employeestatus
-            FROM employee e
-            ORDER BY e.fullname ASC, e.employee_id ASC;
+                e.MaNV,
+                e.MaVaiTro,
+                e.TenNV,
+                e.Email,
+                e.SoDienThoai,
+                e.PhongBan,
+                e.TrangThaiNV
+            FROM NhanVien e
+            ORDER BY e.TenNV ASC, e.MaNV ASC;
         `;
         const result = await db.query(sql);
         return result.rows.map((e) => ({
-            EmployeeID: e.employee_id || e.EmployeeID || e.employeeid,
-            RoleID: e.role_id || e.RoleID || e.roleid || null,
-            FullName: e.fullname || e.FullName || '',
+            EmployeeID: String(e.manv || e.employee_id || e.EmployeeID || e.employeeid || '').trim(),
+            RoleID: e.mavaitro ? String(e.mavaitro).trim() : (e.role_id || e.RoleID || e.roleid || null),
+            FullName: e.tennv || e.fullname || e.FullName || '',
             Email: e.email || e.Email || '',
-            Phone: e.phone || e.Phone || '',
-            Department: e.department || e.Department || '',
-            EmployeeStatus: e.employeestatus || e.EmployeeStatus || 'ACTIVE'
+            Phone: e.sodienthoai || e.phone || e.Phone || '',
+            Department: e.phongban || e.department || e.Department || '',
+            EmployeeStatus: e.trangthainv || e.employeestatus || e.EmployeeStatus || 'ACTIVE'
         }));
     } catch (error) {
         console.error('Lỗi trong listInternalEmployees:', error.message);
@@ -1073,10 +1081,10 @@ async function changeAccountPassword(accountId, newPassword) {
 
         const hashedPassword = hashPassword(rawPassword);
         const updateSql = `
-            UPDATE account
-            SET password = $1
-            WHERE account_id = $2 OR LOWER(username) = LOWER($2)
-            RETURNING account_id, username;
+            UPDATE TaiKhoan
+            SET MatKhau = $1
+            WHERE MaTaiKhoan = $2 OR LOWER(TenDangNhap) = LOWER($2)
+            RETURNING MaTaiKhoan, TenDangNhap;
         `;
 
         const result = await db.query(updateSql, [hashedPassword, cleanId]);
@@ -1085,8 +1093,8 @@ async function changeAccountPassword(accountId, newPassword) {
         }
 
         return {
-            AccountID: result.rows[0].account_id,
-            Username: result.rows[0].username
+            AccountID: String(result.rows[0].mataikhoan || result.rows[0].account_id || '').trim(),
+            Username: result.rows[0].tendangnhap || result.rows[0].username
         };
     } catch (error) {
         console.error('Lỗi trong changeAccountPassword:', error.message);

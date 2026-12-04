@@ -49,10 +49,12 @@ c:\Users\GMT\Desktop\Test\
 
 ## 3. Hướng dẫn khởi chạy hệ thống
 
-### Bước 1: Khởi tạo Database PostgreSQL
+### Bước 1: Khởi tạo Database PostgreSQL (`Insurance_VI`)
 ```bash
-psql -U postgres -d claims_db -f "init_schema.sql"
-psql -U postgres -d claims_db -f "seed_data.sql"
+psql -U postgres -d Insurance_VI -f "init_schema_vi.sql"
+psql -U postgres -d Insurance_VI -f "seed_data_vi.sql"
+# Hoặc di trú toàn bộ dữ liệu thực tế từ DB Insurance sang Insurance_VI:
+npm run db:migrate-vi
 ```
 
 ### Bước 2: Cài đặt thư viện phụ thuộc

@@ -14,28 +14,33 @@ const { validateClaimBeforeDispatch } = require('../preValidationService');
  */
 async function getClaimDetails(claimId) {
     try {
-        // 1. Lấy thông tin Claim, Hợp đồng, Khách hàng, Đơn vị bảo hiểm và Nhân viên xử lý
+        // 1. Lấy thông tin YeuCauBoiThuong, Hợp đồng, Khách hàng, Đơn vị bảo hiểm và Nhân viên xử lý
         const claimSql = `  
             SELECT 
-                c.*,
-                p.policy_id AS policy_ref_id, p.PolicyNumber, p.InsurerPolicyNumber,
-                p.StartDate AS PolicyStartDate, p.EndDate AS PolicyEndDate,
-                p.PolicyStatus, p.CreatedAt AS PolicyCreatedAt, p.LastSyncedAt AS PolicyLastSyncedAt,
-                cust.customer_id, cust.FullName AS CustomerName, cust.DateOfBirth AS CustomerDOB,
-                cust.Phone AS CustomerPhone, cust.Email AS CustomerEmail, cust.Address AS CustomerAddress,
-                cust.IdentityNumber, cust.ConsentAt, cust.ConsentVersion,
-                ins.insurer_id AS insurer_ref_id, ins.InsurerCode, ins.InsurerName,
-                ins.ContactEmail AS InsurerEmail, ins.InsurerStatus,
-                emp_create.FullName AS CreatedByName,
-                emp_assign.FullName AS AssignedToName,
-                emp_assign.Department AS AssignedToDepartment
-            FROM Claim c
-            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
-            JOIN customer cust ON p.customer_id = cust.customer_id
-            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
-            LEFT JOIN Employee emp_create ON c.created_by = emp_create.employee_id
-            LEFT JOIN Employee emp_assign ON c.AssignedTo = emp_assign.employee_id
-            WHERE c.claim_id = $1;
+                c.MaYCBT AS claim_id, c.MaHDBH AS policy_id, c.MaNBH AS insurer_id,
+                c.SoYCBT AS ClaimNumber, c.MaThamChieuNBH AS InsurerClaimRef,
+                c.LoaiYCBT AS ClaimType, c.NgayYeuCau AS ClaimDate, c.NgaySuCo AS IncidentDate,
+                c.SoTienYeuCau AS ClaimAmount, c.TrangThaiYCBT AS ClaimStatus,
+                c.MoTa AS Description, c.KenhTiepNhan AS ReceivedChannel,
+                c.NguoiTao AS created_by, c.NguoiXuLy AS AssignedTo,
+                p.MaHDBH AS policy_ref_id, p.SoHopDong AS PolicyNumber, p.SoHopDongNBH AS InsurerPolicyNumber,
+                p.NgayBatDau AS PolicyStartDate, p.NgayKetThuc AS PolicyEndDate,
+                p.TrangThaiHDBH AS PolicyStatus, p.ThoiGianTao AS PolicyCreatedAt, p.ThoiGianDongBoCuoi AS PolicyLastSyncedAt,
+                cust.MaKH AS customer_id, cust.TenKH AS CustomerName, cust.NgaySinh AS CustomerDOB,
+                cust.SoDienThoai AS CustomerPhone, cust.Email AS CustomerEmail, cust.DiaChi AS CustomerAddress,
+                cust.SoCCCD AS IdentityNumber, cust.ThoiGianDongY AS ConsentAt, cust.PhienBanDongY AS ConsentVersion,
+                ins.MaNBH AS insurer_ref_id, ins.KyHieuNBH AS InsurerCode, ins.TenNBH AS InsurerName,
+                ins.EmailLienHe AS InsurerEmail, ins.TrangThaiNBH AS InsurerStatus,
+                emp_create.TenNV AS CreatedByName,
+                emp_assign.TenNV AS AssignedToName,
+                emp_assign.PhongBan AS AssignedToDepartment
+            FROM YeuCauBoiThuong c
+            JOIN HopDongBaoHiem p ON c.MaHDBH = p.MaHDBH
+            JOIN KhachHang cust ON p.MaKH = cust.MaKH
+            JOIN NhaBaoHiem ins ON c.MaNBH = ins.MaNBH
+            LEFT JOIN NhanVien emp_create ON c.NguoiTao = emp_create.MaNV
+            LEFT JOIN NhanVien emp_assign ON c.NguoiXuLy = emp_assign.MaNV
+            WHERE c.MaYCBT = $1;
         `;
         const claimResult = await db.query(claimSql, [claimId]);
 
@@ -45,47 +50,75 @@ async function getClaimDetails(claimId) {
 
         const raw = claimResult.rows[0];
 
-        // 2. Lấy thông tin y tế (MedicalRecord) kèm thông tin Cơ sở y tế (HealthcareProvider)
+        // 2. Lấy thông tin y tế (HoSoYTe) kèm thông tin Cơ sở y tế (CoSoYTe)
         const medSql = `
             SELECT 
-                m.*,
-                hp.ProviderName, hp.ProviderType, hp.Address AS ProviderAddress,
-                hp.Phone AS ProviderPhone, hp.IsCashlessNetwork, hp.ProviderStatus
-            FROM MedicalRecord m
-            LEFT JOIN HealthcareProvider hp ON m.provider_id = hp.provider_id
-            WHERE m.claim_id = $1
-            ORDER BY m.record_id ASC;
+                m.MaHSYT AS record_id, m.MaYCBT AS claim_id, m.MaCSYT AS provider_id,
+                m.MaChanDoan AS DiagnosisCode, m.MoTaChanDoan AS DiagnosisDescription,
+                m.NgayNhapVien AS AdmissionDate, m.NgayXuatVien AS DischargeDate,
+                m.LoaiDieuTri AS TreatmentType,
+                hp.TenCSYT AS ProviderName, hp.LoaiCSYT AS ProviderType, hp.DiaChi AS ProviderAddress,
+                hp.SoDienThoai AS ProviderPhone, hp.ThuocMangLuoiBaoLanh AS IsCashlessNetwork, hp.TrangThaiCSYT AS ProviderStatus
+            FROM HoSoYTe m
+            LEFT JOIN CoSoYTe hp ON m.MaCSYT = hp.MaCSYT
+            WHERE m.MaYCBT = $1
+            ORDER BY m.MaHSYT ASC;
         `;
         const medResult = await db.query(medSql, [claimId]);
 
-        // 3. Lấy danh sách chi phí (ClaimExpense)
-        const expSql = `SELECT * FROM ClaimExpense WHERE claim_id = $1 ORDER BY expense_id ASC;`;
+        // 3. Lấy danh sách chi phí (ChiPhiBoiThuong)
+        const expSql = `
+            SELECT
+                MaChiPhi AS expense_id, MaYCBT AS claim_id, LoaiChiPhi AS ExpenseType,
+                MaQuyenLoi AS BenefitCode, SoTienYeuCau AS RequestedAmount,
+                SoTienHopLe AS EligibleAmount, SoTienTuChoi AS RejectedAmount,
+                SoTienDuyet AS ApprovedAmount, LyDo AS Reason
+            FROM ChiPhiBoiThuong
+            WHERE MaYCBT = $1
+            ORDER BY MaChiPhi ASC;
+        `;
         const expResult = await db.query(expSql, [claimId]);
 
-        // 4. Lấy danh sách chứng từ (ClaimDocument) kèm tên người xác minh
+        // 4. Lấy danh sách chứng từ (ChungTuBoiThuong) kèm tên người xác minh
         const docSql = `
             SELECT 
-                d.*,
-                emp_ver.FullName AS VerifiedByName
-            FROM ClaimDocument d
-            LEFT JOIN Employee emp_ver ON d.VerifiedBy = emp_ver.employee_id
-            WHERE d.claim_id = $1
-            ORDER BY d.UploadedAt ASC, d.document_id ASC;
+                d.MaChungTu AS document_id, d.MaYCBT AS claim_id, d.LoaiChungTu AS DocumentType,
+                d.DuongDanTep AS FilePath, d.DinhDangTep AS MimeType, d.KichThuocTep AS FileSize,
+                d.MaBamTep AS FileHash, d.NguonTaiLen AS Source, d.ThoiGianTaiLen AS UploadedAt,
+                d.TrangThaiXacMinh AS VerificationStatus, d.NguoiXacMinh AS VerifiedBy,
+                d.ThoiGianXacMinh AS VerifiedAt, d.ThoiGianGuiNBH AS SentToInsurerAt,
+                emp_ver.TenNV AS VerifiedByName
+            FROM ChungTuBoiThuong d
+            LEFT JOIN NhanVien emp_ver ON d.NguoiXacMinh = emp_ver.MaNV
+            WHERE d.MaYCBT = $1
+            ORDER BY d.ThoiGianTaiLen ASC, d.MaChungTu ASC;
         `;
         const docResult = await db.query(docSql, [claimId]);
 
-        // 5. Lấy lịch sử xử lý (ClaimHistory)
-        const hisSql = `SELECT * FROM ClaimHistory WHERE claim_id = $1 ORDER BY ChangedAt DESC, history_id DESC;`;
+        // 5. Lấy lịch sử xử lý (LichSuBoiThuong)
+        const hisSql = `
+            SELECT
+                MaLichSu AS history_id, MaYCBT AS claim_id, LoaiTacNhan AS ActorType,
+                MaTacNhan AS ActorID, TrangThaiCu AS OldStatus, TrangThaiMoi AS NewStatus,
+                GhiChu AS Note, ThoiGianThayDoi AS ChangedAt
+            FROM LichSuBoiThuong
+            WHERE MaYCBT = $1
+            ORDER BY ThoiGianThayDoi DESC, MaLichSu DESC;
+        `;
         const hisResult = await db.query(hisSql, [claimId]);
 
-        // 6. Lấy danh sách yêu cầu bổ sung chứng từ từ DNBH (InfoRequest)
+        // 6. Lấy danh sách yêu cầu bổ sung chứng từ từ DNBH (YeuCauBoSungThongTin)
         let infoRequests = [];
         try {
             const infoReqSql = `
-                SELECT *
-                FROM InfoRequest
-                WHERE claim_id = $1
-                ORDER BY RequestedAt DESC;
+                SELECT
+                    MaYCBS AS request_id, MaYCBT AS claim_id, MaLuotGui AS submission_id,
+                    NoiDungYeuCau AS RequestContent, ThoiGianYeuCau AS RequestedAt,
+                    HanHoanThanh AS DueDate, TrangThaiYCBS AS InfoRequestStatus,
+                    ThoiGianHoanThanh AS ResolvedAt
+                FROM YeuCauBoSungThongTin
+                WHERE MaYCBT = $1
+                ORDER BY ThoiGianYeuCau DESC;
             `;
             const infoReqRes = await db.query(infoReqSql, [claimId]);
             infoRequests = infoReqRes.rows.map(r => ({
@@ -99,23 +132,26 @@ async function getClaimDetails(claimId) {
                 ResolvedAt: r.resolvedat
             }));
         } catch (infoErr) {
-            console.warn('Cảnh báo khi truy vấn InfoRequest:', infoErr.message);
+            console.warn('Cảnh báo khi truy vấn YeuCauBoSungThongTin:', infoErr.message);
         }
 
-        // 7. Lấy danh sách kết quả phản hồi thẩm định từ DNBH (InsurerResponse + ClaimSubmission)
+        // 7. Lấy danh sách kết quả phản hồi thẩm định từ DNBH (PhanHoiNhaBaoHiem + LuotGuiBoiThuong)
         let insurerResponses = [];
         try {
             const respSql = `
                 SELECT 
-                    ir.*,
-                    cs.InsurerClaimRef,
-                    cs.SubmissionStatus,
-                    cs.SubmittedAt,
-                    cs.AttemptNo
-                FROM InsurerResponse ir
-                JOIN ClaimSubmission cs ON ir.submission_id = cs.submission_id
-                WHERE cs.claim_id = $1
-                ORDER BY ir.ReceivedAt DESC, ir.response_id DESC;
+                    ir.MaPhanHoi AS response_id, ir.MaLuotGui AS submission_id,
+                    ir.QuyetDinh AS Decision, ir.SoTienDuyet AS ApprovedAmount,
+                    ir.SoTienTuChoi AS RejectedAmount, ir.LyDo AS Reason,
+                    ir.ThoiGianNhan AS ReceivedAt,
+                    cs.MaThamChieuNBH AS InsurerClaimRef,
+                    cs.TrangThaiGui AS SubmissionStatus,
+                    cs.ThoiGianGui AS SubmittedAt,
+                    cs.LanThu AS AttemptNo
+                FROM PhanHoiNhaBaoHiem ir
+                JOIN LuotGuiBoiThuong cs ON ir.MaLuotGui = cs.MaLuotGui
+                WHERE cs.MaYCBT = $1
+                ORDER BY ir.ThoiGianNhan DESC, ir.MaPhanHoi DESC;
             `;
             const respRes = await db.query(respSql, [claimId]);
             insurerResponses = respRes.rows.map(r => ({
@@ -132,17 +168,22 @@ async function getClaimDetails(claimId) {
                 ReceivedAt: r.receivedat
             }));
         } catch (respErr) {
-            console.warn('Cảnh báo khi truy vấn InsurerResponse:', respErr.message);
+            console.warn('Cảnh báo khi truy vấn PhanHoiNhaBaoHiem:', respErr.message);
         }
 
-        // 8. Lấy danh sách lịch sử các lượt gửi hồ sơ sang DNBH (ClaimSubmission - Outbound)
+        // 8. Lấy danh sách lịch sử các lượt gửi hồ sơ sang DNBH (LuotGuiBoiThuong - Outbound)
         let claimSubmissions = [];
         try {
             const subSql = `
-                SELECT *
-                FROM ClaimSubmission
-                WHERE claim_id = $1
-                ORDER BY AttemptNo DESC, submission_id DESC;
+                SELECT
+                    MaLuotGui AS submission_id, MaYCBT AS claim_id, MaNBH AS insurer_id,
+                    MaThamChieuNBH AS InsurerClaimRef, KhoaChongTrungLap AS IdempotencyKey,
+                    LanThu AS AttemptNo, TrangThaiGui AS SubmissionStatus,
+                    ThoiGianGui AS SubmittedAt, ThoiGianThuLaiTiepTheo AS NextRetryAt,
+                    ThoiGianNhanCallback AS CallbackReceivedAt, ThongBaoLoi AS ErrorMessage
+                FROM LuotGuiBoiThuong
+                WHERE MaYCBT = $1
+                ORDER BY LanThu DESC, MaLuotGui DESC;
             `;
             const subRes = await db.query(subSql, [claimId]);
             claimSubmissions = subRes.rows.map(r => ({
@@ -159,7 +200,7 @@ async function getClaimDetails(claimId) {
                 ErrorMessage: r.errormessage
             }));
         } catch (subErr) {
-            console.warn('Cảnh báo khi truy vấn ClaimSubmission:', subErr.message);
+            console.warn('Cảnh báo khi truy vấn LuotGuiBoiThuong:', subErr.message);
         }
 
         const primaryMed = medResult.rows[0] || null;
@@ -294,16 +335,16 @@ async function validateAndUpdateClaimStatus(claimId, actorId = 'System') {
         if (oldStatus !== newStatus) {
             await client.query('BEGIN');
 
-            // 1. Cập nhật trạng thái hồ sơ trong bảng Claim
+            // 1. Cập nhật trạng thái hồ sơ trong bảng YeuCauBoiThuong
             await client.query(
-                `UPDATE Claim SET ClaimStatus = $1 WHERE claim_id = $2;`,
+                `UPDATE YeuCauBoiThuong SET TrangThaiYCBT = $1 WHERE MaYCBT = $2;`,
                 [newStatus, claimId]
             );
 
-            // 2. Ghi nhật ký vào ClaimHistory
+            // 2. Ghi nhật ký vào LichSuBoiThuong
             const hisMaxRes = await client.query(
-                `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
-                 FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
+                `SELECT COALESCE(MAX(CAST(SUBSTRING(MaLichSu FROM 4) AS INTEGER)), 0) AS max_num
+                 FROM LichSuBoiThuong WHERE MaLichSu ~ '^HIS[0-9]+$';`
             );
             const nextHisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
             const note = validationResult.isValid
@@ -311,8 +352,8 @@ async function validateAndUpdateClaimStatus(claimId, actorId = 'System') {
                 : `Hồ sơ cần bổ sung: ${validationResult.errors.join('; ')}`;
 
             await client.query(
-                `INSERT INTO ClaimHistory (
-                    history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+                `INSERT INTO LichSuBoiThuong (
+                    MaLichSu, MaYCBT, LoaiTacNhan, MaTacNhan, TrangThaiCu, TrangThaiMoi, GhiChu, ThoiGianThayDoi
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP);`,
                 [nextHisId, claimId, 'System', actorId, oldStatus, newStatus, note]
             );

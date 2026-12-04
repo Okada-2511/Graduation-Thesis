@@ -74,19 +74,21 @@ router.get('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE',
         const { status, keyword } = req.query;
         let sql = `
             SELECT 
-                c.claim_id, c.ClaimNumber, c.ClaimType, c.ClaimDate, c.IncidentDate,
-                c.ClaimAmount, c.ClaimStatus, c.InsurerClaimRef, c.Description,
-                p.policy_id, p.PolicyNumber,
-                cust.FullName AS CustomerName,
-                ins.insurer_id, ins.InsurerName, ins.InsurerCode,
+                c.MaYCBT AS claim_id, c.SoYCBT AS ClaimNumber, c.LoaiYCBT AS ClaimType,
+                c.NgayYeuCau AS ClaimDate, c.NgaySuCo AS IncidentDate,
+                c.SoTienYeuCau AS ClaimAmount, c.TrangThaiYCBT AS ClaimStatus,
+                c.MaThamChieuNBH AS InsurerClaimRef, c.MoTa AS Description,
+                p.MaHDBH AS policy_id, p.SoHopDong AS PolicyNumber,
+                cust.TenKH AS CustomerName,
+                ins.MaNBH AS insurer_id, ins.TenNBH AS InsurerName, ins.KyHieuNBH AS InsurerCode,
                 COALESCE(
-                    (SELECT SUM(ce.ApprovedAmount) FROM ClaimExpense ce WHERE ce.claim_id = c.claim_id),
+                    (SELECT SUM(ce.SoTienDuyet) FROM ChiPhiBoiThuong ce WHERE ce.MaYCBT = c.MaYCBT),
                     0
                 ) AS ApprovedAmount
-            FROM Claim c
-            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
-            JOIN customer cust ON p.customer_id = cust.customer_id
-            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
+            FROM YeuCauBoiThuong c
+            JOIN HopDongBaoHiem p ON c.MaHDBH = p.MaHDBH
+            JOIN KhachHang cust ON p.MaKH = cust.MaKH
+            JOIN NhaBaoHiem ins ON c.MaNBH = ins.MaNBH
             WHERE 1=1
         `;
         const params = [];
@@ -103,18 +105,18 @@ router.get('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE',
             const mappedGroup = statusGroupMap[status];
             if (mappedGroup) {
                 params.push(mappedGroup);
-                sql += ` AND c.ClaimStatus = ANY($${params.length}::text[])`;
+                sql += ` AND c.TrangThaiYCBT = ANY($${params.length}::text[])`;
             } else {
                 params.push(status);
-                sql += ` AND c.ClaimStatus = $${params.length}`;
+                sql += ` AND c.TrangThaiYCBT = $${params.length}`;
             }
         }
         if (keyword) {
             params.push(`%${keyword}%`);
-            sql += ` AND (c.ClaimNumber ILIKE $${params.length} OR cust.FullName ILIKE $${params.length} OR p.PolicyNumber ILIKE $${params.length})`;
+            sql += ` AND (c.SoYCBT ILIKE $${params.length} OR cust.TenKH ILIKE $${params.length} OR p.SoHopDong ILIKE $${params.length})`;
         }
 
-        sql += ` ORDER BY c.ClaimDate DESC, c.claim_id DESC;`;
+        sql += ` ORDER BY c.NgayYeuCau DESC, c.MaYCBT DESC;`;
         const result = await db.query(sql, params);
 
         const rows = result.rows.map(r => ({

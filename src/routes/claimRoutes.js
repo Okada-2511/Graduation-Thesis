@@ -49,28 +49,29 @@ router.get('/', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW
 
         let sql = `
             SELECT 
-                c.claim_id, c.ClaimNumber, c.ClaimDate, c.IncidentDate, 
-                c.ClaimAmount, c.ClaimStatus, c.InsurerClaimRef,
-                p.PolicyNumber, cust.FullName AS CustomerName, ins.InsurerName
-            FROM Claim c
-            JOIN InsurancePolicy p ON c.policy_id = p.policy_id
-            JOIN customer cust ON p.customer_id = cust.customer_id
-            JOIN Insurer ins ON c.insurer_id = ins.insurer_id
+                c.MaYCBT AS claim_id, c.SoYCBT AS ClaimNumber, c.NgayYeuCau AS ClaimDate,
+                c.NgaySuCo AS IncidentDate, c.SoTienYeuCau AS ClaimAmount,
+                c.TrangThaiYCBT AS ClaimStatus, c.MaThamChieuNBH AS InsurerClaimRef,
+                p.SoHopDong AS PolicyNumber, cust.TenKH AS CustomerName, ins.TenNBH AS InsurerName
+            FROM YeuCauBoiThuong c
+            JOIN HopDongBaoHiem p ON c.MaHDBH = p.MaHDBH
+            JOIN KhachHang cust ON p.MaKH = cust.MaKH
+            JOIN NhaBaoHiem ins ON c.MaNBH = ins.MaNBH
             WHERE 1=1
         `;
         const params = [];
 
         if (status) {
             params.push(status);
-            sql += ` AND c.ClaimStatus = $${params.length}`;
+            sql += ` AND c.TrangThaiYCBT = $${params.length}`;
         }
         if (assignedTo) {
             params.push(assignedTo);
-            sql += ` AND c.AssignedTo = $${params.length}`;
+            sql += ` AND c.NguoiXuLy = $${params.length}`;
         }
 
         params.push(limit, offset);
-        sql += ` ORDER BY c.ClaimDate DESC LIMIT $${params.length - 1} OFFSET $${params.length};`;
+        sql += ` ORDER BY c.NgayYeuCau DESC LIMIT $${params.length - 1} OFFSET $${params.length};`;
 
         const result = await db.query(sql, params);
 

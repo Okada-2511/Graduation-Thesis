@@ -34,10 +34,11 @@ function calculateSHA256(fileBuffer) {
 async function checkDuplicateDocument(fileHash, currentClaimId = null) {
     try {
         const sql = `
-            SELECT d.document_id, d.claim_id, d.DocumentType, d.UploadedAt, c.ClaimNumber
-            FROM ClaimDocument d
-            JOIN Claim c ON d.claim_id = c.claim_id
-            WHERE d.FileHash = $1
+            SELECT d.MaChungTu AS document_id, d.MaYCBT AS claim_id, d.LoaiChungTu AS DocumentType,
+                   d.ThoiGianTaiLen AS UploadedAt, c.SoYCBT AS ClaimNumber
+            FROM ChungTuBoiThuong d
+            JOIN YeuCauBoiThuong c ON d.MaYCBT = c.MaYCBT
+            WHERE d.MaBamTep = $1
             LIMIT 1;
         `;
         const result = await db.query(sql, [fileHash]);
@@ -96,27 +97,37 @@ async function saveClaimDocument(docData, fileBuffer) {
             SELECT COALESCE(
                 MAX(
                     CASE
-                        WHEN TRIM(document_id) ~ '^DOC[0-9]+$'
-                        THEN CAST(SUBSTRING(TRIM(document_id) FROM 4) AS INTEGER)
+                        WHEN TRIM(MaChungTu) ~ '^DOC[0-9]+$'
+                        THEN CAST(SUBSTRING(TRIM(MaChungTu) FROM 4) AS INTEGER)
                         ELSE 0
                     END
                 ),
                 0
             ) AS max_num
-            FROM ClaimDocument;
+            FROM ChungTuBoiThuong;
         `);
         const nextNum = parseInt(idResult.rows[0].max_num, 10) + 1;
         const documentId = `DOC${String(nextNum).padStart(3, '0')}`;
 
-        // 5. Ghi thông tin vào bảng ClaimDocument
+        // 5. Ghi thông tin vào bảng ChungTuBoiThuong
         const insertSql = `
-            INSERT INTO ClaimDocument (
-                document_id, claim_id, DocumentType, FilePath, MimeType, 
-                FileSize, FileHash, Source, UploadedAt, VerificationStatus
+            INSERT INTO ChungTuBoiThuong (
+                MaChungTu, MaYCBT, LoaiChungTu, DuongDanTep, DinhDangTep,
+                KichThuocTep, MaBamTep, NguonTaiLen, ThoiGianTaiLen, TrangThaiXacMinh
             ) VALUES (
-                $1, $2, $3, $4, $5, 
+                $1, $2, $3, $4, $5,
                 $6, $7, $8, CURRENT_TIMESTAMP, 'PENDING'
-            ) RETURNING *;
+            ) RETURNING
+                MaChungTu AS document_id,
+                MaYCBT AS claim_id,
+                LoaiChungTu AS documenttype,
+                DuongDanTep AS filepath,
+                DinhDangTep AS mimetype,
+                KichThuocTep AS filesize,
+                MaBamTep AS filehash,
+                NguonTaiLen AS source,
+                ThoiGianTaiLen AS uploadedat,
+                TrangThaiXacMinh AS verificationstatus;
         `;
         const values = [
             documentId,
@@ -130,10 +141,22 @@ async function saveClaimDocument(docData, fileBuffer) {
         ];
 
         const inserted = await db.query(insertSql, values);
+        const row = inserted.rows[0];
 
         return {
             success: true,
-            document: inserted.rows[0],
+            document: {
+                DocumentID: String(row.document_id || documentId).trim(),
+                ClaimID: String(row.claim_id || docData.claimId).trim(),
+                DocumentType: row.documenttype,
+                FilePath: row.filepath,
+                MimeType: row.mimetype,
+                FileSize: row.filesize,
+                FileHash: row.filehash,
+                Source: row.source,
+                UploadedAt: row.uploadedat,
+                VerificationStatus: row.verificationstatus
+            },
             warning: duplicateCheck.isDuplicate ? duplicateCheck.message : null
         };
 
@@ -153,10 +176,12 @@ async function getClaimDocumentContent(claimId, documentId) {
     try {
         const sql = `
             SELECT
-                document_id, claim_id, DocumentType, FilePath, MimeType,
-                FileSize, FileHash, Source, UploadedAt, VerificationStatus
-            FROM ClaimDocument
-            WHERE TRIM(claim_id) = TRIM($1) AND TRIM(document_id) = TRIM($2)
+                MaChungTu AS document_id, MaYCBT AS claim_id, LoaiChungTu AS DocumentType,
+                DuongDanTep AS FilePath, DinhDangTep AS MimeType, KichThuocTep AS FileSize,
+                MaBamTep AS FileHash, NguonTaiLen AS Source, ThoiGianTaiLen AS UploadedAt,
+                TrangThaiXacMinh AS VerificationStatus
+            FROM ChungTuBoiThuong
+            WHERE TRIM(MaYCBT) = TRIM($1) AND TRIM(MaChungTu) = TRIM($2)
             LIMIT 1;
         `;
         const result = await db.query(sql, [claimId, documentId]);
@@ -224,10 +249,12 @@ async function verifyClaimDocument(claimId, documentId, options = {}) {
 
         // 1. Kiểm tra tồn tại chứng từ thuộc đúng hồ sơ
         const docRes = await client.query(
-            `SELECT d.*, c.ClaimStatus
-             FROM ClaimDocument d
-             JOIN Claim c ON d.claim_id = c.claim_id
-             WHERE TRIM(d.claim_id) = TRIM($1) AND TRIM(d.document_id) = TRIM($2)
+            `SELECT
+                d.MaChungTu AS document_id, d.MaYCBT AS claim_id, d.LoaiChungTu AS documenttype,
+                c.TrangThaiYCBT AS claimstatus
+             FROM ChungTuBoiThuong d
+             JOIN YeuCauBoiThuong c ON d.MaYCBT = c.MaYCBT
+             WHERE TRIM(d.MaYCBT) = TRIM($1) AND TRIM(d.MaChungTu) = TRIM($2)
              FOR UPDATE OF d;`,
             [claimId, documentId]
         );
@@ -244,12 +271,12 @@ async function verifyClaimDocument(claimId, documentId, options = {}) {
         const docIdTrimmed = String(docRow.document_id || documentId).trim();
         const claimIdTrimmed = String(docRow.claim_id || claimId).trim();
 
-        // 2. Xác thực mã nhân viên tồn tại trong bảng Employee (đảm bảo toàn vẹn khóa ngoại VerifiedBy)
+        // 2. Xác thực mã nhân viên tồn tại trong bảng NhanVien (đảm bảo toàn vẹn khóa ngoại NguoiXacMinh)
         let verifiedById = null;
         let verifiedByName = null;
         if (rawStatus !== 'PENDING' && inputEmployeeId) {
             const empRes = await client.query(
-                `SELECT employee_id, FullName FROM Employee WHERE TRIM(employee_id) = TRIM($1) LIMIT 1;`,
+                `SELECT MaNV AS employee_id, TenNV AS FullName FROM NhanVien WHERE TRIM(MaNV) = TRIM($1) LIMIT 1;`,
                 [inputEmployeeId]
             );
             if (empRes.rows.length > 0) {
@@ -258,34 +285,38 @@ async function verifyClaimDocument(claimId, documentId, options = {}) {
             }
         }
 
-        // 3. Cập nhật bảng ClaimDocument
+        // 3. Cập nhật bảng ChungTuBoiThuong
         let updatedRes;
         if (rawStatus === 'PENDING') {
             updatedRes = await client.query(
-                `UPDATE ClaimDocument
-                 SET VerificationStatus = 'PENDING',
-                     VerifiedBy = NULL,
-                     VerifiedAt = NULL
-                 WHERE TRIM(claim_id) = TRIM($1) AND TRIM(document_id) = TRIM($2)
-                 RETURNING *;`,
+                `UPDATE ChungTuBoiThuong
+                 SET TrangThaiXacMinh = 'PENDING',
+                     NguoiXacMinh = NULL,
+                     ThoiGianXacMinh = NULL
+                 WHERE TRIM(MaYCBT) = TRIM($1) AND TRIM(MaChungTu) = TRIM($2)
+                 RETURNING MaChungTu AS document_id, MaYCBT AS claim_id, LoaiChungTu AS documenttype,
+                           TrangThaiXacMinh AS verificationstatus, NguoiXacMinh AS verifiedby,
+                           ThoiGianXacMinh AS verifiedat;`,
                 [claimIdTrimmed, docIdTrimmed]
             );
         } else {
             updatedRes = await client.query(
-                `UPDATE ClaimDocument
-                 SET VerificationStatus = $1,
-                     VerifiedBy = $2,
-                     VerifiedAt = CURRENT_TIMESTAMP
-                 WHERE TRIM(claim_id) = TRIM($3) AND TRIM(document_id) = TRIM($4)
-                 RETURNING *;`,
+                `UPDATE ChungTuBoiThuong
+                 SET TrangThaiXacMinh = $1,
+                     NguoiXacMinh = $2,
+                     ThoiGianXacMinh = CURRENT_TIMESTAMP
+                 WHERE TRIM(MaYCBT) = TRIM($3) AND TRIM(MaChungTu) = TRIM($4)
+                 RETURNING MaChungTu AS document_id, MaYCBT AS claim_id, LoaiChungTu AS documenttype,
+                           TrangThaiXacMinh AS verificationstatus, NguoiXacMinh AS verifiedby,
+                           ThoiGianXacMinh AS verifiedat;`,
                 [rawStatus, verifiedById, claimIdTrimmed, docIdTrimmed]
             );
         }
 
-        // 4. Ghi nhật ký truy vết (Audit Log) vào bảng ClaimHistory
+        // 4. Ghi nhật ký truy vết (Audit Log) vào bảng LichSuBoiThuong
         const hisMaxRes = await client.query(
-            `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
-             FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
+            `SELECT COALESCE(MAX(CAST(SUBSTRING(MaLichSu FROM 4) AS INTEGER)), 0) AS max_num
+             FROM LichSuBoiThuong WHERE MaLichSu ~ '^HIS[0-9]+$';`
         );
         const nextHisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
         const actionLabel =
@@ -299,8 +330,8 @@ async function verifyClaimDocument(claimId, documentId, options = {}) {
             : `${actionLabel} chứng từ ${docIdTrimmed} (${docType})`;
 
         await client.query(
-            `INSERT INTO ClaimHistory (
-                history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+            `INSERT INTO LichSuBoiThuong (
+                MaLichSu, MaYCBT, LoaiTacNhan, MaTacNhan, TrangThaiCu, TrangThaiMoi, GhiChu, ThoiGianThayDoi
             ) VALUES ($1, $2, 'Employee', $3, $4, $4, $5, CURRENT_TIMESTAMP);`,
             [nextHisId, claimIdTrimmed, verifiedById || inputEmployeeId || 'System', currentClaimStatus, historyNote.slice(0, 255)]
         );
@@ -354,7 +385,7 @@ async function verifyAllPendingDocuments(claimId, employeeId = '') {
         await client.query('BEGIN');
 
         const claimRes = await client.query(
-            `SELECT claim_id, ClaimStatus FROM Claim WHERE TRIM(claim_id) = TRIM($1) LIMIT 1;`,
+            `SELECT MaYCBT AS claim_id, TrangThaiYCBT AS ClaimStatus FROM YeuCauBoiThuong WHERE TRIM(MaYCBT) = TRIM($1) LIMIT 1;`,
             [claimId]
         );
         if (claimRes.rows.length === 0) {
@@ -368,7 +399,7 @@ async function verifyAllPendingDocuments(claimId, employeeId = '') {
         let verifiedById = null;
         if (inputEmployeeId) {
             const empRes = await client.query(
-                `SELECT employee_id FROM Employee WHERE TRIM(employee_id) = TRIM($1) LIMIT 1;`,
+                `SELECT MaNV AS employee_id FROM NhanVien WHERE TRIM(MaNV) = TRIM($1) LIMIT 1;`,
                 [inputEmployeeId]
             );
             if (empRes.rows.length > 0) {
@@ -377,13 +408,13 @@ async function verifyAllPendingDocuments(claimId, employeeId = '') {
         }
 
         const updatedRes = await client.query(
-            `UPDATE ClaimDocument
-             SET VerificationStatus = 'VERIFIED',
-                 VerifiedBy = $1,
-                 VerifiedAt = CURRENT_TIMESTAMP
-             WHERE TRIM(claim_id) = TRIM($2)
-               AND UPPER(VerificationStatus) = 'PENDING'
-             RETURNING document_id;`,
+            `UPDATE ChungTuBoiThuong
+             SET TrangThaiXacMinh = 'VERIFIED',
+                 NguoiXacMinh = $1,
+                 ThoiGianXacMinh = CURRENT_TIMESTAMP
+             WHERE TRIM(MaYCBT) = TRIM($2)
+               AND UPPER(TrangThaiXacMinh) = 'PENDING'
+             RETURNING MaChungTu AS document_id;`,
             [verifiedById, claimIdTrimmed]
         );
 
@@ -391,15 +422,15 @@ async function verifyAllPendingDocuments(claimId, employeeId = '') {
 
         if (documentIds.length > 0) {
             const hisMaxRes = await client.query(
-                `SELECT COALESCE(MAX(CAST(SUBSTRING(history_id FROM 4) AS INTEGER)), 0) AS max_num
-                 FROM ClaimHistory WHERE history_id ~ '^HIS[0-9]+$';`
+                `SELECT COALESCE(MAX(CAST(SUBSTRING(MaLichSu FROM 4) AS INTEGER)), 0) AS max_num
+                 FROM LichSuBoiThuong WHERE MaLichSu ~ '^HIS[0-9]+$';`
             );
             const nextHisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
             const historyNote = `Xác thực đồng loạt ${documentIds.length} chứng từ (${documentIds.join(', ')}) đạt yêu cầu hợp lệ`;
 
             await client.query(
-                `INSERT INTO ClaimHistory (
-                    history_id, claim_id, ActorType, ActorID, OldStatus, NewStatus, Note, ChangedAt
+                `INSERT INTO LichSuBoiThuong (
+                    MaLichSu, MaYCBT, LoaiTacNhan, MaTacNhan, TrangThaiCu, TrangThaiMoi, GhiChu, ThoiGianThayDoi
                 ) VALUES ($1, $2, 'Employee', $3, $4, $4, $5, CURRENT_TIMESTAMP);`,
                 [nextHisId, claimIdTrimmed, verifiedById || inputEmployeeId || 'System', currentClaimStatus, historyNote.slice(0, 255)]
             );

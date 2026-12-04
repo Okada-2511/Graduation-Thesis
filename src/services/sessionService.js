@@ -36,46 +36,46 @@ async function ensureSessionSchema() {
     if (sessionSchemaChecked) return;
     try {
         await db.query(`
-            CREATE TABLE IF NOT EXISTS user_session (
-                session_id VARCHAR(36) NOT NULL,
-                account_id CHAR(6) NOT NULL,
-                device_name VARCHAR(120) NOT NULL,
-                os_name VARCHAR(60),
-                browser_name VARCHAR(60),
-                device_type VARCHAR(30) NOT NULL DEFAULT 'DESKTOP',
-                user_agent VARCHAR(500),
-                ip_address VARCHAR(64),
-                status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-                security_flag VARCHAR(50),
-                security_note VARCHAR(255),
-                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                last_activity_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                expires_at TIMESTAMPTZ NOT NULL,
-                revoked_at TIMESTAMPTZ,
-                revoked_by CHAR(6),
-                revoke_reason VARCHAR(255),
-                CONSTRAINT pk_user_session PRIMARY KEY (session_id),
-                CONSTRAINT fk_user_session_account FOREIGN KEY (account_id)
-                    REFERENCES account(account_id) ON DELETE NO ACTION ON UPDATE NO ACTION
+            CREATE TABLE IF NOT EXISTS PhienDangNhap (
+                MaPhien VARCHAR(36) NOT NULL,
+                MaTaiKhoan CHAR(6) NOT NULL,
+                TenThietBi VARCHAR(120) NOT NULL,
+                TenHeDieuHanh VARCHAR(60),
+                TenTrinhDuyet VARCHAR(60),
+                LoaiThietBi VARCHAR(30) NOT NULL DEFAULT 'DESKTOP',
+                ThongTinTrinhDuyet VARCHAR(500),
+                DiaChiIP VARCHAR(64),
+                TrangThai VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                CoBaoMat VARCHAR(50),
+                GhiChuBaoMat VARCHAR(255),
+                ThoiGianTao TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                HoatDongCuoi TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                ThoiGianHetHan TIMESTAMPTZ NOT NULL,
+                ThoiGianThuHoi TIMESTAMPTZ,
+                NguoiThuHoi CHAR(6),
+                LyDoThuHoi VARCHAR(255),
+                CONSTRAINT pk_phien_dang_nhap PRIMARY KEY (MaPhien),
+                CONSTRAINT fk_phien_dang_nhap_tai_khoan FOREIGN KEY (MaTaiKhoan)
+                    REFERENCES TaiKhoan(MaTaiKhoan) ON DELETE NO ACTION ON UPDATE NO ACTION
             );
         `);
 
         await db.query(`
-            CREATE INDEX IF NOT EXISTS idx_user_session_account_status
-            ON user_session(account_id, status);
+            CREATE INDEX IF NOT EXISTS idx_phien_tai_khoan_trang_thai
+            ON PhienDangNhap(MaTaiKhoan, TrangThai);
         `);
         await db.query(`
-            CREATE INDEX IF NOT EXISTS idx_user_session_status_activity
-            ON user_session(status, last_activity_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_phien_trang_thai_hoat_dong
+            ON PhienDangNhap(TrangThai, HoatDongCuoi DESC);
         `);
         await db.query(`
-            CREATE INDEX IF NOT EXISTS idx_user_session_created_at
-            ON user_session(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_phien_thoi_gian_tao
+            ON PhienDangNhap(ThoiGianTao DESC);
         `);
 
         sessionSchemaChecked = true;
     } catch (error) {
-        console.error('Lỗi khi kiểm tra/khởi tạo schema bảng user_session:', error.message);
+        console.error('Lỗi khi kiểm tra/khởi tạo schema bảng PhienDangNhap:', error.message);
         throw error;
     }
 }
@@ -230,50 +230,52 @@ function parseUserAgent(uaString) {
  */
 function normalizeSessionRecord(row, currentSessionId = null) {
     if (!row) return null;
-    const sessionId = String(row.session_id || row.SessionID || '').trim();
-    const accountId = String(row.account_id || row.AccountID || '').trim();
-    const revokedBy = row.revoked_by ? String(row.revoked_by).trim() : null;
+    const sessionId = String(row.maphien || row.session_id || row.SessionID || '').trim();
+    const accountId = String(row.mataikhoan || row.account_id || row.AccountID || '').trim();
+    const rawRevokedBy = row.nguoithuhoi || row.revoked_by || null;
+    const revokedBy = rawRevokedBy ? String(rawRevokedBy).trim() : null;
+    const rawRoleId = row.mavaitro || row.role_id || null;
     const isCurrentSession = Boolean(currentSessionId && sessionId === String(currentSessionId).trim());
 
     return {
         SessionID: sessionId,
         AccountID: accountId,
-        Username: row.username || row.Username || '',
-        FullName: row.fullname || row.FullName || row.username || '',
-        RoleID: row.role_id ? String(row.role_id).trim() : null,
-        RoleName: row.rolename || row.RoleName || '',
-        Department: row.department || row.Department || '',
-        DeviceName: row.device_name || row.DeviceName || 'Thiết bị không xác định',
-        OSName: row.os_name || row.OSName || '',
-        BrowserName: row.browser_name || row.BrowserName || '',
-        DeviceType: row.device_type || row.DeviceType || 'DESKTOP',
-        UserAgent: row.user_agent || row.UserAgent || '',
-        IPAddress: row.ip_address || row.IPAddress || '127.0.0.1',
-        Status: String(row.status || row.Status || 'ACTIVE').toUpperCase(),
-        SecurityFlag: row.security_flag || row.SecurityFlag || null,
-        SecurityNote: row.security_note || row.SecurityNote || null,
-        CreatedAt: row.created_at || row.CreatedAt || null,
-        LastActivityAt: row.last_activity_at || row.LastActivityAt || null,
-        ExpiresAt: row.expires_at || row.ExpiresAt || null,
-        RevokedAt: row.revoked_at || row.RevokedAt || null,
+        Username: row.tendangnhap || row.username || row.Username || '',
+        FullName: row.fullname || row.tennv || row.FullName || row.tendangnhap || row.username || '',
+        RoleID: rawRoleId ? String(rawRoleId).trim() : null,
+        RoleName: row.tenvaitro || row.rolename || row.RoleName || '',
+        Department: row.phongban || row.department || row.Department || '',
+        DeviceName: row.tenthietbi || row.device_name || row.DeviceName || 'Thiết bị không xác định',
+        OSName: row.tenhedieuhanh || row.os_name || row.OSName || '',
+        BrowserName: row.tentrinhduyet || row.browser_name || row.BrowserName || '',
+        DeviceType: row.loaithietbi || row.device_type || row.DeviceType || 'DESKTOP',
+        UserAgent: row.thongtintrinhduyet || row.user_agent || row.UserAgent || '',
+        IPAddress: row.diachiip || row.ip_address || row.IPAddress || '127.0.0.1',
+        Status: String(row.trangthai || row.status || row.Status || 'ACTIVE').toUpperCase(),
+        SecurityFlag: row.cobaomat || row.security_flag || row.SecurityFlag || null,
+        SecurityNote: row.ghichubaomat || row.security_note || row.SecurityNote || null,
+        CreatedAt: row.thoigiantao || row.created_at || row.CreatedAt || null,
+        LastActivityAt: row.hoatdongcuoi || row.last_activity_at || row.LastActivityAt || null,
+        ExpiresAt: row.thoigianhethan || row.expires_at || row.ExpiresAt || null,
+        RevokedAt: row.thoigianthuhoi || row.revoked_at || row.RevokedAt || null,
         RevokedBy: revokedBy,
         RevokedByUsername: row.revoked_by_username || row.RevokedByUsername || null,
-        RevokeReason: row.revoke_reason || row.RevokeReason || null,
+        RevokeReason: row.lydothuhoi || row.revoke_reason || row.RevokeReason || null,
         IsCurrentSession: isCurrentSession
     };
 }
 
 /**
- * Đồng bộ trạng thái các phiên ACTIVE đã quá hạn expires_at sang EXPIRED
+ * Đồng bộ trạng thái các phiên ACTIVE đã quá hạn ThoiGianHetHan sang EXPIRED
  * @returns {Promise<void>}
  */
 async function expireOverdueSessions() {
     try {
         await ensureSessionSchema();
         await db.query(`
-            UPDATE user_session
-            SET status = 'EXPIRED'
-            WHERE status = 'ACTIVE' AND expires_at <= CURRENT_TIMESTAMP;
+            UPDATE PhienDangNhap
+            SET TrangThai = 'EXPIRED'
+            WHERE TrangThai = 'ACTIVE' AND ThoiGianHetHan <= CURRENT_TIMESTAMP;
         `);
     } catch (error) {
         console.error('Lỗi khi đồng bộ phiên hết hạn:', error.message);
@@ -296,18 +298,18 @@ async function evaluateSecurityAnomaly(accountId, ipAddress) {
         const cleanIp = String(ipAddress || '').trim();
 
         const activeRes = await db.query(
-            `SELECT session_id, ip_address
-             FROM user_session
-             WHERE account_id = $1
-               AND status = 'ACTIVE'
-               AND expires_at > CURRENT_TIMESTAMP;`,
+            `SELECT MaPhien, DiaChiIP
+             FROM PhienDangNhap
+             WHERE MaTaiKhoan = $1
+               AND TrangThai = 'ACTIVE'
+               AND ThoiGianHetHan > CURRENT_TIMESTAMP;`,
             [cleanAccId]
         );
 
         const activeSessions = activeRes.rows || [];
         const otherActiveIps = new Set(
             activeSessions
-                .map((r) => String(r.ip_address || '').trim())
+                .map((r) => String(r.diachiip || r.ip_address || '').trim())
                 .filter((ip) => ip && ip !== cleanIp)
         );
 
@@ -326,16 +328,16 @@ async function evaluateSecurityAnomaly(accountId, ipAddress) {
         }
 
         const lastRes = await db.query(
-            `SELECT ip_address
-             FROM user_session
-             WHERE account_id = $1
-             ORDER BY created_at DESC
+            `SELECT DiaChiIP
+             FROM PhienDangNhap
+             WHERE MaTaiKhoan = $1
+             ORDER BY ThoiGianTao DESC
              LIMIT 1;`,
             [cleanAccId]
         );
 
         if (lastRes.rowCount > 0) {
-            const lastIp = String(lastRes.rows[0].ip_address || '').trim();
+            const lastIp = String(lastRes.rows[0].diachiip || lastRes.rows[0].ip_address || '').trim();
             if (lastIp && cleanIp && lastIp !== cleanIp) {
                 return {
                     securityFlag: 'NEW_IP',
@@ -377,10 +379,10 @@ async function createSession(account, clientContext = {}, ttlSeconds = DEFAULT_S
         const expiresAt = new Date(Date.now() + Number(ttlSeconds || DEFAULT_SESSION_TTL_SECONDS) * 1000);
 
         const insertSql = `
-            INSERT INTO user_session (
-                session_id, account_id, device_name, os_name, browser_name,
-                device_type, user_agent, ip_address, status,
-                security_flag, security_note, created_at, last_activity_at, expires_at
+            INSERT INTO PhienDangNhap (
+                MaPhien, MaTaiKhoan, TenThietBi, TenHeDieuHanh, TenTrinhDuyet,
+                LoaiThietBi, ThongTinTrinhDuyet, DiaChiIP, TrangThai,
+                CoBaoMat, GhiChuBaoMat, ThoiGianTao, HoatDongCuoi, ThoiGianHetHan
             ) VALUES (
                 $1, $2, $3, $4, $5,
                 $6, $7, $8, 'ACTIVE',
@@ -434,9 +436,9 @@ async function validateAndTouchSession(sessionId) {
         }
 
         const res = await db.query(
-            `SELECT session_id, account_id, status, last_activity_at, expires_at, revoke_reason
-             FROM user_session
-             WHERE session_id = $1
+            `SELECT MaPhien, MaTaiKhoan, TrangThai, HoatDongCuoi, ThoiGianHetHan, LyDoThuHoi
+             FROM PhienDangNhap
+             WHERE MaPhien = $1
              LIMIT 1;`,
             [cleanSid]
         );
@@ -450,16 +452,18 @@ async function validateAndTouchSession(sessionId) {
         }
 
         const row = res.rows[0];
-        const status = String(row.status || '').toUpperCase();
+        const status = String(row.trangthai || row.status || '').toUpperCase();
         const now = Date.now();
-        const expiresMs = row.expires_at ? new Date(row.expires_at).getTime() : 0;
+        const rawExpires = row.thoigianhethan || row.expires_at;
+        const expiresMs = rawExpires ? new Date(rawExpires).getTime() : 0;
+        const revokeReason = row.lydothuhoi || row.revoke_reason;
 
         if (status === 'REVOKED') {
             return {
                 valid: false,
                 code: 'SESSION_REVOKED',
-                reason: row.revoke_reason
-                    ? `Phiên đăng nhập đã bị thu hồi: ${row.revoke_reason}`
+                reason: revokeReason
+                    ? `Phiên đăng nhập đã bị thu hồi: ${revokeReason}`
                     : 'Phiên đăng nhập của bạn đã bị quản trị viên thu hồi. Vui lòng đăng nhập lại.'
             };
         }
@@ -475,7 +479,7 @@ async function validateAndTouchSession(sessionId) {
         if (status === 'EXPIRED' || (expiresMs > 0 && expiresMs <= now)) {
             if (status === 'ACTIVE') {
                 await db.query(
-                    `UPDATE user_session SET status = 'EXPIRED' WHERE session_id = $1;`,
+                    `UPDATE PhienDangNhap SET TrangThai = 'EXPIRED' WHERE MaPhien = $1;`,
                     [cleanSid]
                 );
             }
@@ -486,11 +490,12 @@ async function validateAndTouchSession(sessionId) {
             };
         }
 
-        // Throttle cập nhật last_activity_at mỗi 60 giây để tránh ghi DB liên tục trên mọi request
-        const lastActMs = row.last_activity_at ? new Date(row.last_activity_at).getTime() : 0;
+        // Throttle cập nhật HoatDongCuoi mỗi 60 giây để tránh ghi DB liên tục trên mọi request
+        const rawLastAct = row.hoatdongcuoi || row.last_activity_at;
+        const lastActMs = rawLastAct ? new Date(rawLastAct).getTime() : 0;
         if (!lastActMs || now - lastActMs >= ACTIVITY_TOUCH_THROTTLE_MS) {
             await db.query(
-                `UPDATE user_session SET last_activity_at = CURRENT_TIMESTAMP WHERE session_id = $1;`,
+                `UPDATE PhienDangNhap SET HoatDongCuoi = CURRENT_TIMESTAMP WHERE MaPhien = $1;`,
                 [cleanSid]
             );
         }
@@ -499,7 +504,7 @@ async function validateAndTouchSession(sessionId) {
             valid: true,
             session: {
                 SessionID: cleanSid,
-                AccountID: String(row.account_id || '').trim(),
+                AccountID: String(row.mataikhoan || row.account_id || '').trim(),
                 Status: 'ACTIVE'
             }
         };
@@ -527,18 +532,18 @@ async function listSessions(options = {}) {
         // 1. Truy vấn số liệu tổng hợp KPI
         const summarySql = `
             SELECT
-                COUNT(*) FILTER (WHERE status = 'ACTIVE' AND expires_at > CURRENT_TIMESTAMP)::int AS active_devices_count,
-                COUNT(*) FILTER (WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours')::int AS logins_last_24h_count,
+                COUNT(*) FILTER (WHERE TrangThai = 'ACTIVE' AND ThoiGianHetHan > CURRENT_TIMESTAMP)::int AS active_devices_count,
+                COUNT(*) FILTER (WHERE ThoiGianTao >= CURRENT_TIMESTAMP - INTERVAL '24 hours')::int AS logins_last_24h_count,
                 COUNT(*) FILTER (
-                    WHERE status = 'ACTIVE'
-                      AND expires_at > CURRENT_TIMESTAMP
-                      AND security_flag IS NOT NULL
+                    WHERE TrangThai = 'ACTIVE'
+                      AND ThoiGianHetHan > CURRENT_TIMESTAMP
+                      AND CoBaoMat IS NOT NULL
                 )::int AS security_alerts_count,
                 COUNT(*) FILTER (
-                    WHERE status = 'REVOKED'
-                      AND revoked_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+                    WHERE TrangThai = 'REVOKED'
+                      AND ThoiGianThuHoi >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                 )::int AS revoked_last_24h_count
-            FROM user_session;
+            FROM PhienDangNhap;
         `;
         const summaryRes = await db.query(summarySql);
         const sRow = summaryRes.rows[0] || {};
@@ -547,47 +552,47 @@ async function listSessions(options = {}) {
         let sql = `
             SELECT
                 s.*,
-                a.username,
-                a.role_id,
-                r.rolename,
-                COALESCE(e.fullname, a.username) AS fullname,
-                e.department,
-                ra.username AS revoked_by_username
-            FROM user_session s
-            JOIN account a ON s.account_id = a.account_id
-            LEFT JOIN role r ON a.role_id = r.role_id
-            LEFT JOIN employee e ON a.employee_id = e.employee_id
-            LEFT JOIN account ra ON s.revoked_by = ra.account_id
+                a.TenDangNhap,
+                a.MaVaiTro,
+                r.TenVaiTro,
+                COALESCE(e.TenNV, a.TenDangNhap) AS fullname,
+                e.PhongBan,
+                ra.TenDangNhap AS revoked_by_username
+            FROM PhienDangNhap s
+            JOIN TaiKhoan a ON s.MaTaiKhoan = a.MaTaiKhoan
+            LEFT JOIN VaiTro r ON a.MaVaiTro = r.MaVaiTro
+            LEFT JOIN NhanVien e ON a.MaNV = e.MaNV
+            LEFT JOIN TaiKhoan ra ON s.NguoiThuHoi = ra.MaTaiKhoan
             WHERE 1=1
         `;
         const params = [];
 
         if (statusFilter && statusFilter !== 'ALL') {
             params.push(statusFilter);
-            sql += ` AND UPPER(s.status) = $${params.length}`;
+            sql += ` AND UPPER(s.TrangThai) = $${params.length}`;
         }
 
         if (onlyAlerts) {
-            sql += ` AND s.security_flag IS NOT NULL`;
+            sql += ` AND s.CoBaoMat IS NOT NULL`;
         }
 
         if (keyword) {
             params.push(`%${keyword}%`);
             sql += ` AND (
-                a.username ILIKE $${params.length}
-                OR COALESCE(e.fullname, '') ILIKE $${params.length}
-                OR COALESCE(s.ip_address, '') ILIKE $${params.length}
-                OR COALESCE(s.device_name, '') ILIKE $${params.length}
-                OR COALESCE(s.os_name, '') ILIKE $${params.length}
-                OR COALESCE(s.browser_name, '') ILIKE $${params.length}
+                a.TenDangNhap ILIKE $${params.length}
+                OR COALESCE(e.TenNV, '') ILIKE $${params.length}
+                OR COALESCE(s.DiaChiIP, '') ILIKE $${params.length}
+                OR COALESCE(s.TenThietBi, '') ILIKE $${params.length}
+                OR COALESCE(s.TenHeDieuHanh, '') ILIKE $${params.length}
+                OR COALESCE(s.TenTrinhDuyet, '') ILIKE $${params.length}
             )`;
         }
 
         sql += `
             ORDER BY
-                CASE WHEN s.status = 'ACTIVE' THEN 0 ELSE 1 END ASC,
-                s.last_activity_at DESC,
-                s.created_at DESC
+                CASE WHEN s.TrangThai = 'ACTIVE' THEN 0 ELSE 1 END ASC,
+                s.HoatDongCuoi DESC,
+                s.ThoiGianTao DESC
             LIMIT 200;
         `;
 
@@ -637,12 +642,12 @@ async function revokeSession(sessionId, actorAccountId = null, reason = '', curr
         const cleanActor = actorAccountId ? String(actorAccountId).trim() : null;
 
         const updateRes = await db.query(
-            `UPDATE user_session
-             SET status = 'REVOKED',
-                 revoked_at = CURRENT_TIMESTAMP,
-                 revoked_by = $1,
-                 revoke_reason = $2
-             WHERE session_id = $3
+            `UPDATE PhienDangNhap
+             SET TrangThai = 'REVOKED',
+                 ThoiGianThuHoi = CURRENT_TIMESTAMP,
+                 NguoiThuHoi = $1,
+                 LyDoThuHoi = $2
+             WHERE MaPhien = $3
              RETURNING *;`,
             [cleanActor, cleanReason, cleanSid]
         );
@@ -675,23 +680,23 @@ async function revokeOtherSessions(currentSessionId, actorAccountId = null, reas
         let result;
         if (cleanSid) {
             result = await db.query(
-                `UPDATE user_session
-                 SET status = 'REVOKED',
-                     revoked_at = CURRENT_TIMESTAMP,
-                     revoked_by = $1,
-                     revoke_reason = $2
-                 WHERE status = 'ACTIVE'
-                   AND session_id <> $3;`,
+                `UPDATE PhienDangNhap
+                 SET TrangThai = 'REVOKED',
+                     ThoiGianThuHoi = CURRENT_TIMESTAMP,
+                     NguoiThuHoi = $1,
+                     LyDoThuHoi = $2
+                 WHERE TrangThai = 'ACTIVE'
+                   AND MaPhien <> $3;`,
                 [cleanActor, cleanReason, cleanSid]
             );
         } else {
             result = await db.query(
-                `UPDATE user_session
-                 SET status = 'REVOKED',
-                     revoked_at = CURRENT_TIMESTAMP,
-                     revoked_by = $1,
-                     revoke_reason = $2
-                 WHERE status = 'ACTIVE';`,
+                `UPDATE PhienDangNhap
+                 SET TrangThai = 'REVOKED',
+                     ThoiGianThuHoi = CURRENT_TIMESTAMP,
+                     NguoiThuHoi = $1,
+                     LyDoThuHoi = $2
+                 WHERE TrangThai = 'ACTIVE';`,
                 [cleanActor, cleanReason]
             );
         }
@@ -726,25 +731,25 @@ async function revokeSessionsByAccount(accountId, actorAccountId = null, reason 
         let result;
         if (cleanExclude) {
             result = await db.query(
-                `UPDATE user_session
-                 SET status = 'REVOKED',
-                     revoked_at = CURRENT_TIMESTAMP,
-                     revoked_by = $1,
-                     revoke_reason = $2
-                 WHERE account_id = $3
-                   AND status = 'ACTIVE'
-                   AND session_id <> $4;`,
+                `UPDATE PhienDangNhap
+                 SET TrangThai = 'REVOKED',
+                     ThoiGianThuHoi = CURRENT_TIMESTAMP,
+                     NguoiThuHoi = $1,
+                     LyDoThuHoi = $2
+                 WHERE MaTaiKhoan = $3
+                   AND TrangThai = 'ACTIVE'
+                   AND MaPhien <> $4;`,
                 [cleanActor, cleanReason, cleanAccId, cleanExclude]
             );
         } else {
             result = await db.query(
-                `UPDATE user_session
-                 SET status = 'REVOKED',
-                     revoked_at = CURRENT_TIMESTAMP,
-                     revoked_by = $1,
-                     revoke_reason = $2
-                 WHERE account_id = $3
-                   AND status = 'ACTIVE';`,
+                `UPDATE PhienDangNhap
+                 SET TrangThai = 'REVOKED',
+                     ThoiGianThuHoi = CURRENT_TIMESTAMP,
+                     NguoiThuHoi = $1,
+                     LyDoThuHoi = $2
+                 WHERE MaTaiKhoan = $3
+                   AND TrangThai = 'ACTIVE';`,
                 [cleanActor, cleanReason, cleanAccId]
             );
         }
@@ -770,10 +775,10 @@ async function markSessionLoggedOut(sessionId) {
         if (!cleanSid) return false;
 
         const res = await db.query(
-            `UPDATE user_session
-             SET status = 'LOGGED_OUT',
-                 last_activity_at = CURRENT_TIMESTAMP
-             WHERE session_id = $1 AND status = 'ACTIVE';`,
+            `UPDATE PhienDangNhap
+             SET TrangThai = 'LOGGED_OUT',
+                 HoatDongCuoi = CURRENT_TIMESTAMP
+             WHERE MaPhien = $1 AND TrangThai = 'ACTIVE';`,
             [cleanSid]
         );
         return res.rowCount > 0;

@@ -5,7 +5,8 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "test:validation": "node src/test-validation.js"
+    "test:validation": "node src/test-validation.js",
+    "db:migrate-vi": "node scripts/migrate_to_vi_db.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
