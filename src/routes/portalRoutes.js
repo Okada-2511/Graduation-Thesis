@@ -54,7 +54,8 @@ function authorizeEditClaim(req, res, next) {
  */
 router.get('/dashboard', optionalAuthenticate, authorizePermission('DASHBOARD', 'VIEW'), async (req, res, next) => {
     try {
-        const stats = await portalService.getDashboardStats();
+        const { range, year } = req.query || {};
+        const stats = await portalService.getDashboardStats({ range, year });
         return res.json({
             success: true,
             data: stats

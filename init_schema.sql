@@ -89,7 +89,6 @@ CREATE TABLE Account (
     Email VARCHAR(100) NOT NULL,
     RoleID CHAR(6) NOT NULL,
     EmployeeID CHAR(6),
-    customer_id CHAR(6),
     AccountStatus VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
     CustomPermissions JSONB NOT NULL DEFAULT '{}'::jsonb, -- Quyền ghi đè ngoại lệ riêng của tài khoản
     CreatedAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -99,12 +98,10 @@ CREATE TABLE Account (
     CONSTRAINT fk_account_role FOREIGN KEY (RoleID) 
         REFERENCES Role(RoleID) ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT fk_account_employee FOREIGN KEY (EmployeeID) 
-        REFERENCES Employee(EmployeeID) ON DELETE NO ACTION ON UPDATE NO ACTION,
-    CONSTRAINT fk_account_customer FOREIGN KEY (customer_id) 
-        REFERENCES customer(customer_id) ON DELETE NO ACTION ON UPDATE NO ACTION
+        REFERENCES Employee(EmployeeID) ON DELETE NO ACTION ON UPDATE NO ACTION
 );
 
-COMMENT ON TABLE Account IS 'Danh mục tài khoản đăng nhập hệ thống dành cho nhân viên và khách hàng';
+COMMENT ON TABLE Account IS 'Danh mục tài khoản đăng nhập hệ thống dành cho nhân viên nội bộ';
 
 -- 3c. Bảng Giám sát thiết bị & Phiên đăng nhập (user_session)
 CREATE TABLE user_session (

@@ -956,13 +956,43 @@
 
         /**
          * Lấy dữ liệu thống kê Dashboard (/api/portal/dashboard)
+         * @param {Object} [filters={}] Bộ lọc thời gian ({ range, year })
          * @returns {Promise<Object>}
          */
-        async getDashboard() {
+        async getDashboard(filters = {}) {
             try {
-                const res = await this.request('/api/portal/dashboard', { method: 'GET' });
+                const params = new URLSearchParams();
+                if (filters?.range) params.set('range', String(filters.range));
+                if (filters?.year) params.set('year', String(filters.year));
+                const qs = params.toString() ? `?${params.toString()}` : '';
+
+                const res = await this.request(`/api/portal/dashboard${qs}`, { method: 'GET' });
                 const raw = res.data || res;
                 const statusCounts = raw.statusCounts || raw.byStatus || {};
+
+                const byStatus = {
+                    Received: Number(statusCounts.Received ?? raw.receivedCount ?? 0),
+                    PendingVerification: Number(statusCounts.PendingVerification ?? raw.pendingVerificationCount ?? 0),
+                    PreValidationOk: Number(statusCounts.PreValidationOk ?? raw.preValidationOkCount ?? 0),
+                    NeedMoreInfo: Number(statusCounts.NeedMoreInfo ?? raw.needMoreInfoCount ?? 0),
+                    SubmittedToInsurer: Number(statusCounts.SubmittedToInsurer ?? raw.submittedToInsurerCount ?? 0),
+                    FailedSubmission: Number(statusCounts.FailedSubmission ?? raw.failedSubmissionCount ?? 0),
+                    Approved: Number(statusCounts.Approved ?? raw.fullApprovedCount ?? 0),
+                    PartiallyApproved: Number(statusCounts.PartiallyApproved ?? raw.partiallyApprovedCount ?? 0),
+                    Rejected: Number(statusCounts.Rejected ?? raw.rejectedCount ?? 0)
+                };
+
+                const internalProcessingCount = Number(
+                    raw.internalProcessingCount ??
+                        (byStatus.Received + byStatus.PendingVerification + byStatus.PreValidationOk)
+                );
+                const inProgressCount = Number(
+                    raw.inProgressCount ??
+                        (internalProcessingCount + byStatus.SubmittedToInsurer + byStatus.FailedSubmission)
+                );
+                const approvedCount = Number(
+                    raw.approvedCount ?? (byStatus.Approved + byStatus.PartiallyApproved)
+                );
 
                 return {
                     success: true,
@@ -970,18 +1000,29 @@
                         totalClaims: Number(raw.totalClaims ?? 0),
                         totalRequestedAmount: Number(raw.totalRequestedAmount ?? raw.totalClaimAmount ?? 0),
                         totalApprovedAmount: Number(raw.totalApprovedAmount ?? 0),
-                        byStatus: {
-                            Received: Number(statusCounts.Received ?? raw.receivedCount ?? 0),
-                            PreValidationOk: Number(statusCounts.PreValidationOk ?? raw.preValidationOkCount ?? 0),
-                            NeedMoreInfo: Number(statusCounts.NeedMoreInfo ?? raw.needMoreInfoCount ?? 0),
-                            SubmittedToInsurer: Number(statusCounts.SubmittedToInsurer ?? raw.submittedToInsurerCount ?? 0),
-                            Approved: Number(statusCounts.Approved ?? raw.approvedCount ?? 0),
-                            PartiallyApproved: Number(statusCounts.PartiallyApproved ?? raw.partiallyApprovedCount ?? 0),
-                            Rejected: Number(statusCounts.Rejected ?? raw.rejectedCount ?? 0)
+                        summary: {
+                            totalClaims: Number(raw.totalClaims ?? 0),
+                            totalRequestedAmount: Number(raw.totalRequestedAmount ?? raw.totalClaimAmount ?? 0),
+                            totalApprovedAmount: Number(raw.totalApprovedAmount ?? 0),
+                            inProgressCount,
+                            internalProcessingCount,
+                            submittedToInsurerCount: byStatus.SubmittedToInsurer,
+                            failedSubmissionCount: byStatus.FailedSubmission,
+                            preValidationOkCount: byStatus.PreValidationOk,
+                            needMoreInfoCount: byStatus.NeedMoreInfo,
+                            approvedCount,
+                            fullApprovedCount: byStatus.Approved,
+                            partiallyApprovedCount: byStatus.PartiallyApproved,
+                            rejectedCount: byStatus.Rejected
                         },
+                        byStatus,
                         byInsurer: Array.isArray(raw.byInsurer || raw.insurerStats)
                             ? (raw.byInsurer || raw.insurerStats)
                             : [],
+                        monthlyStats: Array.isArray(raw.monthlyStats) ? raw.monthlyStats : [],
+                        byClaimType: Array.isArray(raw.byClaimType) ? raw.byClaimType : [],
+                        availableYears: Array.isArray(raw.availableYears) ? raw.availableYears : [],
+                        appliedFilter: raw.appliedFilter || { range: 'all', year: null },
                         recentClaims: Array.isArray(raw.recentClaims)
                             ? raw.recentClaims.map(normalizeRecord)
                             : []

@@ -4124,3 +4124,268 @@ p,
         scroll-behavior: auto !important;
     }
 }
+
+/* ==========================================================================
+   13. KHU VỰC BIỂU ĐỒ THỐNG KÊ TRANG TỔNG QUAN (DASHBOARD ANALYTICS CHARTS)
+   ========================================================================== */
+.dashboard-analytics-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 22px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+
+.dashboard-section-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-main);
+    letter-spacing: -0.01em;
+}
+
+.dashboard-section-subtitle {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.dashboard-analytics-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.dashboard-range-select {
+    min-width: 170px;
+    background-color: var(--bg-surface);
+}
+
+.dashboard-charts-row-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1.15fr);
+    gap: 18px;
+    margin-bottom: 18px;
+}
+
+.dashboard-charts-row-secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 8px;
+}
+
+.chart-card {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 0;
+    overflow: hidden;
+}
+
+.chart-card-header {
+    align-items: flex-start;
+    gap: 12px;
+    padding-bottom: 12px;
+}
+
+.chart-card-subtitle {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--text-muted);
+    font-weight: 400;
+}
+
+.chart-canvas-wrap {
+    position: relative;
+    width: 100%;
+    padding: 8px 16px 16px;
+    flex: 1;
+}
+
+.chart-canvas-wrap-lg {
+    height: 310px;
+}
+
+.chart-canvas-wrap-md {
+    height: 295px;
+}
+
+.chart-status-body {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    padding: 8px 16px 16px;
+    flex: 1;
+}
+
+.chart-canvas-wrap-doughnut {
+    padding: 0;
+    height: 180px;
+    width: 180px;
+    margin: 0 auto;
+    flex: none;
+}
+
+.doughnut-center-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.doughnut-center-value {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--text-main);
+    line-height: 1.1;
+}
+
+.doughnut-center-caption {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
+.status-legend-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.status-legend-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid transparent;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.status-legend-item:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+    transform: translateX(2px);
+}
+
+.status-legend-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.status-legend-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.status-legend-name {
+    color: var(--text-secondary);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.status-legend-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+
+.status-legend-count {
+    font-weight: 700;
+    color: var(--text-main);
+}
+
+.status-legend-pct {
+    color: var(--text-muted);
+    min-width: 34px;
+    text-align: right;
+}
+
+.chart-mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    padding: 2px;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.chart-mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: calc(var(--radius-sm) - 2px);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.chart-mode-btn:hover {
+    color: var(--text-main);
+}
+
+.chart-mode-btn.active {
+    background: var(--brand-primary);
+    color: var(--text-on-brand);
+    box-shadow: var(--shadow-sm);
+}
+
+.chart-empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 16px;
+    font-size: 13px;
+    color: var(--text-muted);
+    background: var(--bg-surface);
+}
+
+@media (max-width: 1180px) {
+    .dashboard-charts-row-main,
+    .dashboard-charts-row-secondary {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .chart-status-body {
+        grid-template-columns: 1fr;
+    }
+
+    .dashboard-analytics-header {
+        align-items: flex-start;
+    }
+}

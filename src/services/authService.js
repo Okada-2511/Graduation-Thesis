@@ -310,17 +310,12 @@ function normalizeAccountRecord(row) {
     const roleDescription = row.RoleDescription || row.roledescription || row.motavaitro || null;
     const rawEmpId = row.EmployeeID || row.employeeid || row.employee_id || row.manv || null;
     const employeeId = rawEmpId ? String(rawEmpId).trim() : null;
-    const rawCustId = row.customer_id || row.CustomerID || row.customerid || row.makh || null;
-    const customerId = rawCustId ? String(rawCustId).trim() : null;
     const fullName =
         row.FullName ||
         row.fullname ||
         row.tennv ||
-        row.tenkh ||
         row.EmployeeName ||
         row.employeename ||
-        row.CustomerName ||
-        row.customername ||
         username;
     const phone = row.Phone || row.phone || row.sodienthoai || null;
     const department = row.Department || row.department || row.phongban || null;
@@ -360,15 +355,6 @@ function normalizeAccountRecord(row) {
         }
         : null;
 
-    const customerObj = customerId
-        ? {
-            customer_id: customerId,
-            FullName: fullName,
-            Email: email,
-            Phone: phone
-        }
-        : null;
-
     return {
         AccountID: accountId,
         Username: username,
@@ -377,11 +363,10 @@ function normalizeAccountRecord(row) {
         RoleName: roleName,
         RoleDescription: roleDescription,
         EmployeeID: employeeId,
-        customer_id: customerId,
         FullName: fullName,
         Phone: phone,
         Department: department,
-        AccountType: employeeId ? 'EMPLOYEE' : customerId ? 'CUSTOMER' : 'SYSTEM',
+        AccountType: employeeId ? 'EMPLOYEE' : 'SYSTEM',
         AccountStatus: accountStatus,
         CreatedAt: createdAt,
         LastLogin: lastLogin,
@@ -390,8 +375,7 @@ function normalizeAccountRecord(row) {
         EffectivePermissions: effectivePermissions,
         HasCustomPermissions: Object.keys(customPermissions).length > 0,
         role: roleObj,
-        employee: employeeObj,
-        customer: customerObj
+        employee: employeeObj
     };
 }
 
@@ -411,7 +395,6 @@ function generateToken(account, sessionId = null) {
             roleId: account.RoleID,
             roleName: account.RoleName,
             employeeId: account.EmployeeID || null,
-            customerId: account.customer_id || null,
             iat: now,
             exp: now + 24 * 60 * 60
         };
@@ -479,16 +462,15 @@ async function login(username, password, clientContext = {}) {
         const sql = `
             SELECT
                 a.MaTaiKhoan, a.TenDangNhap, a.MatKhau, a.Email, a.MaVaiTro,
-                a.MaNV, a.MaKH, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
+                a.MaNV, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
                 a.QuyenTuyChinh,
                 r.TenVaiTro, r.MoTaVaiTro, r.QuyenHan AS role_permissions,
-                COALESCE(e.TenNV, kh.TenKH, a.TenDangNhap) AS fullname,
-                COALESCE(e.SoDienThoai, kh.SoDienThoai) AS phone,
+                COALESCE(e.TenNV, a.TenDangNhap) AS fullname,
+                e.SoDienThoai AS phone,
                 e.PhongBan
             FROM TaiKhoan a
             LEFT JOIN VaiTro r ON a.MaVaiTro = r.MaVaiTro
             LEFT JOIN NhanVien e ON a.MaNV = e.MaNV
-            LEFT JOIN KhachHang kh ON a.MaKH = kh.MaKH
             WHERE LOWER(a.TenDangNhap) = LOWER($1) OR LOWER(a.MaTaiKhoan) = LOWER($1)
             LIMIT 1;
         `;
@@ -530,8 +512,7 @@ async function login(username, password, clientContext = {}) {
             user: normalized,
             account: normalized,
             role: normalized.role,
-            employee: normalized.employee,
-            customer: normalized.customer
+            employee: normalized.employee
         };
     } catch (error) {
         console.error('Lỗi đăng nhập trong authService:', error.message);
@@ -553,13 +534,13 @@ async function getAccountById(accountId) {
         const sql = `
             SELECT
                 a.MaTaiKhoan, a.TenDangNhap, a.Email, a.MaVaiTro,
-                a.MaNV, a.MaKH, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
+                a.MaNV, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
                 a.QuyenTuyChinh,
                 r.TenVaiTro, r.MoTaVaiTro, r.QuyenHan AS role_permissions,
-                COALESCE(e.TenNV, kh.TenKH, a.TenDangNhap) AS fullname,
+                COALESCE(e.TenNV, a.TenDangNhap) AS fullname,
                 e.TenNV AS employee_fullname,
                 e.Email AS employee_email,
-                COALESCE(e.SoDienThoai, kh.SoDienThoai) AS phone,
+                e.SoDienThoai AS phone,
                 e.PhongBan,
                 e.TrangThaiNV AS employee_status,
                 e.MaVaiTro AS employee_role_id,
@@ -567,7 +548,6 @@ async function getAccountById(accountId) {
             FROM TaiKhoan a
             LEFT JOIN VaiTro r ON a.MaVaiTro = r.MaVaiTro
             LEFT JOIN NhanVien e ON a.MaNV = e.MaNV
-            LEFT JOIN KhachHang kh ON a.MaKH = kh.MaKH
             LEFT JOIN VaiTro er ON e.MaVaiTro = er.MaVaiTro
             WHERE a.MaTaiKhoan = $1 OR LOWER(a.TenDangNhap) = LOWER($1)
             LIMIT 1;
@@ -595,16 +575,15 @@ async function listAccounts(filters = {}) {
         let sql = `
             SELECT
                 a.MaTaiKhoan, a.TenDangNhap, a.Email, a.MaVaiTro,
-                a.MaNV, a.MaKH, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
+                a.MaNV, a.TrangThaiTaiKhoan, a.ThoiGianTao, a.DangNhapCuoi,
                 a.QuyenTuyChinh,
                 r.TenVaiTro, r.MoTaVaiTro, r.QuyenHan AS role_permissions,
-                COALESCE(e.TenNV, kh.TenKH, a.TenDangNhap) AS fullname,
-                COALESCE(e.SoDienThoai, kh.SoDienThoai) AS phone,
+                COALESCE(e.TenNV, a.TenDangNhap) AS fullname,
+                e.SoDienThoai AS phone,
                 e.PhongBan
             FROM TaiKhoan a
             LEFT JOIN VaiTro r ON a.MaVaiTro = r.MaVaiTro
             LEFT JOIN NhanVien e ON a.MaNV = e.MaNV
-            LEFT JOIN KhachHang kh ON a.MaKH = kh.MaKH
             WHERE 1=1
         `;
         const params = [];
@@ -623,7 +602,7 @@ async function listAccounts(filters = {}) {
                 a.TenDangNhap ILIKE $${params.length}
                 OR a.Email ILIKE $${params.length}
                 OR a.MaTaiKhoan ILIKE $${params.length}
-                OR COALESCE(e.TenNV, kh.TenKH, '') ILIKE $${params.length}
+                OR COALESCE(e.TenNV, '') ILIKE $${params.length}
             )`;
         }
 

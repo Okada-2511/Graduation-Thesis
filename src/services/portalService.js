@@ -22,6 +22,9 @@ function normalizeClaimStatus(rawStatus) {
     const map = {
         'Received': 'Received',
         'RECEIVED': 'Received',
+        'Pending_Verification': 'PendingVerification',
+        'PendingVerification': 'PendingVerification',
+        'PENDING_VERIFICATION': 'PendingVerification',
         'PreValidationOk': 'PreValidationOk',
         'Ready to Submit': 'PreValidationOk',
         'READY TO SUBMIT': 'PreValidationOk',
@@ -76,31 +79,79 @@ async function syncIntegrationSequences(client) {
 
 /**
  * Lấy số liệu thống kê tổng quan cho Portal Dashboard trực tiếp từ PostgreSQL
+ * Hỗ trợ lọc theo khoảng thời gian (range: 'all' | '6m' | '12m') hoặc năm cụ thể (year)
+ * @param {Object} [filters={}] Bộ lọc thời gian tùy chọn ({ range, year })
  * @returns {Promise<Object>} Dữ liệu thống kê Dashboard
  */
-async function getDashboardStats() {
+async function getDashboardStats(filters = {}) {
     try {
+        const rawRange = String(filters?.range || 'all').trim().toLowerCase();
+        const rawYear = filters?.year ? Number.parseInt(String(filters.year).trim(), 10) : null;
+        const validYear = Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2100 ? rawYear : null;
+
+        // Xây dựng mệnh đề lọc thời gian chung cho các truy vấn theo NgayYeuCau
+        const dateConditions = [];
+        const dateParams = [];
+        if (validYear) {
+            dateParams.push(validYear);
+            dateConditions.push(`EXTRACT(YEAR FROM c.NgayYeuCau) = $${dateParams.length}`);
+        } else if (rawRange === '6m') {
+            dateConditions.push(`c.NgayYeuCau >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '5 months')`);
+        } else if (rawRange === '12m') {
+            dateConditions.push(`c.NgayYeuCau >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '11 months')`);
+        }
+        const whereClause = dateConditions.length > 0 ? `WHERE ${dateConditions.join(' AND ')}` : '';
+        const joinDateFilter = dateConditions.length > 0 ? `AND ${dateConditions.join(' AND ')}` : '';
+
+        // 0. Lấy danh sách các năm có phát sinh hồ sơ bồi thường để đổ bộ lọc năm trên Dashboard
+        const yearsSql = `
+            SELECT DISTINCT EXTRACT(YEAR FROM NgayYeuCau)::INT AS yr
+            FROM YeuCauBoiThuong
+            WHERE NgayYeuCau IS NOT NULL
+            ORDER BY yr DESC;
+        `;
+        const yearsRes = await db.query(yearsSql);
+        const availableYears = yearsRes.rows
+            .map((r) => Number(r.yr))
+            .filter((y) => Number.isInteger(y));
+
         // 1. Truy vấn số lượng và tổng tiền yêu cầu theo trạng thái
         const statusSql = `
             SELECT 
-                TrangThaiYCBT AS ClaimStatus,
+                c.TrangThaiYCBT AS ClaimStatus,
                 COUNT(*)::INT AS count,
-                COALESCE(SUM(SoTienYeuCau), 0)::NUMERIC AS total_amount
-            FROM YeuCauBoiThuong
-            GROUP BY TrangThaiYCBT;
+                COALESCE(SUM(c.SoTienYeuCau), 0)::NUMERIC AS total_amount
+            FROM YeuCauBoiThuong c
+            ${whereClause}
+            GROUP BY c.TrangThaiYCBT;
         `;
-        const statusRes = await db.query(statusSql);
+        const statusRes = await db.query(statusSql, dateParams);
 
-        // 2. Truy vấn tổng số tiền đã được DNBH phê duyệt
+        // 2. Truy vấn tổng số tiền đã được DNBH phê duyệt (theo phạm vi lọc thời gian)
         const approvedSql = `
-            SELECT 
+            SELECT
                 COALESCE(
-                    (SELECT SUM(SoTienDuyet) FROM PhanHoiNhaBaoHiem WHERE UPPER(QuyetDinh) IN ('APPROVED', 'PARTIALLY APPROVED', 'PARTIALLY_APPROVED')),
-                    (SELECT SUM(SoTienDuyet) FROM ChiPhiBoiThuong),
+                    NULLIF(
+                        (
+                            SELECT SUM(pr.SoTienDuyet)
+                            FROM PhanHoiNhaBaoHiem pr
+                            JOIN LuotGuiBoiThuong lg ON pr.MaLuotGui = lg.MaLuotGui
+                            JOIN YeuCauBoiThuong c ON lg.MaYCBT = c.MaYCBT
+                            WHERE UPPER(pr.QuyetDinh) IN ('APPROVED', 'PARTIALLY APPROVED', 'PARTIALLY_APPROVED')
+                            ${joinDateFilter}
+                        ),
+                        0
+                    ),
+                    (
+                        SELECT SUM(ce.SoTienDuyet)
+                        FROM ChiPhiBoiThuong ce
+                        JOIN YeuCauBoiThuong c ON ce.MaYCBT = c.MaYCBT
+                        ${whereClause}
+                    ),
                     0
                 )::NUMERIC AS total_approved;
         `;
-        const approvedRes = await db.query(approvedSql);
+        const approvedRes = await db.query(approvedSql, dateParams);
 
         // 3. Truy vấn danh sách 10 hồ sơ gần đây nhất
         const recentSql = `
@@ -125,32 +176,110 @@ async function getDashboardStats() {
         `;
         const recentRes = await db.query(recentSql);
 
-        // 4. Truy vấn thống kê theo từng Doanh nghiệp bảo hiểm (NhaBaoHiem)
+        // 4. Truy vấn thống kê theo từng Doanh nghiệp bảo hiểm (NhaBaoHiem) - tính đúng cả duyệt 1 phần
         const insurerSql = `
+            WITH claim_approved AS (
+                SELECT
+                    c.MaYCBT,
+                    COALESCE(
+                        NULLIF(SUM(ce.SoTienDuyet), 0),
+                        CASE
+                            WHEN c.TrangThaiYCBT IN ('Approved', 'APPROVED') THEN c.SoTienYeuCau
+                            ELSE 0
+                        END,
+                        0
+                    )::NUMERIC AS approved_amount
+                FROM YeuCauBoiThuong c
+                LEFT JOIN ChiPhiBoiThuong ce ON ce.MaYCBT = c.MaYCBT
+                GROUP BY c.MaYCBT, c.TrangThaiYCBT, c.SoTienYeuCau
+            )
             SELECT 
                 ins.MaNBH AS insurer_id,
                 ins.KyHieuNBH AS InsurerCode,
                 ins.TenNBH AS InsurerName,
                 COUNT(c.MaYCBT)::INT AS total_claims,
                 COALESCE(SUM(c.SoTienYeuCau), 0)::NUMERIC AS total_requested_amount,
-                COALESCE(SUM(
-                    CASE WHEN c.TrangThaiYCBT IN ('Approved', 'APPROVED') THEN c.SoTienYeuCau ELSE 0 END
-                ), 0)::NUMERIC AS total_approved_amount,
-                COUNT(CASE WHEN c.TrangThaiYCBT IN ('Approved', 'APPROVED') THEN 1 END)::INT AS approved_count,
+                COALESCE(SUM(ca.approved_amount), 0)::NUMERIC AS total_approved_amount,
+                COUNT(CASE WHEN c.TrangThaiYCBT IN ('Approved', 'APPROVED', 'Partially_Approved', 'PartiallyApproved', 'Partially Approved') THEN 1 END)::INT AS approved_count,
                 COUNT(CASE WHEN c.TrangThaiYCBT IN ('Rejected', 'REJECTED') THEN 1 END)::INT AS rejected_count,
-                COUNT(CASE WHEN c.TrangThaiYCBT NOT IN ('Approved', 'APPROVED', 'Rejected', 'REJECTED') AND c.MaYCBT IS NOT NULL THEN 1 END)::INT AS pending_count
+                COUNT(CASE WHEN c.TrangThaiYCBT NOT IN ('Approved', 'APPROVED', 'Partially_Approved', 'PartiallyApproved', 'Partially Approved', 'Rejected', 'REJECTED') AND c.MaYCBT IS NOT NULL THEN 1 END)::INT AS pending_count
             FROM NhaBaoHiem ins
-            LEFT JOIN YeuCauBoiThuong c ON ins.MaNBH = c.MaNBH
+            LEFT JOIN YeuCauBoiThuong c ON ins.MaNBH = c.MaNBH ${joinDateFilter}
+            LEFT JOIN claim_approved ca ON ca.MaYCBT = c.MaYCBT
             GROUP BY ins.MaNBH, ins.KyHieuNBH, ins.TenNBH
-            ORDER BY ins.TenNBH ASC;
+            ORDER BY total_requested_amount DESC, total_claims DESC, ins.TenNBH ASC;
         `;
-        const insurerRes = await db.query(insurerSql);
+        const insurerRes = await db.query(insurerSql, dateParams);
+
+        // 5. Truy vấn thống kê xu hướng hồ sơ và chi phí bồi thường theo tháng (YYYY-MM)
+        const monthlySql = `
+            WITH claim_approved AS (
+                SELECT
+                    c.MaYCBT,
+                    COALESCE(
+                        NULLIF(SUM(ce.SoTienDuyet), 0),
+                        CASE
+                            WHEN c.TrangThaiYCBT IN ('Approved', 'APPROVED') THEN c.SoTienYeuCau
+                            ELSE 0
+                        END,
+                        0
+                    )::NUMERIC AS approved_amount
+                FROM YeuCauBoiThuong c
+                LEFT JOIN ChiPhiBoiThuong ce ON ce.MaYCBT = c.MaYCBT
+                GROUP BY c.MaYCBT, c.TrangThaiYCBT, c.SoTienYeuCau
+            )
+            SELECT
+                TO_CHAR(DATE_TRUNC('month', c.NgayYeuCau), 'YYYY-MM') AS month_key,
+                COUNT(c.MaYCBT)::INT AS total_claims,
+                COUNT(CASE WHEN c.TrangThaiYCBT IN ('Approved', 'APPROVED', 'Partially_Approved', 'PartiallyApproved', 'Partially Approved') THEN 1 END)::INT AS approved_claims,
+                COUNT(CASE WHEN c.TrangThaiYCBT IN ('Rejected', 'REJECTED') THEN 1 END)::INT AS rejected_claims,
+                COALESCE(SUM(c.SoTienYeuCau), 0)::NUMERIC AS total_requested_amount,
+                COALESCE(SUM(ca.approved_amount), 0)::NUMERIC AS total_approved_amount
+            FROM YeuCauBoiThuong c
+            LEFT JOIN claim_approved ca ON ca.MaYCBT = c.MaYCBT
+            ${whereClause}
+            GROUP BY DATE_TRUNC('month', c.NgayYeuCau)
+            ORDER BY month_key ASC;
+        `;
+        const monthlyRes = await db.query(monthlySql, dateParams);
+
+        // 6. Truy vấn cơ cấu hồ sơ theo loại quyền lợi bồi thường (LoaiYCBT)
+        const claimTypeSql = `
+            WITH claim_approved AS (
+                SELECT
+                    c.MaYCBT,
+                    COALESCE(
+                        NULLIF(SUM(ce.SoTienDuyet), 0),
+                        CASE
+                            WHEN c.TrangThaiYCBT IN ('Approved', 'APPROVED') THEN c.SoTienYeuCau
+                            ELSE 0
+                        END,
+                        0
+                    )::NUMERIC AS approved_amount
+                FROM YeuCauBoiThuong c
+                LEFT JOIN ChiPhiBoiThuong ce ON ce.MaYCBT = c.MaYCBT
+                GROUP BY c.MaYCBT, c.TrangThaiYCBT, c.SoTienYeuCau
+            )
+            SELECT
+                COALESCE(NULLIF(UPPER(TRIM(c.LoaiYCBT)), ''), 'OTHER') AS claim_type,
+                COUNT(c.MaYCBT)::INT AS total_claims,
+                COALESCE(SUM(c.SoTienYeuCau), 0)::NUMERIC AS total_requested_amount,
+                COALESCE(SUM(ca.approved_amount), 0)::NUMERIC AS total_approved_amount
+            FROM YeuCauBoiThuong c
+            LEFT JOIN claim_approved ca ON ca.MaYCBT = c.MaYCBT
+            ${whereClause}
+            GROUP BY COALESCE(NULLIF(UPPER(TRIM(c.LoaiYCBT)), ''), 'OTHER')
+            ORDER BY total_claims DESC, total_requested_amount DESC;
+        `;
+        const claimTypeRes = await db.query(claimTypeSql, dateParams);
 
         const statusCounts = {
             Received: 0,
+            PendingVerification: 0,
             PreValidationOk: 0,
             NeedMoreInfo: 0,
             SubmittedToInsurer: 0,
+            FailedSubmission: 0,
             Approved: 0,
             PartiallyApproved: 0,
             Rejected: 0
@@ -176,6 +305,11 @@ async function getDashboardStats() {
         }
 
         const totalApprovedAmount = Number(approvedRes.rows[0]?.total_approved || 0);
+        const internalProcessingCount =
+            statusCounts.Received + statusCounts.PendingVerification + statusCounts.PreValidationOk;
+        const inProgressCount =
+            internalProcessingCount + statusCounts.SubmittedToInsurer + statusCounts.FailedSubmission;
+        const approvedTotalCount = statusCounts.Approved + statusCounts.PartiallyApproved;
 
         const recentClaims = recentRes.rows.map(r => ({
             ClaimID: (r.claim_id || r.claimid || r.ClaimID || '').trim(),
@@ -208,14 +342,35 @@ async function getDashboardStats() {
             pendingCount: Number(r.pending_count || 0)
         }));
 
+        const monthlyStats = monthlyRes.rows.map(r => ({
+            month: r.month_key,
+            totalClaims: Number(r.total_claims || 0),
+            approvedClaims: Number(r.approved_claims || 0),
+            rejectedClaims: Number(r.rejected_claims || 0),
+            totalRequestedAmount: Number(r.total_requested_amount || 0),
+            totalApprovedAmount: Number(r.total_approved_amount || 0)
+        }));
+
+        const byClaimType = claimTypeRes.rows.map(r => ({
+            claimType: r.claim_type,
+            totalClaims: Number(r.total_claims || 0),
+            totalRequestedAmount: Number(r.total_requested_amount || 0),
+            totalApprovedAmount: Number(r.total_approved_amount || 0)
+        }));
+
         return {
             totalClaims,
             statusCounts,
             receivedCount: statusCounts.Received,
+            pendingVerificationCount: statusCounts.PendingVerification,
             preValidationOkCount: statusCounts.PreValidationOk,
             needMoreInfoCount: statusCounts.NeedMoreInfo,
             submittedToInsurerCount: statusCounts.SubmittedToInsurer,
-            approvedCount: statusCounts.Approved + statusCounts.PartiallyApproved,
+            failedSubmissionCount: statusCounts.FailedSubmission,
+            internalProcessingCount,
+            inProgressCount,
+            approvedCount: approvedTotalCount,
+            fullApprovedCount: statusCounts.Approved,
             partiallyApprovedCount: statusCounts.PartiallyApproved,
             rejectedCount: statusCounts.Rejected,
             totalRequestedAmount,
@@ -223,7 +378,14 @@ async function getDashboardStats() {
             totalApprovedAmount,
             recentClaims,
             insurerStats,
-            byInsurer: insurerStats
+            byInsurer: insurerStats,
+            monthlyStats,
+            byClaimType,
+            availableYears,
+            appliedFilter: {
+                range: validYear ? 'year' : rawRange,
+                year: validYear
+            }
         };
     } catch (error) {
         console.error('Lỗi khi truy vấn PostgreSQL cho Dashboard:', error.message);

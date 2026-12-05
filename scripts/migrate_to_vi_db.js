@@ -83,7 +83,6 @@ const TABLE_MIGRATIONS = [
             ['email', 'Email'],
             ['role_id', 'MaVaiTro'],
             ['employee_id', 'MaNV'],
-            ['customer_id', 'MaKH', (v) => v ?? null],
             ['accountstatus', 'TrangThaiTaiKhoan'],
             ['custom_permissions', 'QuyenTuyChinh', (v) => (v && typeof v === 'object' ? JSON.stringify(v) : '{}')],
             ['createdat', 'ThoiGianTao'],

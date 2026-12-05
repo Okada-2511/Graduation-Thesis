@@ -21,6 +21,17 @@
         currentSubTab: 'subtab-providers',
         isDemoMode: false,
         dashboard: null,
+        dashboardFilter: {
+            range: 'all',
+            year: null
+        },
+        insurerChartMode: 'amount',
+        charts: {
+            monthly: null,
+            status: null,
+            insurer: null,
+            claimType: null
+        },
         claims: [],
         selectedClaimId: null,
         selectedClaimDetail: null,
@@ -737,48 +748,210 @@
     // 4. PHÂN HỆ 1: TỔNG QUAN DASHBOARD KPI & BIỂU ĐỒ
     // ============================================================================
 
+    const CLAIM_TYPE_LABELS = {
+        OUTPATIENT: 'Ngoại trú',
+        INPATIENT: 'Nội trú',
+        DENTAL: 'Nha khoa',
+        ACCIDENT: 'Tai nạn',
+        MATERNITY: 'Thai sản',
+        CRITICAL_ILLNESS: 'Bệnh hiểm nghèo',
+        OTHER: 'Khác'
+    };
+
+    const DASHBOARD_STATUS_META = [
+        { key: 'Approved', filterValue: 'Approved', label: 'Đã duyệt toàn bộ', color: '#16a34a' },
+        { key: 'PartiallyApproved', filterValue: 'PartiallyApproved', label: 'Duyệt một phần', color: '#0ea5e9' },
+        { key: 'SubmittedToInsurer', filterValue: 'SubmittedToInsurer', label: 'Đã gửi DNBH', color: '#7c3aed' },
+        { key: 'NeedMoreInfo', filterValue: 'NeedMoreInfo', label: 'Cần bổ sung', color: '#d97706' },
+        { key: 'PendingVerification', filterValue: 'Pending_Verification', label: 'Chờ kiểm tra', color: '#2563eb' },
+        { key: 'Received', filterValue: 'Received', label: 'Mới tiếp nhận', color: '#06b6d4' },
+        { key: 'PreValidationOk', filterValue: 'PreValidationOk', label: 'Đạt tiền kiểm', color: '#0d9488' },
+        { key: 'FailedSubmission', filterValue: 'Failed_Submission', label: 'Gửi DNBH lỗi', color: '#f97316' },
+        { key: 'Rejected', filterValue: 'Rejected', label: 'Từ chối', color: '#dc2626' }
+    ];
+
     /**
-     * Tải và hiển thị dữ liệu Dashboard KPI, biểu đồ trạng thái, thống kê DNBH và hồ sơ mới nhất
+     * Định dạng tiền tệ rút gọn cho nhãn trục biểu đồ (VD: 125 Tr, 1,4 Tỷ)
+     * @param {number} value Giá trị tiền VNĐ
+     * @returns {string}
+     */
+    function formatCompactVnd(value) {
+        const num = Number(value || 0);
+        if (!Number.isFinite(num) || num === 0) return '0';
+        const abs = Math.abs(num);
+        if (abs >= 1_000_000_000) {
+            return `${(num / 1_000_000_000).toFixed(abs >= 10_000_000_000 ? 0 : 1).replace('.', ',')} Tỷ`;
+        }
+        if (abs >= 1_000_000) {
+            return `${(num / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1).replace('.', ',')} Tr`;
+        }
+        if (abs >= 1_000) {
+            return `${Math.round(num / 1_000)} N`;
+        }
+        return num.toLocaleString('vi-VN');
+    }
+
+    /**
+     * Định dạng mã tháng 'YYYY-MM' thành 'Thg MM/YYYY'
+     * @param {string} monthKey Chuỗi YYYY-MM
+     * @returns {string}
+     */
+    function formatMonthLabel(monthKey) {
+        const parts = String(monthKey || '').split('-');
+        if (parts.length !== 2) return String(monthKey || '');
+        return `Thg ${parts[1]}/${parts[0]}`;
+    }
+
+    /**
+     * Đọc các token màu từ CSS hiện hành để biểu đồ tự đồng bộ Light / Dark mode
+     * @returns {{ textMain: string, textMuted: string, gridColor: string, surfaceBg: string, borderColor: string, fontFamily: string }}
+     */
+    function getChartThemeTokens() {
+        const styles = window.getComputedStyle(document.documentElement);
+        const readVar = (name, fallback) => (styles.getPropertyValue(name) || '').trim() || fallback;
+        const borderColor = readVar('--border-color', '#e2e8f0');
+        return {
+            textMain: readVar('--text-main', '#0f172a'),
+            textMuted: readVar('--text-muted', '#475569'),
+            gridColor: borderColor,
+            surfaceBg: readVar('--bg-surface', '#ffffff'),
+            borderColor,
+            fontFamily: readVar('--font-sans', "'Be Vietnam Pro', sans-serif")
+        };
+    }
+
+    /**
+     * Hủy instance Chart.js cũ theo khóa để tránh chồng canvas và rò rỉ bộ nhớ
+     * @param {string} key Khóa biểu đồ trong AppState.charts
+     */
+    function destroyDashboardChart(key) {
+        try {
+            if (AppState.charts && AppState.charts[key]) {
+                AppState.charts[key].destroy();
+                AppState.charts[key] = null;
+            }
+        } catch (err) {
+            console.warn(`[PortalApp] Không thể hủy biểu đồ ${key}:`, err.message);
+        }
+    }
+
+    /**
+     * Đồng bộ danh sách các năm phát sinh hồ sơ vào bộ lọc thời gian Dashboard
+     * @param {Array<number>} availableYears Danh sách năm từ PostgreSQL
+     */
+    function syncDashboardYearOptions(availableYears) {
+        const selectEl = document.getElementById('dashboard-filter-range');
+        if (!selectEl) return;
+
+        const currentVal = selectEl.value || 'all';
+        // Xóa các option năm cũ trước khi gắn lại danh sách mới
+        selectEl.querySelectorAll('option[data-dynamic-year="true"]').forEach((opt) => opt.remove());
+
+        const years = Array.isArray(availableYears) ? availableYears : [];
+        years.forEach((yr) => {
+            const opt = document.createElement('option');
+            opt.value = `year:${yr}`;
+            opt.textContent = `Năm ${yr}`;
+            opt.setAttribute('data-dynamic-year', 'true');
+            selectEl.appendChild(opt);
+        });
+
+        const hasCurrent = Array.from(selectEl.options).some((o) => o.value === currentVal);
+        selectEl.value = hasCurrent ? currentVal : 'all';
+    }
+
+    /**
+     * Chuyển nhanh sang tab Hồ sơ bồi thường và lọc theo trạng thái được chọn từ biểu đồ
+     * @param {string} filterValue Giá trị bộ lọc trạng thái
+     */
+    function navigateToClaimsByStatus(filterValue) {
+        try {
+            const statusSelect = document.getElementById('filter-claim-status');
+            if (statusSelect && filterValue) {
+                const hasOpt = Array.from(statusSelect.options).some((o) => o.value === filterValue);
+                if (hasOpt) {
+                    statusSelect.value = filterValue;
+                } else {
+                    statusSelect.value = 'ALL';
+                }
+            }
+            const kwInput = document.getElementById('filter-claim-search');
+            if (kwInput) kwInput.value = '';
+            switchMainTab('tab-claims');
+        } catch (err) {
+            console.error('[PortalApp] Lỗi điều hướng lọc trạng thái hồ sơ:', err.message);
+        }
+    }
+
+    /**
+     * Tải và hiển thị dữ liệu Dashboard KPI, hồ sơ mới nhất và 4 biểu đồ thống kê
      */
     async function loadDashboard() {
         try {
-            const res = await window.PortalAPI.getDashboard();
+            const res = await window.PortalAPI.getDashboard(AppState.dashboardFilter);
             const data = res.data || {};
             AppState.dashboard = data;
+
+            syncDashboardYearOptions(data.availableYears || []);
 
             const summary = data.summary || {};
             const byStatus = data.byStatus || {};
 
-            // 1. Cập nhật 4 thẻ KPI
+            // 1. Cập nhật 4 thẻ KPI đã chuẩn hóa
             const totalClaims = Number(summary.totalClaims ?? data.totalClaims ?? 0);
             const totalReqAmt = Number(summary.totalRequestedAmount ?? data.totalRequestedAmount ?? 0);
-            const prevalOk = Number(summary.preValidationOkCount ?? byStatus.PreValidationOk ?? 0);
+            const inProgress = Number(
+                summary.inProgressCount ??
+                    ((byStatus.Received || 0) +
+                        (byStatus.PendingVerification || 0) +
+                        (byStatus.PreValidationOk || 0) +
+                        (byStatus.SubmittedToInsurer || 0) +
+                        (byStatus.FailedSubmission || 0))
+            );
+            const internalCount = Number(
+                summary.internalProcessingCount ??
+                    ((byStatus.Received || 0) +
+                        (byStatus.PendingVerification || 0) +
+                        (byStatus.PreValidationOk || 0))
+            );
+            const submittedCount = Number(summary.submittedToInsurerCount ?? byStatus.SubmittedToInsurer ?? 0);
+            const failedCount = Number(summary.failedSubmissionCount ?? byStatus.FailedSubmission ?? 0);
+
             const needInfo = Number(summary.needMoreInfoCount ?? byStatus.NeedMoreInfo ?? 0);
-            const approved = Number(summary.approvedCount ?? byStatus.Approved ?? 0);
+            const fullApproved = Number(summary.fullApprovedCount ?? byStatus.Approved ?? 0);
+            const partialApproved = Number(summary.partiallyApprovedCount ?? byStatus.PartiallyApproved ?? 0);
+            const approvedTotal = Number(summary.approvedCount ?? (fullApproved + partialApproved));
             const approvedAmt = Number(summary.totalApprovedAmount ?? data.totalApprovedAmount ?? 0);
 
             const elTotalClaims = document.getElementById('kpi-total-claims');
             const elTotalAmt = document.getElementById('kpi-total-amount');
-            const elPrevalOk = document.getElementById('kpi-preval-ok');
+            const elInProgress = document.getElementById('kpi-in-progress');
+            const elInProgressBreakdown = document.getElementById('kpi-in-progress-breakdown');
             const elNeedInfo = document.getElementById('kpi-need-more-info');
             const elApproved = document.getElementById('kpi-approved');
             const elApprovedAmt = document.getElementById('kpi-approved-amount');
+            const elApprovedFooter = document.getElementById('kpi-approved-footer');
 
             if (elTotalClaims) elTotalClaims.textContent = totalClaims.toLocaleString('vi-VN');
             if (elTotalAmt) elTotalAmt.textContent = formatCurrency(totalReqAmt);
-            if (elPrevalOk) elPrevalOk.textContent = prevalOk.toLocaleString('vi-VN');
+            if (elInProgress) elInProgress.textContent = inProgress.toLocaleString('vi-VN');
+            if (elInProgressBreakdown) {
+                const parts = [`${internalCount} nội bộ`, `${submittedCount} chờ DNBH`];
+                if (failedCount > 0) parts.push(`${failedCount} lỗi gửi`);
+                elInProgressBreakdown.textContent = parts.join(' · ');
+            }
             if (elNeedInfo) elNeedInfo.textContent = needInfo.toLocaleString('vi-VN');
-            if (elApproved) elApproved.textContent = approved.toLocaleString('vi-VN');
+            if (elApproved) elApproved.textContent = approvedTotal.toLocaleString('vi-VN');
             if (elApprovedAmt) elApprovedAmt.textContent = formatCurrency(approvedAmt);
+            if (elApprovedFooter) {
+                elApprovedFooter.title = `${fullApproved} duyệt toàn bộ · ${partialApproved} duyệt một phần`;
+            }
 
-            // 2. Render Biểu đồ thanh phân bổ trạng thái
-            renderDashboardStatusChart(byStatus, totalClaims);
-
-            // 3. Render Thống kê theo Doanh nghiệp Bảo hiểm (DNBH)
-            renderDashboardInsurerChart(data.byInsurer || []);
-
-            // 4. Render Bảng hồ sơ bồi thường mới nhất
+            // 2. Render Bảng hồ sơ bồi thường mới nhất (Hàng 2)
             renderDashboardRecentClaims(data.recentClaims || []);
+
+            // 3. Render 4 Biểu đồ thống kê trực quan (Hàng 3+)
+            renderAllDashboardCharts(data);
         } catch (error) {
             console.error('[PortalApp] Lỗi khi tải Dashboard:', error.message);
             showToast('Không thể tải dữ liệu tổng quan Dashboard.', 'error');
@@ -786,84 +959,474 @@
     }
 
     /**
-     * Render biểu đồ thanh phân bổ trạng thái hồ sơ trên Dashboard
-     * @param {Object} byStatus Số lượng hồ sơ theo từng trạng thái
-     * @param {number} total Tổng số hồ sơ
+     * Vẽ lại toàn bộ 4 biểu đồ thống kê trên Dashboard từ dữ liệu đã tải
+     * @param {Object|null} data Dữ liệu Dashboard
      */
-    function renderDashboardStatusChart(byStatus, total) {
-        const container = document.getElementById('dashboard-status-chart');
-        if (!container) return;
-
-        const statusItems = [
-            { key: 'Received', label: '📥 Mới tiếp nhận (Received)', color: '#0284c7' },
-            { key: 'PreValidationOk', label: '✅ Đạt tiền kiểm (PreValidationOk)', color: '#0d9488' },
-            { key: 'NeedMoreInfo', label: '⚠️ Cần bổ sung (NeedMoreInfo)', color: '#d97706' },
-            { key: 'SubmittedToInsurer', label: '📤 Đã gửi DNBH (SubmittedToInsurer)', color: '#7c3aed' },
-            { key: 'Approved', label: '💎 Đã duyệt bồi thường (Approved)', color: '#16a34a' },
-            { key: 'Rejected', label: '⛔ Từ chối (Rejected)', color: '#dc2626' }
-        ];
-
-        const safeTotal = total > 0 ? total : 1;
-        container.innerHTML = statusItems
-            .map((item) => {
-                const count = Number(byStatus[item.key] || 0);
-                const pct = Math.min(100, Math.round((count / safeTotal) * 100));
-                return `
-                    <div class="stat-row">
-                        <div class="stat-row-header">
-                            <span>${item.label}</span>
-                            <span><strong>${count}</strong> hồ sơ (${pct}%)</span>
-                        </div>
-                        <div class="stat-bar-track">
-                            <div class="stat-bar-fill" style="width: ${pct}%; background: ${item.color};"></div>
-                        </div>
-                    </div>
-                `;
-            })
-            .join('');
+    function renderAllDashboardCharts(data) {
+        if (!data) return;
+        const totalClaims = Number(data.summary?.totalClaims ?? data.totalClaims ?? 0);
+        renderMonthlyClaimsChart(data.monthlyStats || []);
+        renderStatusDoughnutChart(data.byStatus || {}, totalClaims);
+        renderInsurerBarChart(data.byInsurer || []);
+        renderClaimTypeChart(data.byClaimType || []);
     }
 
     /**
-     * Render thống kê theo Doanh nghiệp Bảo hiểm đối tác trên Dashboard
-     * @param {Array} insurersList Danh sách thống kê DNBH
+     * Biểu đồ 1: Xu hướng hồ sơ (Cột) & Chi phí bồi thường yêu cầu / đã duyệt (Đường) theo tháng
+     * @param {Array<Object>} monthlyStats Thống kê theo tháng
      */
-    function renderDashboardInsurerChart(insurersList) {
-        const container = document.getElementById('dashboard-insurer-chart');
-        if (!container) return;
+    function renderMonthlyClaimsChart(monthlyStats) {
+        const canvas = document.getElementById('chart-claims-monthly');
+        const emptyEl = document.getElementById('chart-monthly-empty');
+        if (!canvas || typeof window.Chart === 'undefined') return;
 
-        if (!insurersList || insurersList.length === 0) {
-            container.innerHTML = '<div class="empty-hint text-muted">Chưa có dữ liệu thống kê theo DNBH.</div>';
+        destroyDashboardChart('monthly');
+
+        const rows = Array.isArray(monthlyStats) ? monthlyStats : [];
+        if (rows.length === 0) {
+            if (emptyEl) emptyEl.classList.remove('hidden');
             return;
         }
+        if (emptyEl) emptyEl.classList.add('hidden');
 
-        container.innerHTML = insurersList
-            .map((ins) => {
-                const name = escapeHtml(ins.InsurerName || ins.insurerName || 'DNBH Đối tác');
-                const code = escapeHtml(ins.InsurerCode || ins.insurerCode || 'INS');
-                const count = Number(ins.claimCount ?? ins.totalClaims ?? 0);
-                const totalAmt = formatCurrency(ins.totalAmount ?? ins.requestedAmount ?? 0);
-                const approvedAmt = formatCurrency(ins.approvedAmount ?? 0);
+        const theme = getChartThemeTokens();
+        const labels = rows.map((r) => formatMonthLabel(r.month));
+        const claimCounts = rows.map((r) => Number(r.totalClaims || 0));
+        const requestedAmounts = rows.map((r) => Number(r.totalRequestedAmount || 0));
+        const approvedAmounts = rows.map((r) => Number(r.totalApprovedAmount || 0));
 
-                return `
-                    <div class="insurer-stat-item">
-                        <div>
-                            <div style="font-weight: 700; color: var(--navy-900);">
-                                🏢 ${name} <span class="code-pill">${code}</span>
-                            </div>
-                            <div class="text-muted" style="font-size: 12px; margin-top: 3px;">
-                                Đã duyệt: <strong style="color: var(--success-text);">${approvedAmt}</strong>
-                            </div>
-                        </div>
-                        <div class="text-right">
-                            <div class="badge badge-info">${count} hồ sơ</div>
-                            <div class="highlight-amount" style="font-size: 13px; margin-top: 4px;">
-                                ${totalAmt}
-                            </div>
-                        </div>
-                    </div>
-                `;
+        AppState.charts.monthly = new window.Chart(canvas.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        type: 'bar',
+                        label: 'Số hồ sơ',
+                        data: claimCounts,
+                        yAxisID: 'yCount',
+                        backgroundColor: 'rgba(37, 99, 235, 0.78)',
+                        hoverBackgroundColor: 'rgba(29, 78, 216, 0.92)',
+                        borderRadius: 6,
+                        maxBarThickness: 42,
+                        order: 3
+                    },
+                    {
+                        type: 'line',
+                        label: 'Tiền yêu cầu',
+                        data: requestedAmounts,
+                        yAxisID: 'yAmount',
+                        borderColor: '#d97706',
+                        backgroundColor: 'rgba(217, 119, 6, 0.14)',
+                        borderWidth: 2.5,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        tension: 0.3,
+                        fill: false,
+                        order: 2
+                    },
+                    {
+                        type: 'line',
+                        label: 'Tiền đã duyệt',
+                        data: approvedAmounts,
+                        yAxisID: 'yAmount',
+                        borderColor: '#16a34a',
+                        backgroundColor: 'rgba(22, 163, 74, 0.14)',
+                        borderWidth: 2.5,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        tension: 0.3,
+                        fill: false,
+                        order: 1
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        align: 'end',
+                        labels: {
+                            color: theme.textMuted,
+                            usePointStyle: true,
+                            boxWidth: 8,
+                            padding: 14,
+                            font: { family: theme.fontFamily, size: 12, weight: '500' }
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label(ctx) {
+                                const val = Number(ctx.parsed.y || 0);
+                                if (ctx.dataset.yAxisID === 'yCount') {
+                                    return ` ${ctx.dataset.label}: ${val.toLocaleString('vi-VN')} hồ sơ`;
+                                }
+                                return ` ${ctx.dataset.label}: ${formatCurrency(val)}`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: theme.textMuted, font: { family: theme.fontFamily, size: 12 } }
+                    },
+                    yCount: {
+                        type: 'linear',
+                        position: 'left',
+                        beginAtZero: true,
+                        grid: { color: theme.gridColor },
+                        ticks: {
+                            precision: 0,
+                            color: theme.textMuted,
+                            font: { family: theme.fontFamily, size: 11 }
+                        },
+                        title: {
+                            display: true,
+                            text: 'Số hồ sơ',
+                            color: theme.textMuted,
+                            font: { family: theme.fontFamily, size: 11, weight: '600' }
+                        }
+                    },
+                    yAmount: {
+                        type: 'linear',
+                        position: 'right',
+                        beginAtZero: true,
+                        grid: { drawOnChartArea: false },
+                        ticks: {
+                            color: theme.textMuted,
+                            font: { family: theme.fontFamily, size: 11 },
+                            callback: (val) => formatCompactVnd(val)
+                        },
+                        title: {
+                            display: true,
+                            text: 'Số tiền (VNĐ)',
+                            color: theme.textMuted,
+                            font: { family: theme.fontFamily, size: 11, weight: '600' }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /**
+     * Biểu đồ 2: Phân bổ hồ sơ theo trạng thái (Doughnut Chart + Chú giải tương tác)
+     * @param {Object} byStatus Số lượng hồ sơ theo từng trạng thái
+     * @param {number} total Tổng số hồ sơ
+     */
+    function renderStatusDoughnutChart(byStatus, total) {
+        const canvas = document.getElementById('chart-claims-status');
+        const legendEl = document.getElementById('chart-status-legend');
+        const centerTotalEl = document.getElementById('chart-status-center-total');
+        const emptyEl = document.getElementById('chart-status-empty');
+        if (!canvas || typeof window.Chart === 'undefined') return;
+
+        destroyDashboardChart('status');
+
+        if (centerTotalEl) centerTotalEl.textContent = Number(total || 0).toLocaleString('vi-VN');
+
+        const activeItems = DASHBOARD_STATUS_META.map((meta) => ({
+            ...meta,
+            count: Number(byStatus[meta.key] || 0)
+        })).filter((item) => item.count > 0);
+
+        if (activeItems.length === 0) {
+            if (emptyEl) emptyEl.classList.remove('hidden');
+            if (legendEl) legendEl.innerHTML = '<li class="text-muted" style="font-size: 13px;">Chưa có dữ liệu trạng thái.</li>';
+            return;
+        }
+        if (emptyEl) emptyEl.classList.add('hidden');
+
+        const safeTotal = total > 0 ? total : activeItems.reduce((sum, i) => sum + i.count, 0) || 1;
+        const theme = getChartThemeTokens();
+
+        AppState.charts.status = new window.Chart(canvas.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                labels: activeItems.map((i) => i.label),
+                datasets: [
+                    {
+                        data: activeItems.map((i) => i.count),
+                        backgroundColor: activeItems.map((i) => i.color),
+                        borderColor: theme.surfaceBg,
+                        borderWidth: 2,
+                        hoverOffset: 6
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '68%',
+                onClick(_evt, elements) {
+                    if (elements && elements.length > 0) {
+                        const idx = elements[0].index;
+                        const picked = activeItems[idx];
+                        if (picked) navigateToClaimsByStatus(picked.filterValue);
+                    }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label(ctx) {
+                                const val = Number(ctx.parsed || 0);
+                                const pct = Math.round((val / safeTotal) * 100);
+                                return ` ${ctx.label}: ${val} hồ sơ (${pct}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        if (legendEl) {
+            legendEl.innerHTML = activeItems
+                .map((item) => {
+                    const pct = Math.round((item.count / safeTotal) * 100);
+                    return `
+                        <li class="status-legend-item" data-status-filter="${escapeHtml(item.filterValue)}" title="Nhấn để xem danh sách hồ sơ ở trạng thái ${escapeHtml(item.label)}">
+                            <span class="status-legend-left">
+                                <span class="status-legend-dot" style="background: ${item.color};"></span>
+                                <span class="status-legend-name">${escapeHtml(item.label)}</span>
+                            </span>
+                            <span class="status-legend-meta">
+                                <span class="status-legend-count">${item.count}</span>
+                                <span class="status-legend-pct">${pct}%</span>
+                            </span>
+                        </li>
+                    `;
+                })
+                .join('');
+
+            legendEl.querySelectorAll('.status-legend-item').forEach((li) => {
+                li.addEventListener('click', () => {
+                    const filterVal = li.getAttribute('data-status-filter');
+                    if (filterVal) navigateToClaimsByStatus(filterVal);
+                });
+            });
+        }
+    }
+
+    /**
+     * Biểu đồ 3: Bồi thường theo Doanh nghiệp Bảo hiểm (Top 8 phát sinh cao nhất)
+     * Hỗ trợ chuyển chế độ xem giữa 'amount' (Tiền yêu cầu vs Đã duyệt) và 'count' (Số lượng hồ sơ)
+     * @param {Array<Object>} insurersList Danh sách thống kê theo DNBH
+     */
+    function renderInsurerBarChart(insurersList) {
+        const canvas = document.getElementById('chart-claims-insurer');
+        const emptyEl = document.getElementById('chart-insurer-empty');
+        if (!canvas || typeof window.Chart === 'undefined') return;
+
+        destroyDashboardChart('insurer');
+
+        const activeInsurers = (Array.isArray(insurersList) ? insurersList : []).filter(
+            (ins) => Number(ins.totalClaims ?? ins.claimCount ?? 0) > 0
+        );
+
+        if (activeInsurers.length === 0) {
+            if (emptyEl) emptyEl.classList.remove('hidden');
+            return;
+        }
+        if (emptyEl) emptyEl.classList.add('hidden');
+
+        const mode = AppState.insurerChartMode === 'count' ? 'count' : 'amount';
+        const sorted = [...activeInsurers]
+            .sort((a, b) => {
+                if (mode === 'count') {
+                    return (
+                        Number(b.totalClaims || 0) - Number(a.totalClaims || 0) ||
+                        Number(b.totalRequestedAmount || 0) - Number(a.totalRequestedAmount || 0)
+                    );
+                }
+                return (
+                    Number(b.totalRequestedAmount || 0) - Number(a.totalRequestedAmount || 0) ||
+                    Number(b.totalClaims || 0) - Number(a.totalClaims || 0)
+                );
             })
-            .join('');
+            .slice(0, 8);
+
+        const theme = getChartThemeTokens();
+        const labels = sorted.map((ins) => ins.InsurerCode || ins.InsurerName || 'DNBH');
+
+        const datasets =
+            mode === 'count'
+                ? [
+                      {
+                          label: 'Đã duyệt',
+                          data: sorted.map((i) => Number(i.approvedCount || 0)),
+                          backgroundColor: '#16a34a',
+                          borderRadius: 4
+                      },
+                      {
+                          label: 'Đang xử lý',
+                          data: sorted.map((i) => Number(i.pendingCount || 0)),
+                          backgroundColor: '#2563eb',
+                          borderRadius: 4
+                      },
+                      {
+                          label: 'Từ chối',
+                          data: sorted.map((i) => Number(i.rejectedCount || 0)),
+                          backgroundColor: '#dc2626',
+                          borderRadius: 4
+                      }
+                  ]
+                : [
+                      {
+                          label: 'Tiền yêu cầu',
+                          data: sorted.map((i) => Number(i.totalRequestedAmount || 0)),
+                          backgroundColor: 'rgba(37, 99, 235, 0.82)',
+                          borderRadius: 4
+                      },
+                      {
+                          label: 'Tiền đã duyệt',
+                          data: sorted.map((i) => Number(i.totalApprovedAmount || 0)),
+                          backgroundColor: 'rgba(22, 163, 74, 0.86)',
+                          borderRadius: 4
+                      }
+                  ];
+
+        AppState.charts.insurer = new window.Chart(canvas.getContext('2d'), {
+            type: 'bar',
+            data: { labels, datasets },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        align: 'end',
+                        labels: {
+                            color: theme.textMuted,
+                            usePointStyle: true,
+                            boxWidth: 8,
+                            padding: 12,
+                            font: { family: theme.fontFamily, size: 12 }
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            title(items) {
+                                const idx = items[0]?.dataIndex ?? 0;
+                                const ins = sorted[idx];
+                                return ins ? `${ins.InsurerName} (${ins.InsurerCode})` : '';
+                            },
+                            label(ctx) {
+                                const val = Number(ctx.parsed.x || 0);
+                                if (mode === 'count') {
+                                    return ` ${ctx.dataset.label}: ${val} hồ sơ`;
+                                }
+                                return ` ${ctx.dataset.label}: ${formatCurrency(val)}`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        stacked: mode === 'count',
+                        beginAtZero: true,
+                        grid: { color: theme.gridColor },
+                        ticks: {
+                            precision: mode === 'count' ? 0 : undefined,
+                            color: theme.textMuted,
+                            font: { family: theme.fontFamily, size: 11 },
+                            callback: (val) => (mode === 'count' ? val : formatCompactVnd(val))
+                        }
+                    },
+                    y: {
+                        stacked: mode === 'count',
+                        grid: { display: false },
+                        ticks: {
+                            color: theme.textMain,
+                            font: { family: theme.fontFamily, size: 12, weight: '600' }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /**
+     * Biểu đồ 4: Cơ cấu hồ sơ bồi thường theo Loại quyền lợi (LoaiYCBT)
+     * @param {Array<Object>} claimTypeList Thống kê theo loại quyền lợi
+     */
+    function renderClaimTypeChart(claimTypeList) {
+        const canvas = document.getElementById('chart-claims-type');
+        const emptyEl = document.getElementById('chart-type-empty');
+        if (!canvas || typeof window.Chart === 'undefined') return;
+
+        destroyDashboardChart('claimType');
+
+        const rows = Array.isArray(claimTypeList) ? claimTypeList : [];
+        if (rows.length === 0) {
+            if (emptyEl) emptyEl.classList.remove('hidden');
+            return;
+        }
+        if (emptyEl) emptyEl.classList.add('hidden');
+
+        const theme = getChartThemeTokens();
+        const palette = ['#2563eb', '#0f766e', '#7c3aed', '#d97706', '#ec4899', '#64748b'];
+        const labels = rows.map((r) => CLAIM_TYPE_LABELS[r.claimType] || r.claimType);
+
+        AppState.charts.claimType = new window.Chart(canvas.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: 'Số hồ sơ',
+                        data: rows.map((r) => Number(r.totalClaims || 0)),
+                        backgroundColor: rows.map((_, idx) => palette[idx % palette.length]),
+                        borderRadius: 6,
+                        maxBarThickness: 32
+                    }
+                ]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label(ctx) {
+                                const row = rows[ctx.dataIndex];
+                                if (!row) return '';
+                                return [
+                                    ` Số hồ sơ: ${Number(row.totalClaims || 0)} hồ sơ`,
+                                    ` Tiền yêu cầu: ${formatCurrency(row.totalRequestedAmount || 0)}`,
+                                    ` Tiền đã duyệt: ${formatCurrency(row.totalApprovedAmount || 0)}`
+                                ];
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        beginAtZero: true,
+                        grid: { color: theme.gridColor },
+                        ticks: {
+                            precision: 0,
+                            color: theme.textMuted,
+                            font: { family: theme.fontFamily, size: 11 }
+                        }
+                    },
+                    y: {
+                        grid: { display: false },
+                        ticks: {
+                            color: theme.textMain,
+                            font: { family: theme.fontFamily, size: 12, weight: '600' }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     /**
@@ -6497,6 +7060,9 @@
 
             const applyScheme = (scheme) => {
                 metaScheme.content = scheme === 'light' || scheme === 'dark' ? scheme : 'light dark';
+                if (AppState.dashboard) {
+                    window.requestAnimationFrame(() => renderAllDashboardCharts(AppState.dashboard));
+                }
             };
 
             if (toggleBtn) {
@@ -6709,6 +7275,31 @@
                 overlay.addEventListener('click', (e) => {
                     if (e.target === overlay) {
                         overlay.classList.add('hidden');
+                    }
+                });
+            });
+
+            // 3B. Bộ lọc thời gian & chuyển chế độ biểu đồ trên Trang Tổng quan (tab-dashboard)
+            document.getElementById('dashboard-filter-range')?.addEventListener('change', (e) => {
+                const val = String(e.target?.value || 'all');
+                if (val.startsWith('year:')) {
+                    const yr = Number.parseInt(val.slice(5), 10);
+                    AppState.dashboardFilter = { range: 'year', year: Number.isInteger(yr) ? yr : null };
+                } else {
+                    AppState.dashboardFilter = { range: val, year: null };
+                }
+                loadDashboard();
+            });
+
+            document.querySelectorAll('[data-insurer-chart-mode]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const mode = btn.getAttribute('data-insurer-chart-mode') === 'count' ? 'count' : 'amount';
+                    AppState.insurerChartMode = mode;
+                    document.querySelectorAll('[data-insurer-chart-mode]').forEach((b) => {
+                        b.classList.toggle('active', b.getAttribute('data-insurer-chart-mode') === mode);
+                    });
+                    if (AppState.dashboard) {
+                        renderInsurerBarChart(AppState.dashboard.byInsurer || []);
                     }
                 });
             });

@@ -88,7 +88,6 @@ CREATE TABLE TaiKhoan (
     Email VARCHAR(100) NOT NULL,
     MaVaiTro CHAR(6) NOT NULL,
     MaNV CHAR(6),
-    MaKH CHAR(6),
     TrangThaiTaiKhoan VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
     QuyenTuyChinh JSONB NOT NULL DEFAULT '{}'::jsonb, -- Quyền ghi đè ngoại lệ riêng của tài khoản
     ThoiGianTao TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -98,12 +97,10 @@ CREATE TABLE TaiKhoan (
     CONSTRAINT fk_tai_khoan_vai_tro FOREIGN KEY (MaVaiTro)
         REFERENCES VaiTro(MaVaiTro) ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT fk_tai_khoan_nhan_vien FOREIGN KEY (MaNV)
-        REFERENCES NhanVien(MaNV) ON DELETE NO ACTION ON UPDATE NO ACTION,
-    CONSTRAINT fk_tai_khoan_khach_hang FOREIGN KEY (MaKH)
-        REFERENCES KhachHang(MaKH) ON DELETE NO ACTION ON UPDATE NO ACTION
+        REFERENCES NhanVien(MaNV) ON DELETE NO ACTION ON UPDATE NO ACTION
 );
 
-COMMENT ON TABLE TaiKhoan IS 'Danh mục tài khoản đăng nhập hệ thống dành cho nhân viên và khách hàng';
+COMMENT ON TABLE TaiKhoan IS 'Danh mục tài khoản đăng nhập hệ thống dành cho nhân viên nội bộ';
 
 -- 3c. Bảng Giám sát thiết bị & Phiên đăng nhập
 CREATE TABLE PhienDangNhap (

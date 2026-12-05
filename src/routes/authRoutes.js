@@ -14,7 +14,7 @@ const { authenticate, optionalAuthenticate, authorizeRoles, authorizePermission 
 /**
  * POST /api/auth/login
  * Đăng nhập hệ thống bằng Username/Password hoặc chuyển đổi nhanh tài khoản Demo
- * Trả về token + thông tin tài khoản + role + employee/customer info
+ * Trả về token + thông tin tài khoản + role + employee info
  */
 router.post('/login', async (req, res, next) => {
     try {
@@ -42,7 +42,6 @@ router.post('/login', async (req, res, next) => {
             account: loginResult.account,
             role: loginResult.role,
             employee: loginResult.employee,
-            customer: loginResult.customer,
             data: loginResult
         });
     } catch (error) {
@@ -105,7 +104,6 @@ router.get('/me', optionalAuthenticate, async (req, res, next) => {
             account: req.user,
             role: req.user.role,
             employee: req.user.employee,
-            customer: req.user.customer,
             data: req.user
         });
     } catch (error) {
