@@ -188,6 +188,68 @@ router.put('/providers/:id', optionalAuthenticate, authorizePermission('CATALOGS
 // ============================================================================
 
 /**
+ * GET /api/catalogs/insurers/export
+ * Xuất danh sách đơn vị bảo hiểm theo bộ lọc hiện tại ra Excel (.xlsx) hoặc CSV (.csv)
+ */
+router.get('/insurers/export', optionalAuthenticate, authorizePermission('CATALOGS', 'VIEW'), async (req, res, next) => {
+    try {
+        const { keyword, status, format = 'xlsx' } = req.query || {};
+        const fileObj = await catalogService.exportInsurers({ keyword, status }, format);
+        const stamp = new Date().toISOString().slice(0, 10);
+        return sendDownloadBuffer(res, fileObj, `danh-sach-don-vi-bao-hiem-${stamp}`);
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * GET /api/catalogs/insurers/import-template
+ * Tải tệp mẫu (Template) để Import danh sách đơn vị bảo hiểm đối tác
+ */
+router.get('/insurers/import-template', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const format = req.query?.format || 'xlsx';
+        const fileObj = await catalogService.generateInsurerTemplate(format);
+        return sendDownloadBuffer(res, fileObj, 'mau-import-don-vi-bao-hiem');
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * POST /api/catalogs/insurers/import
+ * Import hàng loạt đơn vị bảo hiểm đối tác từ tệp Excel (.xlsx) hoặc CSV (.csv)
+ */
+router.post(
+    '/insurers/import',
+    optionalAuthenticate,
+    authorizePermission('CATALOGS', 'FULL'),
+    uploadSpreadsheet.single('file'),
+    async (req, res, next) => {
+        try {
+            if (!req.file) {
+                return res.status(400).json({
+                    success: false,
+                    error: { message: 'Vui lòng chọn tệp Excel (.xlsx) hoặc CSV (.csv) để Import.' }
+                });
+            }
+            const report = await catalogService.importInsurersFromBuffer(
+                req.file.buffer,
+                req.file.originalname,
+                req.file.mimetype
+            );
+            res.json({
+                success: true,
+                message: `Import hoàn tất: Thêm mới ${report.insertedCount}, cập nhật ${report.updatedCount}, lỗi ${report.errorCount}/${report.totalRows} dòng.`,
+                data: report
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+/**
  * GET /api/catalogs/insurers
  * Tra cứu danh mục doanh nghiệp bảo hiểm đối tác (UC10)
  */

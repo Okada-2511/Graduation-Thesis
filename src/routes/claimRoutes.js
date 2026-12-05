@@ -231,7 +231,7 @@ router.patch('/:id/documents/:documentId/verify', optionalAuthenticate, authoriz
             body.employeeId ||
             body.actorId ||
             (req.user && (req.user.EmployeeID || req.user.employee_id)) ||
-            'EMP003';
+            null;
 
         const result = await documentService.verifyClaimDocument(claimId, documentId, {
             status: body.status || body.verificationStatus || 'VERIFIED',
@@ -269,7 +269,7 @@ router.post('/:id/documents/verify-all', optionalAuthenticate, authorizePermissi
             body.employeeId ||
             body.actorId ||
             (req.user && (req.user.EmployeeID || req.user.employee_id)) ||
-            'EMP003';
+            null;
 
         const result = await documentService.verifyAllPendingDocuments(claimId, employeeId);
 

@@ -1081,6 +1081,30 @@ async function changeAccountPassword(accountId, newPassword) {
     }
 }
 
+/**
+ * Truy vấn tài khoản đang hoạt động mặc định từ PostgreSQL (ưu tiên tài khoản Quản trị viên)
+ * Dùng cho optionalAuthenticate khi request chưa gửi kèm Token đăng nhập.
+ * @returns {Promise<Object|null>}
+ */
+async function getDefaultActiveAccount() {
+    try {
+        await ensurePermissionSchema();
+        const res = await db.query(
+            `SELECT a.MaTaiKhoan
+             FROM TaiKhoan a
+             WHERE UPPER(a.TrangThaiTaiKhoan) = 'ACTIVE'
+             ORDER BY CASE WHEN UPPER(a.MaVaiTro) = 'ROL001' THEN 0 ELSE 1 END ASC, a.MaTaiKhoan ASC
+             LIMIT 1;`
+        );
+        if (res.rowCount === 0) return null;
+        const accId = String(res.rows[0].mataikhoan || '').trim();
+        return accId ? await getAccountById(accId) : null;
+    } catch (error) {
+        console.error('Lỗi trong getDefaultActiveAccount:', error.message);
+        return null;
+    }
+}
+
 module.exports = {
     PERMISSION_MODULES,
     PERMISSION_MODULE_MAP,
@@ -1095,6 +1119,7 @@ module.exports = {
     verifyToken,
     login,
     getAccountById,
+    getDefaultActiveAccount,
     listAccounts,
     createAccount,
     updateAccountStatus,

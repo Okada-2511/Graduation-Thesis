@@ -1067,7 +1067,7 @@
                     method: 'PUT',
                     body: JSON.stringify({
                         ...payload,
-                        actorId: payload.actorId || (currentUser ? currentUser.EmployeeID || currentUser.AccountID : 'EMP003')
+                        actorId: payload.actorId || (currentUser ? currentUser.EmployeeID || currentUser.AccountID : null)
                     })
                 });
                 return {
@@ -1164,7 +1164,7 @@
                     method: 'POST',
                     body: JSON.stringify({
                         ...options,
-                        actorId: options.actorId || (currentUser ? currentUser.EmployeeID || currentUser.AccountID : 'EMP003')
+                        actorId: options.actorId || (currentUser ? currentUser.EmployeeID || currentUser.AccountID : null)
                     })
                 });
                 return {
@@ -1190,7 +1190,7 @@
                     method: 'POST',
                     body: JSON.stringify({
                         ...payload,
-                        actorId: currentUser ? currentUser.EmployeeID || currentUser.AccountID : 'EMP003'
+                        actorId: currentUser ? currentUser.EmployeeID || currentUser.AccountID : null
                     })
                 });
                 return {
@@ -1308,7 +1308,7 @@
         async validateClaim(claimId) {
             try {
                 const currentUser = this.getCurrentUser();
-                const employeeId = currentUser && currentUser.EmployeeID ? currentUser.EmployeeID : 'EMP003';
+                const employeeId = currentUser ? currentUser.EmployeeID || currentUser.AccountID || null : null;
                 const res = await this.request(`/api/portal/claims/${encodeURIComponent(claimId)}/validate`, {
                     method: 'POST',
                     body: JSON.stringify({ employeeId, actorId: employeeId })
@@ -1356,7 +1356,7 @@
         async verifyClaimDocument(claimId, documentId, payload = {}) {
             try {
                 const currentUser = this.getCurrentUser();
-                const employeeId = currentUser && currentUser.EmployeeID ? currentUser.EmployeeID : 'EMP003';
+                const employeeId = currentUser ? currentUser.EmployeeID || currentUser.AccountID || null : null;
                 const res = await this.request(
                     `/api/claims/${encodeURIComponent(claimId)}/documents/${encodeURIComponent(documentId)}/verify`,
                     {
@@ -1386,7 +1386,7 @@
         async verifyAllClaimDocuments(claimId) {
             try {
                 const currentUser = this.getCurrentUser();
-                const employeeId = currentUser && currentUser.EmployeeID ? currentUser.EmployeeID : 'EMP003';
+                const employeeId = currentUser ? currentUser.EmployeeID || currentUser.AccountID || null : null;
                 const res = await this.request(
                     `/api/claims/${encodeURIComponent(claimId)}/documents/verify-all`,
                     {
@@ -1719,6 +1719,53 @@
             } catch (error) {
                 throw error;
             }
+        },
+
+        /**
+         * Import danh sách đơn vị bảo hiểm từ tệp Excel/CSV (POST /api/catalogs/insurers/import)
+         */
+        async importInsurers(file) {
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                const res = await this.request('/api/catalogs/insurers/import', {
+                    method: 'POST',
+                    body: formData
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Import danh sách đơn vị bảo hiểm hoàn tất.',
+                    data: res.data || {}
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tải tệp mẫu Import Đơn vị bảo hiểm (GET /api/catalogs/insurers/import-template)
+         */
+        async downloadInsurerTemplate(format = 'xlsx') {
+            const fmt = format === 'csv' ? 'csv' : 'xlsx';
+            return await this.downloadFile(
+                `/api/catalogs/insurers/import-template?format=${fmt}`,
+                `mau-import-don-vi-bao-hiem.${fmt}`
+            );
+        },
+
+        /**
+         * Xuất danh sách đơn vị bảo hiểm ra Excel/CSV (GET /api/catalogs/insurers/export)
+         */
+        async exportInsurers(filters = {}, format = 'xlsx') {
+            const params = new URLSearchParams();
+            if (filters.keyword) params.set('keyword', filters.keyword);
+            if (filters.status) params.set('status', filters.status);
+            const fmt = format === 'csv' ? 'csv' : 'xlsx';
+            params.set('format', fmt);
+            return await this.downloadFile(
+                `/api/catalogs/insurers/export?${params.toString()}`,
+                `danh-sach-don-vi-bao-hiem.${fmt}`
+            );
         },
 
         /**

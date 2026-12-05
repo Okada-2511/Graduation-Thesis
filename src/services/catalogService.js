@@ -780,6 +780,269 @@ async function updateInsurer(insurerId, payload = {}) {
     }
 }
 
+/**
+ * Import hàng loạt Đơn vị bảo hiểm đối tác (NhaBaoHiem) từ tệp Excel (.xlsx) hoặc CSV (.csv)
+ * Sử dụng SAVEPOINT cho từng dòng để cô lập lỗi và Upsert theo MaNBH hoặc KyHieuNBH.
+ * Tuyệt đối không ghi đè các trường khóa bí mật (ThamChieuXacThuc, ThamChieuBiMatWebhook).
+ * @param {Buffer} buffer Dữ liệu nhị phân tệp
+ * @param {string} originalName Tên tệp gốc
+ * @param {string} mimeType Kiểu MIME
+ * @returns {Promise<Object>} Báo cáo kết quả Import
+ */
+async function importInsurersFromBuffer(buffer, originalName, mimeType) {
+    const parsedRows = await tabularFileService.parseTabularBuffer(buffer, originalName, mimeType);
+    if (parsedRows.length === 0) {
+        throw createHttpError('Tệp tải lên không có dòng dữ liệu nào để Import.', 400);
+    }
+
+    let client = null;
+    const errors = [];
+    let insertedCount = 0;
+    let updatedCount = 0;
+
+    try {
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        for (let idx = 0; idx < parsedRows.length; idx += 1) {
+            const { rowNumber, values } = parsedRows[idx];
+            const spName = `sp_ins_${idx}`;
+            await client.query(`SAVEPOINT ${spName};`);
+
+            try {
+                const inputId = tabularFileService.pickField(values, [
+                    'insurer_id',
+                    'insurerid',
+                    'ma_dnbh',
+                    'ma_nbh',
+                    'manbh'
+                ]);
+                const insurerCodeRaw = tabularFileService.pickField(values, [
+                    'insurer_code',
+                    'insurercode',
+                    'ma_doi_tac',
+                    'ky_hieu_nbh',
+                    'ky_hieu',
+                    'ma'
+                ]);
+                const insurerName = tabularFileService.pickField(values, [
+                    'insurer_name',
+                    'insurername',
+                    'ten_doanh_nghiep_bao_hiem',
+                    'ten_don_vi_bao_hiem',
+                    'ten_dnbh',
+                    'ten_nbh'
+                ]);
+                const insurerCode = String(insurerCodeRaw || '').trim().toUpperCase();
+
+                if (!insurerCode) {
+                    throw new Error('Thiếu mã đối tác (VD: BAOVIET, PVI, PTI).');
+                }
+                if (!insurerName) {
+                    throw new Error('Thiếu tên doanh nghiệp bảo hiểm.');
+                }
+
+                const apiBaseUrl =
+                    tabularFileService.pickField(values, [
+                        'api_base_url',
+                        'apibaseurl',
+                        'duong_dan_api',
+                        'api_url',
+                        'endpoint'
+                    ]) || `https://api.${insurerCode.toLowerCase()}.vn/v1`;
+                const apiVersion =
+                    tabularFileService.pickField(values, ['api_version', 'apiversion', 'phien_ban_api']) || 'v1';
+
+                const rawAuthType = String(
+                    tabularFileService.pickField(values, ['auth_type', 'authtype', 'loai_xac_thuc', 'xac_thuc_api']) ||
+                        'API_KEY'
+                )
+                    .trim()
+                    .toUpperCase();
+                const authType = ['API_KEY', 'OAUTH2', 'MTLS'].includes(rawAuthType) ? rawAuthType : 'API_KEY';
+
+                const contactEmail = tabularFileService.pickField(values, [
+                    'contact_email',
+                    'contactemail',
+                    'email_ho_tro',
+                    'email_lien_he',
+                    'email'
+                ]);
+
+                const statusRaw =
+                    tabularFileService.pickField(values, ['insurer_status', 'insurerstatus', 'trang_thai']) || 'ACTIVE';
+                const statusKey = tabularFileService.normalizeHeaderKey(statusRaw).toUpperCase();
+                let normalizedStatus = 'ACTIVE';
+                if (['MAINTENANCE', 'BAO_TRI', 'BAO TRI'].includes(statusKey)) {
+                    normalizedStatus = 'MAINTENANCE';
+                } else if (['INACTIVE', 'SUSPENDED', 'NGUNG', 'NGUNG_HOAT_DONG'].includes(statusKey)) {
+                    normalizedStatus = 'INACTIVE';
+                }
+
+                // Tìm bản ghi đã tồn tại theo MaNBH hoặc KyHieuNBH
+                let existingId = null;
+                if (inputId) {
+                    const byId = await client.query(
+                        `SELECT MaNBH FROM NhaBaoHiem WHERE TRIM(MaNBH) = TRIM($1) LIMIT 1;`,
+                        [inputId]
+                    );
+                    if (byId.rowCount > 0) existingId = String(byId.rows[0].manbh || '').trim();
+                }
+                if (!existingId) {
+                    const byCode = await client.query(
+                        `SELECT MaNBH FROM NhaBaoHiem WHERE UPPER(TRIM(KyHieuNBH)) = $1 LIMIT 1;`,
+                        [insurerCode]
+                    );
+                    if (byCode.rowCount > 0) existingId = String(byCode.rows[0].manbh || '').trim();
+                }
+
+                if (existingId) {
+                    const conflictCheck = await client.query(
+                        `SELECT MaNBH FROM NhaBaoHiem WHERE UPPER(TRIM(KyHieuNBH)) = $1 AND MaNBH <> $2 LIMIT 1;`,
+                        [insurerCode, existingId]
+                    );
+                    if (conflictCheck.rowCount > 0) {
+                        throw new Error(`Mã đối tác "${insurerCode}" đang thuộc về một DNBH khác.`);
+                    }
+
+                    await client.query(
+                        `UPDATE NhaBaoHiem
+                         SET KyHieuNBH = $1,
+                             TenNBH = $2,
+                             DuongDanAPI = $3,
+                             PhienBanAPI = $4,
+                             LoaiXacThuc = $5,
+                             EmailLienHe = $6,
+                             TrangThaiNBH = $7
+                         WHERE MaNBH = $8;`,
+                        [insurerCode, insurerName, apiBaseUrl, apiVersion, authType, contactEmail || null, normalizedStatus, existingId]
+                    );
+                    updatedCount += 1;
+                } else {
+                    const newId = await generateNextCode(client, 'NhaBaoHiem', 'MaNBH', 'INS');
+                    await client.query(
+                        `INSERT INTO NhaBaoHiem (
+                            MaNBH, KyHieuNBH, TenNBH, DuongDanAPI, PhienBanAPI,
+                            LoaiXacThuc, EmailLienHe, TrangThaiNBH
+                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+                        [newId, insurerCode, insurerName, apiBaseUrl, apiVersion, authType, contactEmail || null, normalizedStatus]
+                    );
+                    insertedCount += 1;
+                }
+
+                await client.query(`RELEASE SAVEPOINT ${spName};`);
+            } catch (rowErr) {
+                await client.query(`ROLLBACK TO SAVEPOINT ${spName};`);
+                errors.push({ row: rowNumber, message: rowErr.message });
+            }
+        }
+
+        await client.query('COMMIT');
+        return {
+            totalRows: parsedRows.length,
+            insertedCount,
+            updatedCount,
+            errorCount: errors.length,
+            errors
+        };
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi ROLLBACK importInsurersFromBuffer:', rbErr.message);
+            }
+        }
+        console.error('Lỗi trong importInsurersFromBuffer:', error.message);
+        throw error;
+    } finally {
+        if (client) client.release();
+    }
+}
+
+/**
+ * Xuất danh sách Đơn vị bảo hiểm đối tác ra tệp Excel (.xlsx) hoặc CSV (.csv)
+ * @param {Object} filters Bộ lọc hiện hành ({ keyword, status })
+ * @param {string} [format='xlsx'] Định dạng xuất ('xlsx' | 'csv')
+ * @returns {Promise<Object>}
+ */
+async function exportInsurers(filters = {}, format = 'xlsx') {
+    try {
+        const list = await listInsurers(filters);
+        const columns = [
+            { header: 'Mã DNBH', key: 'InsurerID', width: 12 },
+            { header: 'Mã đối tác', key: 'InsurerCode', width: 16 },
+            { header: 'Tên doanh nghiệp bảo hiểm', key: 'InsurerName', width: 42 },
+            { header: 'Đường dẫn API', key: 'ApiBaseUrl', width: 38 },
+            { header: 'Phiên bản API', key: 'ApiVersion', width: 14 },
+            { header: 'Loại xác thực', key: 'AuthType', width: 16 },
+            { header: 'Email hỗ trợ', key: 'ContactEmail', width: 28 },
+            { header: 'Trạng thái', key: 'InsurerStatus', width: 16 }
+        ];
+
+        return await tabularFileService.buildTabularBuffer({
+            sheetName: 'DonViBaoHiem',
+            columns,
+            rows: list,
+            format
+        });
+    } catch (error) {
+        console.error('Lỗi trong exportInsurers:', error.message);
+        throw error;
+    }
+}
+
+/**
+ * Sinh Tệp mẫu (Template) để Import Đơn vị bảo hiểm đối tác
+ * @param {string} [format='xlsx'] Định dạng ('xlsx' | 'csv')
+ * @returns {Promise<Object>}
+ */
+async function generateInsurerTemplate(format = 'xlsx') {
+    try {
+        const columns = [
+            { header: 'Mã DNBH', key: 'InsurerID', width: 12 },
+            { header: 'Mã đối tác', key: 'InsurerCode', width: 16 },
+            { header: 'Tên doanh nghiệp bảo hiểm', key: 'InsurerName', width: 42 },
+            { header: 'Đường dẫn API', key: 'ApiBaseUrl', width: 38 },
+            { header: 'Phiên bản API', key: 'ApiVersion', width: 14 },
+            { header: 'Loại xác thực', key: 'AuthType', width: 16 },
+            { header: 'Email hỗ trợ', key: 'ContactEmail', width: 28 },
+            { header: 'Trạng thái', key: 'InsurerStatus', width: 16 }
+        ];
+        const sampleRows = [
+            {
+                InsurerID: '',
+                InsurerCode: 'VBI',
+                InsurerName: 'Tổng Công ty Cổ phần Bảo hiểm VietinBank (VBI)',
+                ApiBaseUrl: 'https://api-sandbox.vbi.vn/claims/v1',
+                ApiVersion: 'v1',
+                AuthType: 'OAUTH2',
+                ContactEmail: 'claims@vbi.vietinbank.vn',
+                InsurerStatus: 'ACTIVE'
+            },
+            {
+                InsurerID: '',
+                InsurerCode: 'PRUDENTIAL',
+                InsurerName: 'Công ty TNHH Bảo hiểm Nhân thọ Prudential Việt Nam',
+                ApiBaseUrl: 'https://openapi.prudential.com.vn/claims/v2',
+                ApiVersion: 'v2',
+                AuthType: 'MTLS',
+                ContactEmail: 'healthclaims@prudential.com.vn',
+                InsurerStatus: 'ACTIVE'
+            }
+        ];
+        return await tabularFileService.buildTabularBuffer({
+            sheetName: 'MauImportDNBH',
+            columns,
+            rows: sampleRows,
+            format
+        });
+    } catch (error) {
+        console.error('Lỗi trong generateInsurerTemplate:', error.message);
+        throw error;
+    }
+}
+
 // ============================================================================
 // 4. DANH MỤC HỢP ĐỒNG BẢO HIỂM & KHÁCH HÀNG (INSURANCE POLICY)
 // ============================================================================
@@ -1438,6 +1701,9 @@ module.exports = {
     listInsurers,
     createInsurer,
     updateInsurer,
+    importInsurersFromBuffer,
+    exportInsurers,
+    generateInsurerTemplate,
     listPolicies,
     getPolicyById,
     createPolicy,

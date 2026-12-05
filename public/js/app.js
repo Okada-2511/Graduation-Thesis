@@ -153,6 +153,15 @@
     }
 
     /**
+     * Định dạng ngày giờ đầy đủ sang chuẩn tiếng Việt (DD/MM/YYYY HH:mm)
+     * @param {string|Date} dateVal Giá trị ngày giờ
+     * @returns {string}
+     */
+    function formatDateTime(dateVal) {
+        return formatDate(dateVal, true);
+    }
+
+    /**
      * Định dạng dung lượng tệp tin (Bytes -> KB/MB)
      * @param {number} bytes Kích thước tính bằng byte
      * @returns {string}
@@ -166,32 +175,38 @@
     }
 
     /**
+     * Ánh xạ thông tin hiển thị tiếng Việt và lớp badge cho mọi biến thể trạng thái hồ sơ
+     * @param {string} status Trạng thái thô hoặc đã chuẩn hóa
+     * @returns {{ key: string, cls: string, label: string }}
+     */
+    function getClaimStatusMeta(status) {
+        const raw = String(status || 'Received').trim();
+        const canonical = raw.toLowerCase().replace(/[\s_]+/g, '');
+        const table = {
+            received: { key: 'Received', cls: 'badge-received', label: 'Mới tiếp nhận' },
+            pendingverification: { key: 'PendingVerification', cls: 'badge-received', label: 'Chờ kiểm tra' },
+            prevalidationok: { key: 'PreValidationOk', cls: 'badge-preval-ok', label: 'Đạt tiền kiểm' },
+            readytosubmit: { key: 'PreValidationOk', cls: 'badge-preval-ok', label: 'Đạt tiền kiểm' },
+            needmoreinfo: { key: 'NeedMoreInfo', cls: 'badge-need-info', label: 'Cần bổ sung' },
+            pendingdocs: { key: 'NeedMoreInfo', cls: 'badge-need-info', label: 'Cần bổ sung' },
+            failedsubmission: { key: 'FailedSubmission', cls: 'badge-rejected', label: 'Lỗi gửi DNBH' },
+            submittedtoinsurer: { key: 'SubmittedToInsurer', cls: 'badge-submitted', label: 'Đã gửi DNBH' },
+            submitted: { key: 'SubmittedToInsurer', cls: 'badge-submitted', label: 'Đã gửi DNBH' },
+            approved: { key: 'Approved', cls: 'badge-approved', label: 'Đã duyệt' },
+            partiallyapproved: { key: 'PartiallyApproved', cls: 'badge-partial', label: 'Duyệt một phần' },
+            rejected: { key: 'Rejected', cls: 'badge-rejected', label: 'Từ chối' }
+        };
+        return table[canonical] || { key: raw || 'Received', cls: 'badge-neutral', label: raw || 'Không xác định' };
+    }
+
+    /**
      * Tạo mã HTML huy hiệu (Badge) cho trạng thái hồ sơ bồi thường
      * @param {string} status Trạng thái hồ sơ
      * @returns {string} Chuỗi HTML của badge
      */
     function renderClaimStatusBadge(status) {
-        const st = String(status || 'Received');
-        const map = {
-            Received: { cls: 'badge-received', label: 'Mới tiếp nhận' },
-            Pending_Verification: { cls: 'badge-received', label: 'Chờ kiểm tra' },
-            PreValidationOk: { cls: 'badge-preval-ok', label: 'Đạt tiền kiểm' },
-            'Ready to Submit': { cls: 'badge-preval-ok', label: 'Đạt tiền kiểm' },
-            NeedMoreInfo: { cls: 'badge-need-info', label: 'Cần bổ sung' },
-            Need_More_Info: { cls: 'badge-need-info', label: 'Cần bổ sung' },
-            'Pending Docs': { cls: 'badge-need-info', label: 'Cần bổ sung' },
-            FailedSubmission: { cls: 'badge-rejected', label: 'Lỗi gửi DNBH' },
-            Failed_Submission: { cls: 'badge-rejected', label: 'Lỗi gửi DNBH' },
-            SubmittedToInsurer: { cls: 'badge-submitted', label: 'Đã gửi DNBH' },
-            Submitted: { cls: 'badge-submitted', label: 'Đã gửi DNBH' },
-            Approved: { cls: 'badge-approved', label: 'Đã duyệt' },
-            PartiallyApproved: { cls: 'badge-partial', label: 'Duyệt một phần' },
-            Partially_Approved: { cls: 'badge-partial', label: 'Duyệt một phần' },
-            'Partially Approved': { cls: 'badge-partial', label: 'Duyệt một phần' },
-            Rejected: { cls: 'badge-rejected', label: 'Từ chối' }
-        };
-        const info = map[st] || { cls: 'badge-neutral', label: escapeHtml(st) };
-        return `<span class="badge ${info.cls}">${info.label}</span>`;
+        const info = getClaimStatusMeta(status);
+        return `<span class="badge ${info.cls}">${escapeHtml(info.label)}</span>`;
     }
 
     /**
@@ -763,10 +778,10 @@
         { key: 'PartiallyApproved', filterValue: 'PartiallyApproved', label: 'Duyệt một phần', color: '#0ea5e9' },
         { key: 'SubmittedToInsurer', filterValue: 'SubmittedToInsurer', label: 'Đã gửi DNBH', color: '#7c3aed' },
         { key: 'NeedMoreInfo', filterValue: 'NeedMoreInfo', label: 'Cần bổ sung', color: '#d97706' },
-        { key: 'PendingVerification', filterValue: 'Pending_Verification', label: 'Chờ kiểm tra', color: '#2563eb' },
+        { key: 'PendingVerification', filterValue: 'PendingVerification', label: 'Chờ kiểm tra', color: '#2563eb' },
         { key: 'Received', filterValue: 'Received', label: 'Mới tiếp nhận', color: '#06b6d4' },
         { key: 'PreValidationOk', filterValue: 'PreValidationOk', label: 'Đạt tiền kiểm', color: '#0d9488' },
-        { key: 'FailedSubmission', filterValue: 'Failed_Submission', label: 'Gửi DNBH lỗi', color: '#f97316' },
+        { key: 'FailedSubmission', filterValue: 'FailedSubmission', label: 'Lỗi gửi DNBH', color: '#f97316' },
         { key: 'Rejected', filterValue: 'Rejected', label: 'Từ chối', color: '#dc2626' }
     ];
 
@@ -1882,13 +1897,14 @@
             const actorType = h.ActorType || 'System';
             const actorLabel = h.ActorName || h.ActorID || 'Hệ thống';
             const statusChanged = h.OldStatus && h.NewStatus && h.OldStatus !== h.NewStatus;
-            const titleText = h.Note
-                ? h.Note
-                : (statusChanged ? `${h.OldStatus} → ${h.NewStatus}` : (h.NewStatus || 'Cập nhật hồ sơ'));
+            const oldLabel = h.OldStatus ? getClaimStatusMeta(h.OldStatus).label : '';
+            const newLabel = h.NewStatus ? getClaimStatusMeta(h.NewStatus).label : '';
+            const statusText = statusChanged ? `${oldLabel} → ${newLabel}` : (newLabel || 'Cập nhật hồ sơ');
+            const titleText = h.Note ? h.Note : statusText;
 
             const metaItems = [actorLabel];
             if (statusChanged && h.Note) {
-                metaItems.push(`${h.OldStatus} → ${h.NewStatus}`);
+                metaItems.push(statusText);
             }
 
             events.push({
@@ -2652,8 +2668,8 @@
                 } else {
                     historyList.innerHTML = history
                         .map((h) => {
-                            const oldSt = h.OldStatus ? `${escapeHtml(h.OldStatus)} → ` : '';
-                            const newSt = escapeHtml(h.NewStatus || '-');
+                            const oldSt = h.OldStatus ? `${escapeHtml(getClaimStatusMeta(h.OldStatus).label)} → ` : '';
+                            const newSt = escapeHtml(h.NewStatus ? getClaimStatusMeta(h.NewStatus).label : '-');
                             return `
                                 <div class="history-item">
                                     <div>
@@ -2779,7 +2795,7 @@
             }
 
             let guideHtml = '';
-            if (normStatus === 'Received' || normStatus === 'Pending_Verification') {
+            if (normStatus === 'Received' || normStatus === 'PendingVerification' || normStatus === 'Pending_Verification') {
                 guideHtml = '<strong>Bước hiện tại (1/3):</strong> Hồ sơ mới tiếp nhận. Hãy nhấn <strong>Tiền kiểm tra</strong> ở góc trên để kiểm tra tự động trước khi gửi sang DNBH.';
             } else if (normStatus === 'PreValidationOk' || normStatus === 'Ready to Submit') {
                 guideHtml = '<strong>Bước hiện tại (2/3 - Chiều gửi Outbound):</strong> Hồ sơ đã đạt tiền kiểm nội bộ. Hãy nhấn <strong>Gửi DNBH</strong> ở góc trên để đẩy hồ sơ sang hệ thống Doanh nghiệp bảo hiểm.';
@@ -3059,7 +3075,7 @@
 
             const actorId =
                 (AppState.currentUser && (AppState.currentUser.EmployeeID || AppState.currentUser.AccountID)) ||
-                'EMP003';
+                null;
 
             const res = await window.PortalAPI.validateClaim(targetId, actorId);
             const valResult =
@@ -3099,7 +3115,7 @@
 
             const actorId =
                 (AppState.currentUser && (AppState.currentUser.EmployeeID || AppState.currentUser.AccountID)) ||
-                'EMP003';
+                null;
 
             const res = await window.PortalAPI.submitToInsurer(targetId, {
                 employeeId: actorId,
@@ -4426,7 +4442,7 @@
             const totalClaimAmount = expenses.reduce((s, item) => s + item.requestedAmount, 0);
             const createdBy =
                 (AppState.currentUser && (AppState.currentUser.EmployeeID || AppState.currentUser.AccountID)) ||
-                'EMP003';
+                null;
 
             const payload = {
                 policyId,
@@ -5325,19 +5341,31 @@
     }
 
     /**
-     * Mở hộp thoại dùng chung để Import Excel/CSV cho Hợp đồng hoặc Cơ sở y tế
-     * @param {'policies'|'providers'} entity Loại danh mục cần Import
+     * Mở hộp thoại dùng chung để Import Excel/CSV cho Hợp đồng, Cơ sở y tế hoặc Đơn vị bảo hiểm
+     * @param {'policies'|'providers'|'insurers'} entity Loại danh mục cần Import
      */
     function openCatalogImportDialog(entity = 'policies') {
         try {
-            const isPolicies = entity === 'policies';
-            document.getElementById('catalog-import-entity').value = isPolicies ? 'policies' : 'providers';
-            document.getElementById('catalog-import-title').textContent = isPolicies
-                ? 'Import danh sách Hợp đồng bảo hiểm'
-                : 'Import danh sách Cơ sở y tế / Bệnh viện bảo lãnh';
-            document.getElementById('catalog-import-guide').innerHTML = isPolicies
-                ? 'Các cột bắt buộc: <strong>Số hợp đồng</strong>, <strong>Mã DNBH</strong> (VD: BAOVIET, PVI, PTI), <strong>Ngày bắt đầu</strong>, <strong>Ngày kết thúc</strong>, <strong>Họ và tên</strong>, <strong>Số CCCD</strong>. Nếu số hợp đồng đã tồn tại, hệ thống sẽ tự động cập nhật (Upsert).'
-                : 'Các cột bắt buộc: <strong>Tên cơ sở y tế</strong>, <strong>Địa chỉ</strong>, <strong>Số điện thoại</strong>. Cột <strong>Bảo lãnh viện phí</strong> chấp nhận giá trị <code>Có</code> / <code>Không</code> hoặc <code>true</code> / <code>false</code>.';
+            const normalizedEntity =
+                entity === 'providers' ? 'providers' : entity === 'insurers' ? 'insurers' : 'policies';
+            document.getElementById('catalog-import-entity').value = normalizedEntity;
+
+            const titleMap = {
+                policies: 'Import danh sách Hợp đồng bảo hiểm',
+                providers: 'Import danh sách Cơ sở y tế / Bệnh viện bảo lãnh',
+                insurers: 'Import danh sách Đơn vị bảo hiểm đối tác'
+            };
+            const guideMap = {
+                policies:
+                    'Các cột bắt buộc: <strong>Số hợp đồng</strong>, <strong>Mã DNBH</strong> (VD: BAOVIET, PVI, PTI), <strong>Ngày bắt đầu</strong>, <strong>Ngày kết thúc</strong>, <strong>Họ và tên</strong>, <strong>Số CCCD</strong>. Nếu số hợp đồng đã tồn tại, hệ thống sẽ tự động cập nhật (Upsert).',
+                providers:
+                    'Các cột bắt buộc: <strong>Tên cơ sở y tế</strong>, <strong>Địa chỉ</strong>, <strong>Số điện thoại</strong>. Cột <strong>Bảo lãnh viện phí</strong> chấp nhận giá trị <code>Có</code> / <code>Không</code> hoặc <code>true</code> / <code>false</code>.',
+                insurers:
+                    'Các cột bắt buộc: <strong>Mã đối tác</strong> (VD: BAOVIET, PVI, VBI), <strong>Tên doanh nghiệp bảo hiểm</strong>. Tùy chọn: <strong>Đường dẫn API</strong>, <strong>Phiên bản API</strong>, <strong>Loại xác thực</strong> (<code>API_KEY</code>, <code>OAUTH2</code>, <code>MTLS</code>), <strong>Email hỗ trợ</strong>, <strong>Trạng thái</strong>. Nếu mã đối tác đã tồn tại, hệ thống sẽ tự động cập nhật (Upsert).'
+            };
+
+            document.getElementById('catalog-import-title').textContent = titleMap[normalizedEntity];
+            document.getElementById('catalog-import-guide').innerHTML = guideMap[normalizedEntity];
 
             const fileInput = document.getElementById('catalog-import-file');
             if (fileInput) fileInput.value = '';
@@ -5374,10 +5402,14 @@
                 submitBtn.textContent = 'Đang xử lý...';
             }
 
-            const res =
-                entity === 'providers'
-                    ? await window.PortalAPI.importProviders(file)
-                    : await window.PortalAPI.importPolicies(file);
+            let res;
+            if (entity === 'providers') {
+                res = await window.PortalAPI.importProviders(file);
+            } else if (entity === 'insurers') {
+                res = await window.PortalAPI.importInsurers(file);
+            } else {
+                res = await window.PortalAPI.importPolicies(file);
+            }
             const report = res.data || {};
 
             const reportEl = document.getElementById('catalog-import-report');
@@ -5410,6 +5442,8 @@
 
             if (entity === 'providers') {
                 await Promise.all([loadCatalogProviders(), prepareNewClaimForm()]);
+            } else if (entity === 'insurers') {
+                await Promise.all([loadCatalogInsurers(), prepareNewClaimForm()]);
             } else {
                 await Promise.all([loadCatalogPolicies(), prepareNewClaimForm()]);
             }
@@ -5425,8 +5459,8 @@
     }
 
     /**
-     * Xuất danh sách theo bộ lọc hiện tại cho 3 phân hệ (claims | policies | providers)
-     * @param {'claims'|'policies'|'providers'} entity Phân hệ cần xuất
+     * Xuất danh sách theo bộ lọc hiện tại cho 4 phân hệ (claims | policies | providers | insurers)
+     * @param {'claims'|'policies'|'providers'|'insurers'} entity Phân hệ cần xuất
      * @param {'xlsx'|'csv'} format Định dạng tệp
      */
     async function handleExportList(entity, format = 'xlsx') {
@@ -5440,6 +5474,9 @@
                 const isCashless = document.getElementById('filter-provider-cashless')?.value || '';
                 const keyword = (document.getElementById('filter-provider-keyword')?.value || '').trim();
                 result = await window.PortalAPI.exportProviders({ isCashless, keyword }, format);
+            } else if (entity === 'insurers') {
+                const keyword = (document.getElementById('filter-insurer-keyword')?.value || '').trim();
+                result = await window.PortalAPI.exportInsurers({ keyword }, format);
             } else if (entity === 'policies') {
                 const keyword = (document.getElementById('filter-policy-keyword')?.value || '').trim();
                 result = await window.PortalAPI.exportPolicies({ keyword }, format);
@@ -5741,12 +5778,16 @@
 
             const createSelect = document.getElementById('account-role-id');
             if (createSelect) {
-                const currentVal = createSelect.value || 'ROL003';
+                const currentVal = createSelect.value;
                 createSelect.innerHTML = roles
                     .map((r) => `<option value="${escapeHtml(r.RoleID)}">${escapeHtml(r.RoleName || r.RoleID)}</option>`)
                     .join('');
-                if (roles.some((r) => r.RoleID === currentVal)) {
+                if (currentVal && roles.some((r) => r.RoleID === currentVal)) {
                     createSelect.value = currentVal;
+                } else if (roles.some((r) => r.RoleID === 'ROL003')) {
+                    createSelect.value = 'ROL003';
+                } else if (roles[0]) {
+                    createSelect.value = roles[0].RoleID;
                 }
             }
 
@@ -5775,10 +5816,10 @@
         if (!badge) return;
         if (isDirty) {
             badge.className = 'badge badge-warning';
-            badge.textContent = 'Có thay đổi chưa lưu';
+            badge.textContent = 'Chưa lưu';
         } else {
-            badge.className = 'badge badge-active';
-            badge.textContent = 'Đang áp dụng';
+            badge.className = 'badge badge-warning hidden';
+            badge.textContent = '';
         }
     }
 
@@ -5831,14 +5872,13 @@
 
         thead.innerHTML = `
             <tr>
-                <th>Phân hệ / Chức năng</th>
+                <th>Phân hệ</th>
                 ${roles
                     .map(
                         (role) => `
-                    <th class="text-center">
+                    <th class="text-center" title="Mã vai trò: ${escapeHtml(role.RoleID)}">
                         <div class="matrix-role-header">
                             <span>${escapeHtml(role.RoleName || role.RoleID)}</span>
-                            <span class="matrix-role-code">${escapeHtml(role.RoleID)}</span>
                         </div>
                     </th>
                 `
@@ -5859,14 +5899,14 @@
                             const lockNote = isProtectedAdmin
                                 ? ' title="Vai trò Quản trị viên gốc luôn được bảo vệ toàn quyền"'
                                 : '';
-                            return `<td class="text-center"${lockNote}>${renderPermissionLevelBadge(mod, currentVal)}</td>`;
+                            const label = escapeHtml(getPermissionLevelLabel(mod, currentVal));
+                            return `<td class="text-center"${lockNote}><span class="matrix-perm-static">${label}</span></td>`;
                         }
 
                         const levelCls = getPermissionLevelClass(currentVal);
                         const optionsHtml = (mod.levels || [])
                             .map((lvl) => {
-                                const prefix = lvl.value === 'NONE' ? '— ' : '✓ ';
-                                return `<option value="${escapeHtml(lvl.value)}"${lvl.value === currentVal ? ' selected' : ''}>${prefix}${escapeHtml(lvl.label)}</option>`;
+                                return `<option value="${escapeHtml(lvl.value)}"${lvl.value === currentVal ? ' selected' : ''}>${escapeHtml(lvl.label)}</option>`;
                             })
                             .join('');
 
@@ -5888,8 +5928,7 @@
                 return `
                     <tr>
                         <td>
-                            <span class="matrix-module-title">${escapeHtml(mod.label)}</span>
-                            <span class="matrix-module-desc">${escapeHtml(mod.description || '')}</span>
+                            <span class="matrix-module-title" title="${escapeHtml(mod.description || '')}">${escapeHtml(mod.label)}</span>
                         </td>
                         ${cells}
                     </tr>
@@ -5943,7 +5982,7 @@
         } finally {
             if (saveBtn) {
                 saveBtn.disabled = false;
-                saveBtn.textContent = 'Lưu ma trận phân quyền';
+                saveBtn.textContent = 'Lưu thay đổi';
             }
         }
     }
@@ -5968,7 +6007,7 @@
             });
 
             setPermissionsMatrixDirtyState(true);
-            showToast('Đã khôi phục giá trị mặc định trên bảng. Nhấn "Lưu ma trận phân quyền" để áp dụng vào PostgreSQL.', 'info');
+            showToast('Đã khôi phục giá trị mặc định trên bảng. Nhấn "Lưu thay đổi" để áp dụng vào PostgreSQL.', 'info');
         } catch (error) {
             console.error('[PortalApp] Lỗi khôi phục Ma trận phân quyền:', error.message);
         }
@@ -5983,10 +6022,8 @@
 
         try {
             const res = await window.PortalAPI.getEmployees();
-            const employees = res.data || [];
+            const employees = Array.isArray(res.data) ? res.data : [];
             AppState.employees = employees;
-
-            if (employees.length === 0) return;
 
             const currentVal = selectEl.value;
             const optionsHtml = [
@@ -6000,9 +6037,11 @@
             ].join('');
 
             selectEl.innerHTML = optionsHtml;
-            if (currentVal) selectEl.value = currentVal;
+            if (currentVal && employees.some((e) => String(e.EmployeeID || e.employee_id || '') === currentVal)) {
+                selectEl.value = currentVal;
+            }
         } catch (error) {
-            console.warn('[PortalApp] Không thể tải danh sách nhân viên nội bộ động, giữ danh sách mặc định:', error.message);
+            console.warn('[PortalApp] Không thể tải danh sách nhân viên từ PostgreSQL:', error.message);
         }
     }
 
@@ -6021,12 +6060,14 @@
         if (detailView) detailView.classList.add('hidden');
         if (createView) createView.classList.remove('hidden');
 
+        if (!AppState.permissionsMatrix || !Array.isArray(AppState.roles) || AppState.roles.length === 0) {
+            await loadPermissionsMatrix();
+        }
+
         const roleSelect = document.getElementById('account-role-id');
         updateAccountRolePreview(roleSelect ? roleSelect.value : 'ROL003');
 
-        if (!AppState.employees || AppState.employees.length === 0) {
-            await loadInternalEmployeesOptions();
-        }
+        await loadInternalEmployeesOptions();
 
         const usernameInput = document.getElementById('account-username');
         if (usernameInput) {
@@ -6961,6 +7002,16 @@
                 .join('');
         } catch (error) {
             console.error('[PortalApp] Lỗi render bảng phiên thiết bị:', error.message);
+            const tbody = document.getElementById('device-sessions-tbody');
+            if (tbody) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            Không thể hiển thị danh sách thiết bị: ${escapeHtml(error.message)}
+                        </td>
+                    </tr>
+                `;
+            }
         }
     }
 
@@ -7706,7 +7757,7 @@
             document.getElementById('btn-export-providers-csv')?.addEventListener('click', () => handleExportList('providers', 'csv'));
             document.getElementById('provider-form')?.addEventListener('submit', handleSaveProvider);
 
-            // Đơn vị bảo hiểm: Lọc / Thêm
+            // Đơn vị bảo hiểm: Lọc / Thêm / Import / Export
             document.getElementById('btn-filter-insurers')?.addEventListener('click', () => renderInsurersTable());
             document.getElementById('filter-insurer-keyword')?.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
@@ -7715,6 +7766,9 @@
                 }
             });
             document.getElementById('btn-open-create-insurer')?.addEventListener('click', () => openInsurerDialog(null));
+            document.getElementById('btn-open-import-insurers')?.addEventListener('click', () => openCatalogImportDialog('insurers'));
+            document.getElementById('btn-export-insurers-xlsx')?.addEventListener('click', () => handleExportList('insurers', 'xlsx'));
+            document.getElementById('btn-export-insurers-csv')?.addEventListener('click', () => handleExportList('insurers', 'csv'));
             document.getElementById('insurer-form')?.addEventListener('submit', handleSaveInsurer);
 
             // Hợp đồng bảo hiểm: Thêm / Sửa từ chi tiết / Chọn KH sẵn có / Import / Export
@@ -7746,6 +7800,8 @@
                     const entity = document.getElementById('catalog-import-entity')?.value || 'policies';
                     if (entity === 'providers') {
                         await window.PortalAPI.downloadProviderTemplate('xlsx');
+                    } else if (entity === 'insurers') {
+                        await window.PortalAPI.downloadInsurerTemplate('xlsx');
                     } else {
                         await window.PortalAPI.downloadPolicyTemplate('xlsx');
                     }
@@ -7759,6 +7815,8 @@
                     const entity = document.getElementById('catalog-import-entity')?.value || 'policies';
                     if (entity === 'providers') {
                         await window.PortalAPI.downloadProviderTemplate('csv');
+                    } else if (entity === 'insurers') {
+                        await window.PortalAPI.downloadInsurerTemplate('csv');
                     } else {
                         await window.PortalAPI.downloadPolicyTemplate('csv');
                     }

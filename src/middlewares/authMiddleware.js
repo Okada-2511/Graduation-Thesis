@@ -129,16 +129,16 @@ async function authenticate(req, res, next) {
 /**
  * Middleware xác thực linh hoạt (Optional Authentication)
  * Nếu có gửi Token hoặc x-account-id thì giải mã và kiểm tra bình thường;
- * nếu chưa gửi (mới mở Portal lần đầu) sẽ tự động gắn tài khoản Demo mặc định (ACC001 - admin)
+ * nếu chưa gửi sẽ tự động tra cứu tài khoản ACTIVE mặc định từ bảng TaiKhoan trong PostgreSQL
  */
 async function optionalAuthenticate(req, res, next) {
     try {
         const { token, headerAccountId } = extractCredentials(req);
 
         if (!token && !headerAccountId) {
-            const defaultAdmin = await authService.getAccountById('ACC001');
-            if (defaultAdmin) {
-                req.user = { ...defaultAdmin, isDefaultDemo: true };
+            const defaultAccount = await authService.getDefaultActiveAccount();
+            if (defaultAccount) {
+                req.user = { ...defaultAccount, isDefaultDemo: true };
             }
             return next();
         }

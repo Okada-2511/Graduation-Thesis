@@ -95,20 +95,12 @@ router.get('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE',
         const params = [];
 
         if (status && status !== 'ALL') {
-            const statusGroupMap = {
-                PreValidationOk: ['PreValidationOk', 'Ready to Submit', 'READY TO SUBMIT'],
-                NeedMoreInfo: ['NeedMoreInfo', 'Need_More_Info', 'Pending Docs', 'PENDING DOCS'],
-                SubmittedToInsurer: ['SubmittedToInsurer', 'Submitted'],
-                Approved: ['Approved', 'APPROVED'],
-                PartiallyApproved: ['PartiallyApproved', 'Partially_Approved', 'Partially Approved', 'Partially approved'],
-                Rejected: ['Rejected', 'REJECTED']
-            };
-            const mappedGroup = statusGroupMap[status];
-            if (mappedGroup) {
+            const mappedGroup = portalService.expandClaimStatusFilterGroup(status);
+            if (mappedGroup.length > 1) {
                 params.push(mappedGroup);
                 sql += ` AND c.TrangThaiYCBT = ANY($${params.length}::text[])`;
             } else {
-                params.push(status);
+                params.push(mappedGroup[0]);
                 sql += ` AND c.TrangThaiYCBT = $${params.length}`;
             }
         }
@@ -204,7 +196,10 @@ router.get('/claims/:id', optionalAuthenticate, authorizePermission('CLAIMS_INTA
  */
 router.post('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'CREATE'), async (req, res, next) => {
     try {
-        const payload = req.body || {};
+        const payload = { ...(req.body || {}) };
+        if (!payload.createdBy && !payload.CreatedBy && req.user?.EmployeeID) {
+            payload.createdBy = req.user.EmployeeID;
+        }
         const createdClaim = await portalService.createClaim(payload);
 
         return res.status(201).json({
@@ -227,7 +222,7 @@ async function handleUpdateClaim(req, res, next) {
         const actorId =
             (req.body && (req.body.actorId || req.body.employeeId)) ||
             (req.user && (req.user.EmployeeID || req.user.AccountID)) ||
-            'EMP003';
+            null;
         const updatedClaim = await portalService.updateClaim(claimId, req.body || {}, actorId);
 
         return res.json({
@@ -261,7 +256,7 @@ router.patch('/claims/:id', optionalAuthenticate, authorizeEditClaim, handleUpda
 router.post('/claims/:id/validate', optionalAuthenticate, authorizePermission('CLAIMS_ASSESSMENT', 'EXECUTE'), async (req, res, next) => {
     try {
         const claimId = req.params.id;
-        const actorId = (req.body && (req.body.actorId || req.body.employeeId)) || (req.user && (req.user.EmployeeID || req.user.AccountID)) || 'EMP003';
+        const actorId = (req.body && (req.body.actorId || req.body.employeeId)) || (req.user && (req.user.EmployeeID || req.user.AccountID)) || null;
         const result = await portalService.validatePortalClaim(claimId, actorId);
 
         return res.json({

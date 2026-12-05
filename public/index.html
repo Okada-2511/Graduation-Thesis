@@ -84,7 +84,7 @@
                                 Tên đăng nhập<span class="required" aria-hidden="true">*</span>
                             </label>
                             <input type="text" id="auth-username" name="username" class="form-input auth-input"
-                                placeholder="Nhập tên đăng nhập" value="admin" autocomplete="username"
+                                placeholder="Nhập tên đăng nhập" value="" autocomplete="username"
                                 spellcheck="false" autocapitalize="none" autocorrect="off" enterkeyhint="next"
                                 data-error="auth-username-error" required />
                             <div id="auth-username-error" class="auth-field-error">
@@ -99,7 +99,7 @@
                             <div class="password-input-wrap">
                                 <input type="password" id="auth-password" name="password"
                                     class="form-input auth-input auth-password-input" placeholder="Nhập mật khẩu"
-                                    value="admin123" autocomplete="current-password" enterkeyhint="done"
+                                    value="" autocomplete="current-password" enterkeyhint="done"
                                     data-error="auth-password-error" required />
                                 <button type="button" id="btn-toggle-password" class="password-toggle-btn"
                                     aria-label="Hiện mật khẩu" aria-pressed="false" title="Hiện mật khẩu">
@@ -471,9 +471,11 @@
                                 <select id="filter-claim-status" class="form-select" aria-label="Lọc theo trạng thái hồ sơ">
                                     <option value="">Tất cả trạng thái</option>
                                     <option value="Received">Mới tiếp nhận</option>
+                                    <option value="PendingVerification">Chờ kiểm tra</option>
                                     <option value="PreValidationOk">Đạt tiền kiểm</option>
                                     <option value="NeedMoreInfo">Cần bổ sung</option>
                                     <option value="SubmittedToInsurer">Đã gửi DNBH</option>
+                                    <option value="FailedSubmission">Lỗi gửi DNBH</option>
                                     <option value="Approved">Đã duyệt</option>
                                     <option value="PartiallyApproved">Duyệt một phần</option>
                                     <option value="Rejected">Từ chối</option>
@@ -1323,6 +1325,9 @@
                         <div class="panel-header">
                             <h2 class="panel-title">Danh mục Đơn vị bảo hiểm đối tác</h2>
                             <div class="panel-actions">
+                                <button type="button" id="btn-export-insurers-xlsx" class="btn btn-outline btn-sm">Xuất Excel</button>
+                                <button type="button" id="btn-export-insurers-csv" class="btn btn-outline btn-sm">Xuất CSV</button>
+                                <button type="button" id="btn-open-import-insurers" class="btn btn-secondary btn-sm catalog-manage-only">Import DNBH</button>
                                 <button type="button" id="btn-open-create-insurer" class="btn btn-primary btn-sm catalog-manage-only">+ Thêm DNBH</button>
                             </div>
                         </div>
@@ -1591,10 +1596,6 @@
                             <div class="filter-group">
                                 <select id="filter-account-role" class="form-select" aria-label="Lọc theo vai trò">
                                     <option value="">Tất cả vai trò</option>
-                                    <option value="ROL001">Quản trị viên</option>
-                                    <option value="ROL002">Nhân viên danh mục</option>
-                                    <option value="ROL003">Chuyên viên thẩm định sơ bộ</option>
-                                    <option value="ROL004">Chuyên viên thẩm định cao cấp</option>
                                 </select>
                             </div>
 
@@ -1705,10 +1706,7 @@
                                                     class="required" aria-hidden="true">*</span></label>
                                             <select id="account-role-id" name="roleId" class="form-select"
                                                 aria-invalid="false" required>
-                                                <option value="ROL003">Chuyên viên thẩm định sơ bộ</option>
-                                                <option value="ROL004">Chuyên viên thẩm định cao cấp</option>
-                                                <option value="ROL002">Nhân viên danh mục</option>
-                                                <option value="ROL001">Quản trị viên</option>
+                                                <option value="">-- Đang tải vai trò --</option>
                                             </select>
                                         </div>
 
@@ -1731,9 +1729,6 @@
                                         <select id="account-employee-id" name="employeeId" class="form-select"
                                             aria-invalid="false">
                                             <option value="">-- Không liên kết nhân viên --</option>
-                                            <option value="EMP001">Phan Hồng Phúc</option>
-                                            <option value="EMP002">Phan Thị Minh</option>
-                                            <option value="EMP003">Okada</option>
                                         </select>
                                         <span class="form-hint mt-4">Chọn nhân viên để tự động gắn họ tên hiển thị và gợi ý email công ty.</span>
                                     </div>
@@ -1895,11 +1890,7 @@
                                             <div class="form-field">
                                                 <label for="detail-edit-role-select" class="form-label">Vai trò hệ thống áp dụng</label>
                                                 <select id="detail-edit-role-select" class="form-select" aria-label="Chọn vai trò hệ thống cho tài khoản">
-                                                    <option value="ROL001">Quản trị viên</option>
-                                                    <option value="ROL002">Nhân viên</option>
-                                                    <option value="ROL003">Nhân viên thẩm định sơ bộ</option>
-                                                    <option value="ROL004">Chuyên viên thẩm định cao cấp</option>
-                                                    <option value="ROL005">Chuyên viên chăm sóc khách hàng</option>
+                                                    <option value="">-- Đang tải vai trò --</option>
                                                 </select>
                                             </div>
                                             <div class="form-field perm-sync-field">
@@ -2001,21 +1992,21 @@
                     </div>
 
                     <!-- Sub-tab 2: Phân quyền -->
-                    <div id="subtab-config-permissions" class="subtab-pane panel-card">
-                        <div class="panel-header">
+                    <div id="subtab-config-permissions" class="subtab-pane panel-card permissions-minimal-card">
+                        <div class="panel-header permissions-minimal-header">
                             <div class="account-create-heading">
                                 <div class="account-detail-title-row">
-                                    <h2 class="panel-title">Ma trận phân quyền nội bộ</h2>
-                                    <span id="permissions-matrix-status-badge" class="badge badge-active">Đang áp dụng</span>
+                                    <h2 class="panel-title">Phân quyền vai trò</h2>
+                                    <span id="permissions-matrix-status-badge" class="badge badge-warning hidden">Chưa lưu</span>
                                 </div>
-                                <p class="form-hint">Tùy chỉnh quyền mặc định theo từng vai trò trong PostgreSQL. Các tài khoản để chế độ kế thừa sẽ tự động áp dụng thay đổi này.</p>
+                                <p class="form-hint">Quyền mặc định áp dụng cho từng vai trò hệ thống.</p>
                             </div>
                             <div class="panel-actions">
                                 <button type="button" id="btn-reset-permissions-matrix" class="btn btn-outline btn-sm">
-                                    Khôi phục mặc định
+                                    Mặc định
                                 </button>
                                 <button type="button" id="btn-save-permissions-matrix" class="btn btn-primary btn-sm">
-                                    Lưu ma trận phân quyền
+                                    Lưu thay đổi
                                 </button>
                             </div>
                         </div>

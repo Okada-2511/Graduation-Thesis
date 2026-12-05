@@ -51,6 +51,92 @@ function normalizeClaimStatus(rawStatus) {
 }
 
 /**
+ * Ánh xạ trạng thái hồ sơ sang nhãn tiếng Việt đồng bộ với giao diện Portal
+ * @param {string} rawStatus Trạng thái thô hoặc đã chuẩn hóa
+ * @returns {string} Nhãn trạng thái tiếng Việt
+ */
+function getClaimStatusLabelVi(rawStatus) {
+    const norm = normalizeClaimStatus(rawStatus);
+    const labelMap = {
+        Received: 'Mới tiếp nhận',
+        PendingVerification: 'Chờ kiểm tra',
+        PreValidationOk: 'Đạt tiền kiểm',
+        NeedMoreInfo: 'Cần bổ sung',
+        SubmittedToInsurer: 'Đã gửi DNBH',
+        FailedSubmission: 'Lỗi gửi DNBH',
+        Approved: 'Đã duyệt',
+        PartiallyApproved: 'Duyệt một phần',
+        Rejected: 'Từ chối'
+    };
+    return labelMap[norm] || norm;
+}
+
+/**
+ * Mở rộng một mã trạng thái bộ lọc thành danh sách biến thể lưu trong PostgreSQL
+ * @param {string} status Giá trị trạng thái từ query param
+ * @returns {Array<string>}
+ */
+function expandClaimStatusFilterGroup(status) {
+    const clean = String(status || '').trim();
+    const statusGroupMap = {
+        Received: ['Received', 'RECEIVED'],
+        PendingVerification: ['PendingVerification', 'Pending_Verification', 'PENDING_VERIFICATION'],
+        Pending_Verification: ['PendingVerification', 'Pending_Verification', 'PENDING_VERIFICATION'],
+        PreValidationOk: ['PreValidationOk', 'Ready to Submit', 'READY TO SUBMIT'],
+        NeedMoreInfo: ['NeedMoreInfo', 'Need_More_Info', 'NEED_MORE_INFO', 'Pending Docs', 'PENDING DOCS'],
+        SubmittedToInsurer: ['SubmittedToInsurer', 'Submitted', 'SUBMITTED'],
+        FailedSubmission: ['FailedSubmission', 'Failed_Submission', 'FAILED_SUBMISSION'],
+        Failed_Submission: ['FailedSubmission', 'Failed_Submission', 'FAILED_SUBMISSION'],
+        Approved: ['Approved', 'APPROVED'],
+        PartiallyApproved: ['PartiallyApproved', 'Partially_Approved', 'Partially Approved', 'Partially approved'],
+        Rejected: ['Rejected', 'REJECTED']
+    };
+    return statusGroupMap[clean] || [clean];
+}
+
+/**
+ * Tra cứu mã nhân viên hợp lệ từ bảng NhanVien trong PostgreSQL (không hardcode mã seed)
+ * @param {Object} executor Client hoặc db pool có phương thức query()
+ * @param {string|null} [preferredId=null] Mã nhân viên ưu tiên nếu có
+ * @param {boolean} [required=true] Có bắt buộc phải tìm thấy trong bảng NhanVien hay không
+ * @returns {Promise<string|null>} Mã nhân viên hợp lệ trong PostgreSQL
+ */
+async function resolveActiveEmployeeId(executor, preferredId = null, required = true) {
+    try {
+        const cleanPref = String(preferredId || '').trim();
+        if (cleanPref) {
+            const prefRes = await executor.query(
+                `SELECT MaNV FROM NhanVien WHERE TRIM(MaNV) = TRIM($1) LIMIT 1;`,
+                [cleanPref]
+            );
+            if (prefRes.rowCount > 0) {
+                return String(prefRes.rows[0].manv || '').trim();
+            }
+        }
+
+        const firstRes = await executor.query(
+            `SELECT MaNV
+             FROM NhanVien
+             ORDER BY CASE WHEN UPPER(TrangThaiNV) = 'ACTIVE' THEN 0 ELSE 1 END ASC, MaNV ASC
+             LIMIT 1;`
+        );
+        if (firstRes.rowCount > 0) {
+            return String(firstRes.rows[0].manv || '').trim();
+        }
+
+        if (required) {
+            const err = new Error('Chưa có nhân viên hợp lệ trong bảng NhanVien của PostgreSQL.');
+            err.statusCode = 400;
+            throw err;
+        }
+        return null;
+    } catch (error) {
+        console.error('Lỗi trong resolveActiveEmployeeId:', error.message);
+        throw error;
+    }
+}
+
+/**
  * Đồng bộ bộ đếm Sequence cho 4 bảng tích hợp DNBH (IDENTITY) để tránh lỗi trùng khóa chính
  * khi cơ sở dữ liệu được nạp dữ liệu mẫu bằng OVERRIDING SYSTEM VALUE
  * @param {Object} client Kết nối PostgreSQL trong transaction hiện hành
@@ -430,8 +516,18 @@ async function createClaim(payload = {}) {
         expenses = []
     } = payload;
 
-    const resolvedPolicyId = (policyId || PolicyID || 'POL001').trim();
-    const resolvedProviderId = (providerId || ProviderID || 'HCP001').trim();
+    const resolvedPolicyId = String(policyId || PolicyID || '').trim();
+    const resolvedProviderId = String(providerId || ProviderID || '').trim();
+    if (!resolvedPolicyId) {
+        const err = new Error('Vui lòng chọn Hợp đồng bảo hiểm hợp lệ để tạo hồ sơ.');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (!resolvedProviderId) {
+        const err = new Error('Vui lòng chọn Cơ sở y tế khám/điều trị hợp lệ.');
+        err.statusCode = 400;
+        throw err;
+    }
     const resolvedClaimType = claimType || ClaimType || payload.treatmentType || 'OUTPATIENT';
     const resolvedIncidentDate = incidentDate || IncidentDate || admissionDate || AdmissionDate || new Date().toISOString().slice(0, 10);
     const resolvedAdmissionDate = admissionDate || AdmissionDate || resolvedIncidentDate;
@@ -440,8 +536,8 @@ async function createClaim(payload = {}) {
     const resolvedDiagnosisDesc = diagnosisDescription || DiagnosisDescription || description || Description || 'Khám và điều trị theo chỉ định y khoa';
     const resolvedDescription = description || Description || resolvedDiagnosisDesc;
     const resolvedChannel = receivedChannel || ReceivedChannel || 'WEB_PORTAL';
-    const resolvedCreatedBy = (createdBy || CreatedBy || 'EMP003').trim();
-    const resolvedAssignedTo = (assignedTo || AssignedTo || resolvedCreatedBy).trim();
+    const requestedCreatedBy = String(createdBy || CreatedBy || '').trim() || null;
+    const requestedAssignedTo = String(assignedTo || AssignedTo || '').trim() || null;
 
     const normalizedExpenses = Array.isArray(expenses) && expenses.length > 0
         ? expenses.map((item, idx) => ({
@@ -464,6 +560,11 @@ async function createClaim(payload = {}) {
     try {
         client = await db.getClient();
         await client.query('BEGIN');
+
+        const resolvedCreatedBy = await resolveActiveEmployeeId(client, requestedCreatedBy, true);
+        const resolvedAssignedTo = requestedAssignedTo
+            ? await resolveActiveEmployeeId(client, requestedAssignedTo, false) || resolvedCreatedBy
+            : resolvedCreatedBy;
 
         // 1. Tìm thông tin hợp đồng để lấy InsurerID
         const polRes = await client.query(
@@ -644,7 +745,7 @@ async function createClaim(payload = {}) {
  * @returns {Promise<Object>} Kết quả chuyển hồ sơ
  */
 async function submitClaimToInsurer(claimId, options = {}) {
-    const actorId = String(options.actorId || options.employeeId || 'EMP003').trim();
+    const requestedActorId = String(options.actorId || options.employeeId || '').trim() || null;
     const noteInput = options.note || '';
     const forceResubmit = Boolean(options.forceResubmit);
 
@@ -652,6 +753,8 @@ async function submitClaimToInsurer(claimId, options = {}) {
     try {
         client = await db.getClient();
         await client.query('BEGIN');
+
+        const actorId = (await resolveActiveEmployeeId(client, requestedActorId, false)) || 'System';
 
         // Đảm bảo bộ đếm Sequence các bảng tích hợp luôn đồng bộ với MAX(id)
         await syncIntegrationSequences(client);
@@ -1240,10 +1343,12 @@ async function getPortalClaimById(claimId) {
  * @param {string} actorId Mã nhân viên thực hiện
  * @returns {Promise<Object>} Kết quả tiền kiểm và trạng thái mới
  */
-async function validatePortalClaim(claimId, actorId = 'EMP003') {
+async function validatePortalClaim(claimId, actorId = null) {
     try {
         const claimService = require('./claimService');
-        const res = await claimService.validateAndUpdateClaimStatus(claimId, actorId);
+        const resolvedActorId =
+            (await resolveActiveEmployeeId(db, actorId, false)) || 'System';
+        const res = await claimService.validateAndUpdateClaimStatus(claimId, resolvedActorId);
         const mappedStatus = res.validationResult.isValid ? 'PreValidationOk' : 'NeedMoreInfo';
         await db.query(`UPDATE YeuCauBoiThuong SET TrangThaiYCBT = $1 WHERE MaYCBT = $2;`, [mappedStatus, claimId]);
 
@@ -1321,21 +1426,12 @@ async function getClaimHistorySummaryList(filters = {}) {
         const params = [];
 
         if (status && status !== 'ALL') {
-            const statusGroupMap = {
-                PreValidationOk: ['PreValidationOk', 'Ready to Submit', 'READY TO SUBMIT'],
-                NeedMoreInfo: ['NeedMoreInfo', 'Need_More_Info', 'Pending Docs', 'PENDING DOCS'],
-                SubmittedToInsurer: ['SubmittedToInsurer', 'Submitted'],
-                Approved: ['Approved', 'APPROVED'],
-                PartiallyApproved: ['PartiallyApproved', 'Partially_Approved', 'Partially Approved', 'Partially approved'],
-                Rejected: ['Rejected', 'REJECTED'],
-                FailedSubmission: ['FailedSubmission', 'Failed_Submission']
-            };
-            const mappedGroup = statusGroupMap[status];
-            if (mappedGroup) {
+            const mappedGroup = expandClaimStatusFilterGroup(status);
+            if (mappedGroup.length > 1) {
                 params.push(mappedGroup);
                 sql += ` AND c.TrangThaiYCBT = ANY($${params.length}::text[])`;
             } else {
-                params.push(status);
+                params.push(mappedGroup[0]);
                 sql += ` AND c.TrangThaiYCBT = $${params.length}`;
             }
         }
@@ -1674,10 +1770,10 @@ async function getClaimHistoryDetail(claimId) {
  * Chỉ cho phép chỉnh sửa khi hồ sơ chưa gửi DNBH chờ duyệt hoặc chưa có phán quyết cuối cùng.
  * @param {string} claimId Mã hồ sơ bồi thường
  * @param {Object} payload Dữ liệu cập nhật (policyId, providerId, claimType, incidentDate, admissionDate, dischargeDate, diagnosisCode, diagnosisDescription, description, assignedTo, expenses)
- * @param {string} [actorId='EMP003'] Mã nhân viên thực hiện
+ * @param {string|null} [actorId=null] Mã nhân viên thực hiện
  * @returns {Promise<Object>} Chi tiết hồ sơ sau khi cập nhật
  */
-async function updateClaim(claimId, payload = {}, actorId = 'EMP003') {
+async function updateClaim(claimId, payload = {}, actorId = null) {
     const cleanClaimId = String(claimId || '').trim();
     if (!cleanClaimId) {
         const err = new Error('Thiếu mã hồ sơ bồi thường cần chỉnh sửa.');
@@ -1857,8 +1953,13 @@ async function updateClaim(claimId, payload = {}, actorId = 'EMP003') {
         );
         const curMed = medRes.rows[0] || null;
         const nextProviderId = String(
-            payload.providerId || payload.ProviderID || curMed?.provider_id || 'HCP001'
+            payload.providerId || payload.ProviderID || curMed?.provider_id || ''
         ).trim();
+        if (!nextProviderId) {
+            const err = new Error('Vui lòng chọn Cơ sở y tế khám/điều trị hợp lệ.');
+            err.statusCode = 400;
+            throw err;
+        }
         const nextDiagnosisCode = String(
             payload.diagnosisCode || payload.DiagnosisCode || curMed?.diagnosiscode || 'K29.7'
         )
@@ -1948,11 +2049,12 @@ async function updateClaim(claimId, payload = {}, actorId = 'EMP003') {
         }
         const historyNote = parts.join('; ').slice(0, 255);
 
+        const resolvedHistoryActor = (await resolveActiveEmployeeId(client, actorId, false)) || 'System';
         await client.query(
             `INSERT INTO LichSuBoiThuong (
                 MaLichSu, MaYCBT, LoaiTacNhan, MaTacNhan, TrangThaiCu, TrangThaiMoi, GhiChu, ThoiGianThayDoi
             ) VALUES ($1, $2, 'Employee', $3, $4, $5, $6, CURRENT_TIMESTAMP);`,
-            [hisId, cleanClaimId, String(actorId || 'EMP003').trim(), oldStatus, nextStatus, historyNote]
+            [hisId, cleanClaimId, resolvedHistoryActor, oldStatus, nextStatus, historyNote]
         );
 
         await client.query('COMMIT');
@@ -2015,20 +2117,12 @@ async function exportClaims(filters = {}, format = 'xlsx') {
         const params = [];
 
         if (status && status !== 'ALL') {
-            const statusGroupMap = {
-                PreValidationOk: ['PreValidationOk', 'Ready to Submit', 'READY TO SUBMIT'],
-                NeedMoreInfo: ['NeedMoreInfo', 'Need_More_Info', 'Pending Docs', 'PENDING DOCS'],
-                SubmittedToInsurer: ['SubmittedToInsurer', 'Submitted'],
-                Approved: ['Approved', 'APPROVED'],
-                PartiallyApproved: ['PartiallyApproved', 'Partially_Approved', 'Partially Approved', 'Partially approved'],
-                Rejected: ['Rejected', 'REJECTED']
-            };
-            const mappedGroup = statusGroupMap[status];
-            if (mappedGroup) {
+            const mappedGroup = expandClaimStatusFilterGroup(status);
+            if (mappedGroup.length > 1) {
                 params.push(mappedGroup);
                 sql += ` AND c.TrangThaiYCBT = ANY($${params.length}::text[])`;
             } else {
-                params.push(status);
+                params.push(mappedGroup[0]);
                 sql += ` AND c.TrangThaiYCBT = $${params.length}`;
             }
         }
@@ -2086,7 +2180,7 @@ async function exportClaims(filters = {}, format = 'xlsx') {
             ClaimDate: formatDateStr(r.claimdate),
             ClaimAmount: Number(r.claimamount || 0),
             ApprovedAmount: Number(r.approvedamount || 0),
-            ClaimStatus: normalizeClaimStatus(r.claimstatus),
+            ClaimStatus: getClaimStatusLabelVi(r.claimstatus),
             InsurerClaimRef: r.insurerclaimref || ''
         }));
 
@@ -2104,6 +2198,8 @@ async function exportClaims(filters = {}, format = 'xlsx') {
 
 module.exports = {
     normalizeClaimStatus,
+    getClaimStatusLabelVi,
+    expandClaimStatusFilterGroup,
     getDashboardStats,
     createClaim,
     updateClaim,
