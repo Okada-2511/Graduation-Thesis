@@ -1,0 +1,5 @@
+﻿Mã DNBH,Mã đối tác,Tên doanh nghiệp bảo hiểm,Đường dẫn API,Phiên bản API,Loại xác thực,Email hỗ trợ,Trạng thái
+,BAOLONG,Tổng Công ty Cổ phần Bảo hiểm Bảo Long,https://api-sandbox.baolonginsurance.com.vn/v1,v1,BASIC,claims@baolonginsurance.com.vn,ACTIVE
+,,Doanh nghiệp thiếu mã đối tác (Test),,,API_KEY,,ACTIVE
+,NONAME,,,,API_KEY,,ACTIVE
+INS002,BAOVIET,Tổng Công ty Bảo hiểm PVI,https://gateway-sandbox.pvi.com.vn/api/v2,v2,OAUTH2,claims@pvi.com.vn,ACTIVE

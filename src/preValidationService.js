@@ -13,6 +13,28 @@ const REQUIRED_DOC_TYPES = {
 };
 
 /**
+ * Định dạng ngày về DD/MM/YYYY theo ngày lịch địa phương (giá trị DATE từ PostgreSQL hoặc chuỗi YYYY-MM-DD)
+ * @param {Date|string} rawDate Giá trị ngày
+ * @returns {string}
+ */
+function formatDateVi(rawDate) {
+    try {
+        if (!rawDate) return 'Trống';
+        if (typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawDate)) {
+            const [y, m, d] = rawDate.slice(0, 10).split('-');
+            return `${d}/${m}/${y}`;
+        }
+        const dt = rawDate instanceof Date ? rawDate : new Date(rawDate);
+        if (Number.isNaN(dt.getTime())) return String(rawDate);
+        const d = String(dt.getDate()).padStart(2, '0');
+        const m = String(dt.getMonth() + 1).padStart(2, '0');
+        return `${d}/${m}/${dt.getFullYear()}`;
+    } catch {
+        return String(rawDate || '');
+    }
+}
+
+/**
  * Kiểm tra tính hợp lệ của mã ICD-10 cơ bản (ví dụ: A00, K29.7, J00)
  * @param {string} code 
  * @returns {boolean}
@@ -70,7 +92,7 @@ function validateClaimBeforeDispatch(claimData) {
             const endDate = new Date(policy.EndDate);
 
             if (incidentDate < startDate || incidentDate > endDate) {
-                errors.push(`Ngày xảy ra sự kiện bảo hiểm (${claim.IncidentDate}) nằm ngoài thời hạn hợp đồng (${policy.StartDate} đến ${policy.EndDate}).`);
+                errors.push(`Ngày xảy ra sự kiện bảo hiểm (${formatDateVi(claim.IncidentDate)}) nằm ngoài thời hạn hợp đồng (${formatDateVi(policy.StartDate)} đến ${formatDateVi(policy.EndDate)}).`);
             }
         }
 

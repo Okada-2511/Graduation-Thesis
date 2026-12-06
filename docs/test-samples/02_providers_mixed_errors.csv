@@ -1,0 +1,5 @@
+﻿Mã CSYT,Tên cơ sở y tế,Loại hình,Địa chỉ,Số điện thoại,Bảo lãnh viện phí,Trạng thái
+,Phòng khám Đa khoa Sài Gòn Xanh (Test),Phòng khám Tư nhân,"88 Cách Mạng Tháng Tám, Q.10, TP.HCM",02873002001,Không,ACTIVE
+,,Phòng khám Tư nhân,"1 Nguyễn Trãi, Q.5, TP.HCM",02873002002,Không,ACTIVE
+,Phòng khám thiếu địa chỉ (Test),Phòng khám Tư nhân,,02873002003,Có,ACTIVE
+,Phòng khám thiếu số điện thoại (Test),Phòng khám Tư nhân,"3 Hai Bà Trưng, Q.1, TP.HCM",,Có,ACTIVE

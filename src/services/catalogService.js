@@ -144,6 +144,7 @@ async function upsertCustomerInTx(client, input = {}) {
                     fullName || rawDob || rawPhone || rawEmail || rawAddress || identityNumber || consentVersion
                 );
                 if (hasAnyField) {
+                    // Chỉ ghi nhận thời điểm đồng thuận khi có phiên bản điều khoản đồng thuận đi kèm
                     await client.query(
                         `UPDATE KhachHang
                          SET TenKH = COALESCE(NULLIF($1, ''), TenKH),
@@ -153,7 +154,9 @@ async function upsertCustomerInTx(client, input = {}) {
                              DiaChi = COALESCE(NULLIF($5, ''), DiaChi),
                              SoCCCD = COALESCE(NULLIF($6, ''), SoCCCD),
                              PhienBanDongY = COALESCE(NULLIF($7, ''), PhienBanDongY),
-                             ThoiGianDongY = COALESCE(ThoiGianDongY, CURRENT_TIMESTAMP)
+                             ThoiGianDongY = CASE WHEN NULLIF($7, '') IS NOT NULL
+                                                  THEN COALESCE(ThoiGianDongY, CURRENT_TIMESTAMP)
+                                                  ELSE ThoiGianDongY END
                          WHERE MaKH = $8;`,
                         [fullName, rawDob, rawPhone, rawEmail, rawAddress, identityNumber, consentVersion, customerId]
                     );
@@ -176,28 +179,37 @@ async function upsertCustomerInTx(client, input = {}) {
         );
         if (existByIdNo.rowCount > 0) {
             const existingCustId = String(existByIdNo.rows[0].makh || existByIdNo.rows[0].customer_id || '').trim();
+            // Chỉ cập nhật các trường được cung cấp: trường bỏ trống giữ nguyên giá trị cũ (không ghi đè bằng giá trị mặc định)
+            // và tuyệt đối không xóa thông tin đồng thuận (NĐ 13/2023) đã ghi nhận trước đó
             await client.query(
                 `UPDATE KhachHang
                  SET TenKH = $1,
-                     NgaySinh = $2::date,
-                     SoDienThoai = $3,
-                     Email = $4,
-                     DiaChi = $5,
-                     PhienBanDongY = $6,
-                     ThoiGianDongY = COALESCE(ThoiGianDongY, CURRENT_TIMESTAMP)
+                     NgaySinh = COALESCE($2::date, NgaySinh),
+                     SoDienThoai = COALESCE(NULLIF($3, ''), SoDienThoai),
+                     Email = COALESCE(NULLIF($4, ''), Email),
+                     DiaChi = COALESCE(NULLIF($5, ''), DiaChi),
+                     PhienBanDongY = COALESCE(NULLIF($6, ''), PhienBanDongY),
+                     ThoiGianDongY = CASE WHEN NULLIF($6, '') IS NOT NULL
+                                          THEN COALESCE(ThoiGianDongY, CURRENT_TIMESTAMP)
+                                          ELSE ThoiGianDongY END
                  WHERE MaKH = $7;`,
-                [fullName, dob, phone, email, address, consentVersion, existingCustId]
+                [fullName, rawDob, rawPhone, rawEmail, rawAddress, consentVersion, existingCustId]
             );
             return existingCustId;
         }
 
-        // Trường hợp 3: Sinh mã CUSxxx mới và thêm bản ghi KhachHang
+        // Trường hợp 3: Sinh mã CUSxxx mới và thêm bản ghi KhachHang.
+        // Chưa có phiên bản đồng thuận thì để trống cả ThoiGianDongY & PhienBanDongY (không tự ghi nhận đồng thuận thay khách hàng).
         const newCustomerId = await generateNextCode(client, 'KhachHang', 'MaKH', 'CUS');
         await client.query(
             `INSERT INTO KhachHang (
                 MaKH, TenKH, NgaySinh, SoDienThoai, Email,
                 DiaChi, SoCCCD, ThoiGianDongY, PhienBanDongY
-            ) VALUES ($1, $2, $3::date, $4, $5, $6, $7, CURRENT_TIMESTAMP, $8);`,
+            ) VALUES (
+                $1, $2, $3::date, $4, $5, $6, $7,
+                CASE WHEN NULLIF($8, '') IS NOT NULL THEN CURRENT_TIMESTAMP ELSE NULL END,
+                NULLIF($8, '')
+            );`,
             [newCustomerId, fullName, dob, phone, email, address, identityNumber, consentVersion]
         );
         return newCustomerId;
@@ -1495,6 +1507,13 @@ async function importPoliciesFromBuffer(buffer, originalName, mimeType) {
                 const phone = tabularFileService.pickField(values, ['phone', 'customer_phone', 'dien_thoai', 'so_dien_thoai', 'sdt']);
                 const email = tabularFileService.pickField(values, ['email', 'customer_email']);
                 const address = tabularFileService.pickField(values, ['address', 'customer_address', 'dia_chi']);
+                const consentVersion = tabularFileService.pickField(values, [
+                    'consent_version',
+                    'consentversion',
+                    'phien_ban_dong_thuan',
+                    'phien_ban_dong_y',
+                    'phien_ban_consent'
+                ]);
 
                 if (!policyNumber) throw new Error('Thiếu Số hợp đồng.');
                 if (!insurerKey) throw new Error('Thiếu Mã hoặc Tên Đơn vị bảo hiểm (VD: BAOVIET, PVI, PTI).');
@@ -1528,7 +1547,8 @@ async function importPoliciesFromBuffer(buffer, originalName, mimeType) {
                     dateOfBirth: dob,
                     phone,
                     email,
-                    address
+                    address,
+                    consentVersion
                 });
 
                 const existingPol = await client.query(
@@ -1664,7 +1684,8 @@ async function generatePolicyTemplate(format = 'xlsx') {
         { header: 'Ngày sinh', key: 'DateOfBirth', width: 14 },
         { header: 'Số điện thoại', key: 'Phone', width: 16 },
         { header: 'Email', key: 'Email', width: 24 },
-        { header: 'Địa chỉ', key: 'Address', width: 34 }
+        { header: 'Địa chỉ', key: 'Address', width: 34 },
+        { header: 'Phiên bản đồng thuận', key: 'ConsentVersion', width: 20 }
     ];
     const sampleRows = [
         {
@@ -1679,7 +1700,8 @@ async function generatePolicyTemplate(format = 'xlsx') {
             DateOfBirth: '1992-08-15',
             Phone: '0909123456',
             Email: 'khoi.le@email.com',
-            Address: '15 Nguyễn Huệ, Quận 1, TP.HCM'
+            Address: '15 Nguyễn Huệ, Quận 1, TP.HCM',
+            ConsentVersion: 'v1.1-2026'
         }
     ];
     return await tabularFileService.buildTabularBuffer({

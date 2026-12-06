@@ -537,10 +537,12 @@
             const uploadDocForm = document.getElementById('claim-document-upload-form');
             const uploadDocPanelBody = uploadDocForm ? uploadDocForm.closest('.panel-body') : null;
 
-            if (prevalBtn) prevalBtn.classList.toggle('hidden', !canAssess);
+            // Tiền kiểm & Xác nhận kết quả DNBH còn phụ thuộc trạng thái hồ sơ (renderClaimInsurerFeedback quyết định hiện);
+            // ở đây chỉ ẩn khi tài khoản không có quyền thẩm định
+            if (prevalBtn && !canAssess) prevalBtn.classList.add('hidden');
             if (submitInsurerBtn) submitInsurerBtn.classList.toggle('hidden', !canAssess);
             if (topbarConfirmBtn && !canAssess) topbarConfirmBtn.classList.add('hidden');
-            if (openDecisionBtn) openDecisionBtn.classList.toggle('hidden', !canAssess);
+            if (openDecisionBtn && !canAssess) openDecisionBtn.classList.add('hidden');
             if (uploadDocPanelBody) {
                 uploadDocPanelBody.classList.toggle('hidden', !canAssess);
             } else if (uploadDocForm) {
@@ -2750,6 +2752,20 @@
             normStatus === 'SubmittedToInsurer' ||
             isFinalDecision;
 
+        // Quy tắc đồng bộ với server: chỉ gửi DNBH khi Đạt tiền kiểm; không tiền kiểm lại khi đã gửi/đã có kết quả;
+        // chỉ xác nhận kết quả DNBH khi lượt gửi mới nhất đã gửi thành công (Sent/Acknowledged)
+        const latestSubState = String(latestSub?.SubmissionStatus || '').toUpperCase();
+        const canSubmitStatus = normStatus === 'PreValidationOk';
+        const canRunValidationStatus = !['SubmittedToInsurer', 'Approved', 'PartiallyApproved', 'Rejected'].includes(normStatus);
+        const canDecideStatus =
+            ['SubmittedToInsurer', 'NeedMoreInfo', 'Approved', 'PartiallyApproved', 'Rejected'].includes(normStatus) &&
+            (latestSubState === 'SENT' || latestSubState === 'ACKNOWLEDGED');
+
+        const prevalBtn = document.getElementById('btn-run-prevalidation');
+        if (prevalBtn) {
+            prevalBtn.classList.toggle('hidden', !(canAssess && canRunValidationStatus));
+        }
+
         // 1. Render thanh tiến trình 3 bước Gửi – Nhận (Tiền kiểm -> Outbound -> Inbound)
         if (flowTracker) {
             let step1Class = 'step-active';
@@ -2800,11 +2816,13 @@
             } else if (normStatus === 'PreValidationOk' || normStatus === 'Ready to Submit') {
                 guideHtml = '<strong>Bước hiện tại (2/3 - Chiều gửi Outbound):</strong> Hồ sơ đã đạt tiền kiểm nội bộ. Hãy nhấn <strong>Gửi DNBH</strong> ở góc trên để đẩy hồ sơ sang hệ thống Doanh nghiệp bảo hiểm.';
             } else if (normStatus === 'FailedSubmission' || hasFailedOnly) {
-                guideHtml = '<strong>Cảnh báo gửi DNBH:</strong> Lượt gửi trước gặp lỗi kết nối API tới DNBH. Vui lòng nhấn <strong>Gửi lại DNBH</strong> ở góc trên để thử gửi lại.';
+                guideHtml = '<strong>Cảnh báo gửi DNBH:</strong> Lượt gửi trước gặp lỗi kết nối API tới DNBH. Vui lòng nhấn <strong>Tiền kiểm tra</strong>; khi hồ sơ đạt tiền kiểm, nhấn <strong>Gửi lại DNBH</strong> để thử gửi lại.';
             } else if (normStatus === 'SubmittedToInsurer') {
                 guideHtml = `<strong>Bước hiện tại (3/3 - Xác nhận phản hồi Inbound):</strong> Hồ sơ đã gửi sang DNBH${activeRef ? ` (Mã tham chiếu: <code>${escapeHtml(activeRef)}</code>)` : ''}. Khi nhận được kết quả thẩm định từ DNBH, nhấn <strong>Xác nhận kết quả DNBH</strong> để đối soát chi tiết từng khoản mục chi phí.`;
             } else if (normStatus === 'NeedMoreInfo') {
-                guideHtml = '<strong>Trạng thái:</strong> Hồ sơ đang tạm dừng để chờ bổ sung chứng từ / thông tin. Sau khi tải thêm chứng từ, nhấn <strong>Gửi lại DNBH</strong> để tiếp tục thẩm định.';
+                guideHtml = isSentToInsurer
+                    ? '<strong>Trạng thái:</strong> DNBH yêu cầu bổ sung chứng từ / thông tin. Sau khi tải thêm chứng từ, nhấn <strong>Tiền kiểm tra</strong>; khi hồ sơ đạt tiền kiểm, nhấn <strong>Gửi lại DNBH</strong> để tiếp tục thẩm định.'
+                    : '<strong>Trạng thái:</strong> Hồ sơ chưa đạt tiền kiểm. Hãy bổ sung chứng từ / chỉnh sửa thông tin theo danh sách lỗi, rồi nhấn <strong>Tiền kiểm tra</strong> lại. Chỉ gửi được DNBH khi hồ sơ đạt tiền kiểm.';
             } else if (isFinalDecision) {
                 guideHtml = '<strong>Hoàn tất chu trình Gửi – Nhận (3/3):</strong> Đã xác nhận và đối soát phán quyết chính thức từ Doanh nghiệp bảo hiểm trên bảng kê chi phí.';
             }
@@ -2845,17 +2863,21 @@
             } else if (isFinalDecision) {
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Đã hoàn tất DNBH';
-            } else if (normStatus === 'NeedMoreInfo' || normStatus === 'FailedSubmission' || hasFailedOnly) {
+            } else if (canSubmitStatus) {
                 submitBtn.disabled = false;
                 submitBtn.textContent = submissions.length > 0 ? 'Gửi lại DNBH' : 'Gửi DNBH';
             } else {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Gửi DNBH';
+                // Chưa đạt tiền kiểm (Mới tiếp nhận / Chờ kiểm tra / Cần bổ sung / Lỗi gửi DNBH): không cho gửi
+                submitBtn.disabled = true;
+                submitBtn.textContent = submissions.length > 0 ? 'Gửi lại DNBH' : 'Gửi DNBH';
             }
+            submitBtn.title = !canSubmitStatus && !isFinalDecision && normStatus !== 'SubmittedToInsurer'
+                ? 'Hồ sơ cần đạt tiền kiểm trước khi gửi sang DNBH'
+                : '';
         }
 
         if (topbarConfirmBtn) {
-            const shouldShowTopbarConfirm = canAssess && (normStatus === 'SubmittedToInsurer' || isFinalDecision || (normStatus === 'NeedMoreInfo' && isSentToInsurer));
+            const shouldShowTopbarConfirm = canAssess && canDecideStatus;
             topbarConfirmBtn.classList.toggle('hidden', !shouldShowTopbarConfirm);
             topbarConfirmBtn.classList.toggle('btn-primary', normStatus === 'SubmittedToInsurer');
             topbarConfirmBtn.classList.toggle('btn-outline', normStatus !== 'SubmittedToInsurer');
@@ -2863,6 +2885,7 @@
         }
 
         if (openDialogBtn) {
+            openDialogBtn.classList.toggle('hidden', !(canAssess && canDecideStatus));
             openDialogBtn.textContent = hasResponses ? 'Cập nhật kết quả DNBH' : 'Xác nhận kết quả DNBH';
             openDialogBtn.classList.toggle('btn-primary', normStatus === 'SubmittedToInsurer');
             openDialogBtn.classList.toggle('btn-outline', normStatus !== 'SubmittedToInsurer');
@@ -3281,15 +3304,20 @@
             const latestSub = submissions[0] || null;
             const normStatus = String(claim.ClaimStatus || 'Received');
             const activeRef = claim.InsurerClaimRef || (latestSub && latestSub.InsurerClaimRef) || '';
-            const hasRef = Boolean(activeRef);
             const insurerName = escapeHtml(insurer.InsurerName || claim.InsurerName || 'Doanh nghiệp bảo hiểm');
 
+            // Chỉ xác nhận kết quả khi hồ sơ đã được gửi thành công sang DNBH (đồng bộ với kiểm tra phía server)
+            const latestSubState = String(latestSub?.SubmissionStatus || '').toUpperCase();
+            const canDecideNow =
+                ['SubmittedToInsurer', 'NeedMoreInfo', 'Approved', 'PartiallyApproved', 'Rejected'].includes(normStatus) &&
+                (latestSubState === 'SENT' || latestSubState === 'ACKNOWLEDGED');
+            if (!canDecideNow) {
+                showToast('Hồ sơ chưa được gửi sang DNBH hoặc đang chờ gửi lại, chưa thể xác nhận kết quả DNBH.', 'warning');
+                return;
+            }
+
             if (noticeEl) {
-                if (hasRef || normStatus === 'SubmittedToInsurer') {
-                    noticeEl.innerHTML = `Đang xác nhận thông tin phản hồi (Inbound) từ <strong>${insurerName}</strong> cho lượt gửi mã tham chiếu <code>${escapeHtml(activeRef || claim.ClaimID)}</code>.`;
-                } else {
-                    noticeEl.innerHTML = `<strong>Lưu ý quy trình:</strong> Hồ sơ này hiện ở trạng thái <strong>${escapeHtml(normStatus)}</strong> (chưa bấm <em>Gửi DNBH</em>). Nếu xác nhận kết quả ngay, hệ thống sẽ tự động khởi tạo bản ghi gửi và cập nhật phán quyết từ <strong>${insurerName}</strong>.`;
-                }
+                noticeEl.innerHTML = `Đang xác nhận thông tin phản hồi (Inbound) từ <strong>${insurerName}</strong> cho lượt gửi mã tham chiếu <code>${escapeHtml(activeRef || claim.ClaimID)}</code>.`;
             }
 
             if (refInput) {

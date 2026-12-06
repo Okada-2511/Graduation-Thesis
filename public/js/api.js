@@ -558,7 +558,7 @@
                     // Nếu máy chủ báo phiên đã bị thu hồi hoặc hết hạn, xóa phiên local và thông báo giao diện
                     if (
                         response.status === 401 &&
-                        (errCode === 'SESSION_REVOKED' || errCode === 'SESSION_EXPIRED') &&
+                        (errCode === 'SESSION_REVOKED' || errCode === 'SESSION_EXPIRED' || errCode === 'AUTH_REQUIRED') &&
                         !String(url).includes('/api/auth/login')
                     ) {
                         this.clearSession();

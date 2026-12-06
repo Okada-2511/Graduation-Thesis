@@ -1,6 +1,6 @@
 /**
  * @file authMiddleware.js
- * @description Middleware xác thực phiên đăng nhập (Bearer Token / x-account-id) và phân quyền theo vai trò (Role-Based Access Control)
+ * @description Middleware xác thực phiên đăng nhập (Bearer Token có chữ ký) và phân quyền theo vai trò (Role-Based Access Control)
  * @project Hệ thống trung gian bồi thường bảo hiểm (Affina Reimbursement Portal)
  */
 
@@ -44,18 +44,20 @@ function extractCredentials(req) {
 
 /**
  * Middleware bắt buộc xác thực người dùng
- * Đọc token từ header `Authorization: Bearer <token>` hoặc `x-account-id`,
- * giải mã thông tin người dùng và gắn vào `req.user`
+ * Chỉ chấp nhận token đăng nhập có chữ ký HMAC hợp lệ trong header `Authorization: Bearer <token>`.
+ * Header `x-account-id` hay mã tài khoản thô trong Bearer KHÔNG còn được dùng để xác thực
+ * (ai cũng có thể tự điền các giá trị này để mạo danh tài khoản khác).
  */
 async function authenticate(req, res, next) {
     try {
-        const { token, headerAccountId } = extractCredentials(req);
+        const { token } = extractCredentials(req);
 
-        if (!token && !headerAccountId) {
+        if (!token) {
             return res.status(401).json({
                 success: false,
                 error: {
-                    message: 'Yêu cầu xác thực: Vui lòng cung cấp Authorization Bearer Token hoặc header x-account-id.',
+                    message: 'Yêu cầu xác thực: Vui lòng đăng nhập để sử dụng chức năng này.',
+                    code: 'AUTH_REQUIRED',
                     statusCode: 401
                 }
             });
@@ -64,36 +66,25 @@ async function authenticate(req, res, next) {
         let account = null;
         let activeSessionId = null;
 
-        // 1. Giải mã từ Bearer Token nếu có
-        if (token) {
-            const decoded = authService.verifyToken(token);
-            if (decoded && (decoded.accountId || decoded.sub || decoded.username)) {
-                // Kiểm tra trạng thái phiên trong PostgreSQL nếu token có gắn SessionID (sid)
-                if (decoded.sid) {
-                    const sessionCheck = await sessionService.validateAndTouchSession(decoded.sid);
-                    if (!sessionCheck.valid) {
-                        // Tuyệt đối không fallback sang x-account-id khi phiên đã bị thu hồi hoặc hết hạn
-                        return res.status(401).json({
-                            success: false,
-                            error: {
-                                message: sessionCheck.reason || 'Phiên đăng nhập đã bị thu hồi hoặc hết hạn. Vui lòng đăng nhập lại.',
-                                code: sessionCheck.code || 'SESSION_REVOKED',
-                                statusCode: 401
-                            }
-                        });
-                    }
-                    activeSessionId = decoded.sid;
+        // 1. Giải mã và kiểm tra chữ ký, thời hạn của Bearer Token
+        const decoded = authService.verifyToken(token);
+        if (decoded && (decoded.accountId || decoded.sub || decoded.username)) {
+            // Kiểm tra trạng thái phiên trong PostgreSQL nếu token có gắn SessionID (sid)
+            if (decoded.sid) {
+                const sessionCheck = await sessionService.validateAndTouchSession(decoded.sid);
+                if (!sessionCheck.valid) {
+                    return res.status(401).json({
+                        success: false,
+                        error: {
+                            message: sessionCheck.reason || 'Phiên đăng nhập đã bị thu hồi hoặc hết hạn. Vui lòng đăng nhập lại.',
+                            code: sessionCheck.code || 'SESSION_REVOKED',
+                            statusCode: 401
+                        }
+                    });
                 }
-                account = await authService.getAccountById(decoded.accountId || decoded.sub || decoded.username);
-            } else {
-                // Thử tra cứu trực tiếp nếu client gửi mã AccountID/Username trong Bearer
-                account = await authService.getAccountById(token);
+                activeSessionId = decoded.sid;
             }
-        }
-
-        // 2. Nếu chưa tìm thấy từ token, kiểm tra tiếp header x-account-id
-        if (!account && headerAccountId) {
-            account = await authService.getAccountById(headerAccountId);
+            account = await authService.getAccountById(decoded.accountId || decoded.sub || decoded.username);
         }
 
         if (!account) {
@@ -101,6 +92,7 @@ async function authenticate(req, res, next) {
                 success: false,
                 error: {
                     message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.',
+                    code: 'SESSION_EXPIRED',
                     statusCode: 401
                 }
             });
@@ -127,27 +119,12 @@ async function authenticate(req, res, next) {
 }
 
 /**
- * Middleware xác thực linh hoạt (Optional Authentication)
- * Nếu có gửi Token hoặc x-account-id thì giải mã và kiểm tra bình thường;
- * nếu chưa gửi sẽ tự động tra cứu tài khoản ACTIVE mặc định từ bảng TaiKhoan trong PostgreSQL
+ * Middleware xác thực dùng chung cho các route nghiệp vụ (giữ tên cũ để không phải sửa các route).
+ * Trước đây request không kèm token được tự gán tài khoản Quản trị viên mặc định; nay bắt buộc đăng nhập
+ * như `authenticate` để mọi thao tác đều gắn đúng người thực hiện và đúng quyền.
  */
 async function optionalAuthenticate(req, res, next) {
-    try {
-        const { token, headerAccountId } = extractCredentials(req);
-
-        if (!token && !headerAccountId) {
-            const defaultAccount = await authService.getDefaultActiveAccount();
-            if (defaultAccount) {
-                req.user = { ...defaultAccount, isDefaultDemo: true };
-            }
-            return next();
-        }
-
-        return await authenticate(req, res, next);
-    } catch (error) {
-        console.error('Lỗi trong middleware xác thực linh hoạt:', error.message);
-        next(error);
-    }
+    return authenticate(req, res, next);
 }
 
 /**

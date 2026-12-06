@@ -1,0 +1,5 @@
+﻿policy_number;insurer_policy_number;insurer_code;start_date;end_date;policy_status;customer_name;identity_number;date_of_birth;phone;email;address;consent_version
+AFF-TEST-2026-901;BV-TEST-90100;BAOVIET;2026-01-01;2026-12-31;Còn hiệu lực;Lê Minh Khôi (Test);079092990001;1992-08-15;0909990001;khoi.test@email.com;15 Nguyễn Huệ, Quận 1, TP.HCM;v1.1-2026
+AFF-TEST-2025-902;;Tổng Công ty Bảo hiểm PVI;01/03/2025;28/02/2026;Hết hạn;Phạm Thu Hà (Test);001195990002;20/11/1995;0909990002;ha.test@email.com;27 Kim Mã, Ba Đình, Hà Nội;
+AFF-TEST-2026-903;BIC-TEST-90300;INS004;2026-02-01;2027-01-31;EFFECTIVE;Trương Công Định;074090021234;1990-01-21;0904121314;dinh.truong@email.com;115 Đại lộ Bình Dương, P. Phú Hòa, TP. Thủ Dầu Một, Bình Dương;
+AFF-BAOVIET-2026-021;BAOVIET-HLT-88021;BAOVIET;2026-01-22;2027-01-21;EFFECTIVE;Trương Công Định;074090021234;1990-01-21;0904121314;dinh.truong@email.com;115 Đại lộ Bình Dương, P. Phú Hòa, TP. Thủ Dầu Một, Bình Dương;

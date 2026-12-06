@@ -822,12 +822,19 @@ async function submitClaimToInsurer(claimId, options = {}) {
             };
         }
 
-        // Nếu DB đã có lượt gửi thành công nhưng trạng thái YeuCauBoiThuong vẫn kẹt ở Mức 1 -> đồng bộ ngay sang Mức 2
-        if (
-            hasActiveSubmission &&
-            (normOldStatus === 'Received' || normOldStatus === 'PreValidationOk') &&
-            !forceResubmit
-        ) {
+        // Chỉ hồ sơ đã đạt tiền kiểm (PreValidationOk) mới được gửi / gửi lại sang DNBH
+        if (normOldStatus !== 'PreValidationOk') {
+            const notReadyErr = new Error(
+                `Hồ sơ ${claimId} chưa đạt tiền kiểm (trạng thái hiện tại: "${getClaimStatusLabelVi(normOldStatus)}"). ` +
+                    'Vui lòng chạy Tiền kiểm tra và chỉ gửi DNBH khi hồ sơ ở trạng thái "Đạt tiền kiểm".'
+            );
+            notReadyErr.statusCode = 400;
+            throw notReadyErr;
+        }
+
+        // Nếu lượt gửi mới nhất vẫn đang chờ DNBH phản hồi (Sent) nhưng trạng thái hồ sơ bị kẹt ở Mức 1 -> đồng bộ sang Mức 2.
+        // Lượt gửi đã Acknowledged nghĩa là DNBH đã phản hồi (vd yêu cầu bổ sung) -> phải tạo lượt gửi lại mới.
+        if (latestSubStatus === 'SENT' && !forceResubmit) {
             const syncedRef = claimRow.insurerclaimref || latestSub.insurerclaimref || `${insurerCode}-REF-${Date.now().toString().slice(-5)}`;
             await client.query(
                 `UPDATE YeuCauBoiThuong SET TrangThaiYCBT = 'SubmittedToInsurer', MaThamChieuNBH = $1 WHERE MaYCBT = $2;`,
@@ -889,14 +896,13 @@ async function submitClaimToInsurer(claimId, options = {}) {
              WHERE MaYCBT = $1;`,
             [claimId]
         );
-        if (normOldStatus === 'NeedMoreInfo') {
-            await client.query(
-                `UPDATE YeuCauBoSungThongTin
-                 SET TrangThaiYCBS = 'Resolved', ThoiGianHoanThanh = CURRENT_TIMESTAMP
-                 WHERE MaYCBT = $1 AND UPPER(TrangThaiYCBS) = 'OPEN';`,
-                [claimId]
-            );
-        }
+        // Hồ sơ phải tiền kiểm đạt (PreValidationOk) trước khi gửi lại, nên đóng mọi yêu cầu bổ sung còn mở tại lượt gửi này
+        await client.query(
+            `UPDATE YeuCauBoSungThongTin
+             SET TrangThaiYCBS = 'Resolved', ThoiGianHoanThanh = CURRENT_TIMESTAMP
+             WHERE MaYCBT = $1 AND UPPER(TrangThaiYCBS) = 'OPEN';`,
+            [claimId]
+        );
 
         // 2. Cập nhật trạng thái hồ sơ sang SubmittedToInsurer và lưu MaThamChieuNBH
         const newStatus = 'SubmittedToInsurer';
@@ -1029,6 +1035,29 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         const insurerId = String(claimRow.insurer_id || claimRow.insurerid || claimRow.InsurerID || '').trim();
         const resolvedInsurerRef = inputInsurerRef || claimRow.insurerclaimref || `REF-${claimId}`;
 
+        // Chỉ ghi nhận kết quả DNBH khi hồ sơ đã thực sự được gửi sang DNBH (có lượt gửi Sent/Acknowledged)
+        const latestSubRes = await client.query(
+            `SELECT MaLuotGui AS submission_id, TrangThaiGui AS submissionstatus
+             FROM LuotGuiBoiThuong WHERE MaYCBT = $1 ORDER BY LanThu DESC, MaLuotGui DESC LIMIT 1;`,
+            [claimId]
+        );
+        const latestSubRow = latestSubRes.rows[0] || null;
+        const latestSubState = String(latestSubRow?.submissionstatus || '').toUpperCase();
+        const normOldStatus = normalizeClaimStatus(oldStatus);
+        const DECISION_ALLOWED_STATUSES = new Set(['SubmittedToInsurer', 'NeedMoreInfo', 'Approved', 'PartiallyApproved', 'Rejected']);
+        if (
+            !latestSubRow ||
+            (latestSubState !== 'SENT' && latestSubState !== 'ACKNOWLEDGED') ||
+            !DECISION_ALLOWED_STATUSES.has(normOldStatus)
+        ) {
+            const notSentErr = new Error(
+                `Hồ sơ ${claimId} chưa được gửi sang DNBH hoặc đang chờ gửi lại (trạng thái hiện tại: "${getClaimStatusLabelVi(normOldStatus)}"). ` +
+                    'Chỉ ghi nhận kết quả DNBH sau khi hồ sơ đã được gửi thành công.'
+            );
+            notSentErr.statusCode = 400;
+            throw notSentErr;
+        }
+
         // Truy vấn danh sách khoản mục chi phí hiện tại của hồ sơ để đối soát
         const expRes = await client.query(
             `SELECT MaChiPhi AS expense_id, SoTienYeuCau AS requestedamount
@@ -1157,37 +1186,16 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
             }
         }
 
-        // Tìm hoặc khởi tạo bản ghi LuotGuiBoiThuong liên kết
-        let subRes = await client.query(
-            `SELECT MaLuotGui AS submission_id FROM LuotGuiBoiThuong WHERE MaYCBT = $1 ORDER BY LanThu DESC, MaLuotGui DESC LIMIT 1;`,
-            [claimId]
+        // Cập nhật lượt gửi mới nhất (đã kiểm tra tồn tại ở trên) sang Acknowledged và ghi thời điểm nhận callback
+        const submissionId = latestSubRow.submission_id ?? latestSubRow.submissionid;
+        await client.query(
+            `UPDATE LuotGuiBoiThuong
+             SET ThoiGianNhanCallback = CURRENT_TIMESTAMP,
+                 TrangThaiGui = 'Acknowledged',
+                 MaThamChieuNBH = COALESCE(NULLIF($2, ''), MaThamChieuNBH)
+             WHERE MaLuotGui = $1;`,
+            [submissionId, inputInsurerRef]
         );
-        let submissionId = subRes.rows[0]?.submission_id ?? subRes.rows[0]?.submissionid;
-
-        if (!submissionId) {
-            const autoSub = await client.query(
-                `INSERT INTO LuotGuiBoiThuong (
-                    MaYCBT, MaNBH, MaThamChieuNBH, KhoaChongTrungLap, LanThu, TrangThaiGui, ThoiGianGui, ThoiGianNhanCallback
-                ) VALUES ($1, $2, $3, $4, 1, 'Acknowledged', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                RETURNING MaLuotGui AS submission_id;`,
-                [
-                    claimId,
-                    insurerId,
-                    resolvedInsurerRef,
-                    `AUTO-IDEMP-${claimId}-${Date.now()}`
-                ]
-            );
-            submissionId = autoSub.rows[0]?.submission_id ?? autoSub.rows[0]?.submissionid;
-        } else {
-            await client.query(
-                `UPDATE LuotGuiBoiThuong
-                 SET ThoiGianNhanCallback = CURRENT_TIMESTAMP,
-                     TrangThaiGui = 'Acknowledged',
-                     MaThamChieuNBH = COALESCE(NULLIF($2, ''), MaThamChieuNBH)
-                 WHERE MaLuotGui = $1;`,
-                [submissionId, inputInsurerRef]
-            );
-        }
 
         const rawPayloadObj = {
             claimId,

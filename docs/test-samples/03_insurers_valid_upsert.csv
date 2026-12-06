@@ -1,0 +1,5 @@
+﻿Mã DNBH,Mã đối tác,Tên doanh nghiệp bảo hiểm,Đường dẫn API,Phiên bản API,Loại xác thực,Email hỗ trợ,Trạng thái
+,VBI,Tổng Công ty Cổ phần Bảo hiểm VietinBank (VBI),https://api-sandbox.vbi.vn/claims/v1,v1,OAUTH2,claims@vbi.vietinbank.vn,ACTIVE
+,MANULIFE,Công ty TNHH Manulife (Việt Nam),,,MTLS,claims@manulife.com.vn,Bảo trì
+INS001,BAOVIET,Tổng Công ty Bảo hiểm Bảo Việt,https://api-sandbox.baoviet.com.vn/claims/v1,v1,API_KEY,claim-support@baoviet.com.vn,ACTIVE
+,pvi,Tổng Công ty Bảo hiểm PVI,https://gateway-sandbox.pvi.com.vn/api/v2,v2,oauth2,claims@pvi.com.vn,ACTIVE

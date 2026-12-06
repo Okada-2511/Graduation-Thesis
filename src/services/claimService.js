@@ -8,6 +8,11 @@ const db = require('../config/database');
 const { validateClaimBeforeDispatch } = require('../preValidationService');
 
 /**
+ * Các trạng thái (đã chuẩn hóa) không được phép chạy lại tiền kiểm: hồ sơ đang chờ DNBH hoặc đã có kết quả cuối
+ */
+const VALIDATION_BLOCKED_STATUSES = new Set(['SubmittedToInsurer', 'Approved', 'PartiallyApproved', 'Rejected']);
+
+/**
  * Lấy toàn bộ thông tin chi tiết của một hồ sơ bồi thường (UC26)
  * @param {string} claimId Mã định danh hồ sơ
  * @returns {Promise<Object>} Dữ liệu hợp nhất của hồ sơ
@@ -323,7 +328,20 @@ async function validateAndUpdateClaimStatus(claimId, actorId = 'System') {
     try {
         const claimData = await getClaimDetails(claimId);
         if (!claimData) {
-            throw new Error(`Không tìm thấy hồ sơ bồi thường với ID: ${claimId}`);
+            const notFoundErr = new Error(`Không tìm thấy hồ sơ bồi thường với ID: ${claimId}`);
+            notFoundErr.statusCode = 404;
+            throw notFoundErr;
+        }
+
+        // Không cho phép tiền kiểm lại khi hồ sơ đã gửi DNBH hoặc đã có kết quả thẩm định
+        const { normalizeClaimStatus, getClaimStatusLabelVi } = require('./portalService');
+        const normCurrentStatus = normalizeClaimStatus(claimData.claim.ClaimStatus);
+        if (VALIDATION_BLOCKED_STATUSES.has(normCurrentStatus)) {
+            const blockedErr = new Error(
+                `Hồ sơ ${claimId} đang ở trạng thái "${getClaimStatusLabelVi(normCurrentStatus)}" (đã gửi DNBH hoặc đã có kết quả thẩm định) nên không thể chạy tiền kiểm.`
+            );
+            blockedErr.statusCode = 400;
+            throw blockedErr;
         }
 
         // Chạy engine tiền kiểm tra sơ bộ
@@ -347,9 +365,11 @@ async function validateAndUpdateClaimStatus(claimId, actorId = 'System') {
                  FROM LichSuBoiThuong WHERE MaLichSu ~ '^HIS[0-9]+$';`
             );
             const nextHisId = `HIS${String(Number(hisMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
-            const note = validationResult.isValid
+            const rawNote = validationResult.isValid
                 ? 'Hồ sơ đã vượt qua tiền kiểm tra sơ bộ, đạt điều kiện gửi nhà bảo hiểm'
                 : `Hồ sơ cần bổ sung: ${validationResult.errors.join('; ')}`;
+            // Cột LichSuBoiThuong.GhiChu là VARCHAR(255): cắt bớt để không làm hỏng cả giao dịch khi có nhiều lỗi
+            const note = rawNote.length > 255 ? `${rawNote.slice(0, 252)}...` : rawNote;
 
             await client.query(
                 `INSERT INTO LichSuBoiThuong (
@@ -378,6 +398,7 @@ async function validateAndUpdateClaimStatus(claimId, actorId = 'System') {
 }
 
 module.exports = {
+    VALIDATION_BLOCKED_STATUSES,
     getClaimDetails,
     validateAndUpdateClaimStatus
 };
