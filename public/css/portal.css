@@ -4425,3 +4425,134 @@ p,
         align-items: flex-start;
     }
 }
+
+/* ============================================================================
+   SAO LƯU & KHÔI PHỤC DỮ LIỆU (Modern Web Guidance: Native Dialog & Responsive Table)
+   ============================================================================ */
+.backup-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.backup-note-input {
+    min-width: 220px;
+    max-width: 300px;
+}
+
+.backup-table-wrapper {
+    overflow: auto;
+    max-inline-size: 100%;
+    max-block-size: min(520px, 70vh);
+    container-type: inline-size;
+}
+
+.backup-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    --label-2: "Nguồn";
+    --label-3: "Dung lượng";
+    --label-4: "Ghi chú";
+    --label-5: "Thao tác";
+}
+
+.backup-table thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background: var(--bg-surface);
+}
+
+.backup-table tbody th {
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.backup-row-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+@container (width < 600px) {
+    .backup-table,
+    .backup-table thead,
+    .backup-table tbody,
+    .backup-table tr,
+    .backup-table th,
+    .backup-table td {
+        display: block;
+    }
+
+    .backup-table thead {
+        display: none;
+    }
+
+    .backup-table tbody tr {
+        margin-block-end: 12px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        background: var(--bg-surface);
+    }
+
+    .backup-table tbody th {
+        padding-block-end: 6px;
+        border-bottom: 1px solid var(--border-color);
+        margin-block-end: 6px;
+    }
+
+    .backup-table tbody td {
+        padding: 4px 0;
+        text-align: left;
+    }
+
+    .backup-table tbody td:nth-child(2)::before { content: var(--label-2) ": "; font-weight: 600; color: var(--text-muted); }
+    .backup-table tbody td:nth-child(3)::before { content: var(--label-3) ": "; font-weight: 600; color: var(--text-muted); }
+    .backup-table tbody td:nth-child(4)::before { content: var(--label-4) ": "; font-weight: 600; color: var(--text-muted); }
+    .backup-table tbody td:nth-child(5)::before { content: var(--label-5) ": "; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 6px; }
+}
+
+.backup-restore-dialog[open] {
+    display: block;
+    width: min(460px, calc(100vw - 32px));
+    padding: 20px 24px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.25);
+}
+
+.backup-restore-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+.backup-restore-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.55);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+.backup-dialog-title {
+    margin: 0 0 10px;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.backup-dialog-desc {
+    margin: 0 0 14px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.backup-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}

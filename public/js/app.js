@@ -2660,42 +2660,7 @@
             // 8. Kết quả thẩm định từ DNBH (InsurerResponse), Lượt gửi Outbound (ClaimSubmission) & Yêu cầu bổ sung (InfoRequest)
             renderClaimInsurerFeedback(insurerResponses, infoRequests, claim, claimSubmissions);
 
-            // 9. Lịch sử xử lý hồ sơ (ClaimHistory)
-            const historyList = document.getElementById('detail-history-list');
-            setField('detail-history-count-badge', String(history.length));
-
-            if (historyList) {
-                if (!history || history.length === 0) {
-                    historyList.innerHTML = '<div class="text-muted">Chưa có lịch sử xử lý.</div>';
-                } else {
-                    historyList.innerHTML = history
-                        .map((h) => {
-                            const oldSt = h.OldStatus ? `${escapeHtml(getClaimStatusMeta(h.OldStatus).label)} → ` : '';
-                            const newSt = escapeHtml(h.NewStatus ? getClaimStatusMeta(h.NewStatus).label : '-');
-                            return `
-                                <div class="history-item">
-                                    <div>
-                                        <div>
-                                            <strong>${oldSt}${newSt}</strong>
-                                            <span class="badge badge-neutral" style="margin-left: 6px;">
-                                                ${escapeHtml(h.ActorType || 'System')}: ${escapeHtml(h.ActorID || 'System')}
-                                            </span>
-                                        </div>
-                                        <div style="margin-top: 4px; color: var(--text-secondary);">
-                                            ${escapeHtml(h.Note || '')}
-                                        </div>
-                                    </div>
-                                    <div class="text-muted" style="font-size: 11.5px; white-space: nowrap;">
-                                        ${formatDate(h.ChangedAt, true)}
-                                    </div>
-                                </div>
-                            `;
-                        })
-                        .join('');
-                }
-            }
-
-            // 10. Hiển thị hộp kết quả Pre-validation nếu có
+            // 9. Hiển thị hộp kết quả Pre-validation nếu có
             renderPrevalidationBox(validationBanner);
 
             // 11. Đồng bộ ẩn/hiện các nút nghiệp vụ thẩm định theo quyền của người dùng hiện tại
@@ -4442,6 +4407,36 @@
                 document.getElementById('claim-incident-date')?.focus();
                 return;
             }
+            const todayIso = new Date().toISOString().slice(0, 10);
+            if (incidentDate > todayIso) {
+                showToast('Ngày khám / xảy ra sự kiện bảo hiểm không được lớn hơn ngày hiện tại.', 'warning');
+                document.getElementById('claim-incident-date')?.focus();
+                return;
+            }
+            if (admissionDate && admissionDate > todayIso) {
+                showToast('Ngày nhập viện không được lớn hơn ngày hiện tại.', 'warning');
+                document.getElementById('claim-admission-date')?.focus();
+                return;
+            }
+            if (dischargeDate && dischargeDate < admissionDate) {
+                showToast('Ngày xuất viện không được nhỏ hơn ngày nhập viện.', 'warning');
+                document.getElementById('claim-discharge-date')?.focus();
+                return;
+            }
+            if (!description) {
+                showToast('Vui lòng nhập Ghi chú / mô tả yêu cầu bồi thường.', 'warning');
+                document.getElementById('claim-description')?.focus();
+                return;
+            }
+
+            const fileInput = document.getElementById('new-claim-file');
+            const docTypeInput = document.getElementById('new-claim-doc-type');
+            const initialFile = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+            if (!initialFile) {
+                showToast('Vui lòng đính kèm tối thiểu 1 tệp chứng từ trước khi nộp hồ sơ mới.', 'warning');
+                fileInput?.focus();
+                return;
+            }
 
             // Thu thập danh sách khoản mục chi phí
             const expenseRows = document.querySelectorAll('#expense-rows-tbody .expense-row');
@@ -4488,21 +4483,11 @@
                 expenses
             };
 
-            const res = await window.PortalAPI.createClaim(payload);
+            const initialDocType = docTypeInput ? docTypeInput.value : 'FINANCIAL_INVOICE';
+            const res = await window.PortalAPI.createClaim(payload, initialFile, initialDocType);
             const createdClaim = res.data || {};
             const newClaimId = createdClaim.ClaimID || createdClaim.claimId;
-
-            // Nếu người dùng có chọn tệp đính kèm ban đầu thì tải lên ngay
-            const fileInput = document.getElementById('new-claim-file');
-            const docTypeInput = document.getElementById('new-claim-doc-type');
-            if (newClaimId && fileInput && fileInput.files && fileInput.files.length > 0) {
-                const fd = new FormData();
-                fd.append('file', fileInput.files[0]);
-                fd.append('documentType', docTypeInput ? docTypeInput.value : 'FINANCIAL_INVOICE');
-                fd.append('source', 'customer');
-                await window.PortalAPI.uploadClaimDocument(newClaimId, fd);
-                fileInput.value = '';
-            }
+            if (fileInput) fileInput.value = '';
 
             showToast(res.message || 'Nộp hồ sơ bồi thường mới thành công!', 'success');
 
@@ -7107,6 +7092,196 @@
         }
     }
 
+    // ============================================================================
+    // 9B. SAO LƯU & KHÔI PHỤC DỮ LIỆU (Sub-tab 4 trong Cấu hình)
+    // ============================================================================
+
+    let pendingRestoreAction = null;
+
+    /**
+     * Tải và hiển thị danh sách các bản sao lưu từ máy chủ
+     */
+    async function loadBackupsList() {
+        const tbody = document.getElementById('backups-tbody');
+        if (!tbody || !hasPermission('MANAGE_SYSTEM_CONFIG')) return;
+        try {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Đang tải danh sách bản sao lưu...</td></tr>';
+            const backups = await window.PortalAPI.getBackups();
+
+            if (!backups.length) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Chưa có bản sao lưu nào.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = backups.map((item) => {
+                const isPreRestore = item.source === 'PRE_RESTORE';
+                const sourceBadge = isPreRestore
+                    ? '<span class="badge badge-warning">Dự phòng</span>'
+                    : '<span class="badge badge-info">Thủ công</span>';
+                const detailMeta = `${Number(item.totalRows || 0)} bản ghi · ${Number(item.totalFiles || 0)} tệp`;
+                const noteText = item.note ? escapeHtml(item.note) : `<span class="text-muted">${detailMeta}</span>`;
+                const disabledAttr = item.fileExists === false ? 'disabled title="Tệp không còn trên đĩa"' : '';
+
+                return `
+                    <tr>
+                        <th scope="row">
+                            <div>${escapeHtml(formatDateTime(item.createdAt))}</div>
+                            <small class="text-muted">${escapeHtml(item.createdBy || 'Hệ thống')}</small>
+                        </th>
+                        <td>${sourceBadge}</td>
+                        <td>
+                            <div>${escapeHtml(formatFileSize(item.sizeBytes || 0))}</div>
+                            <small class="text-muted">${detailMeta}</small>
+                        </td>
+                        <td>${noteText}</td>
+                        <td class="text-right">
+                            <div class="backup-row-actions">
+                                <button type="button" class="btn btn-outline btn-sm" data-backup-action="download"
+                                    data-backup-id="${escapeHtml(item.id)}" data-backup-filename="${escapeHtml(item.filename)}" ${disabledAttr}>Tải về</button>
+                                <button type="button" class="btn btn-teal btn-sm" data-backup-action="restore"
+                                    data-backup-id="${escapeHtml(item.id)}" data-backup-filename="${escapeHtml(item.filename)}" ${disabledAttr}>Khôi phục</button>
+                                <button type="button" class="btn btn-danger-ghost btn-sm" data-backup-action="delete"
+                                    data-backup-id="${escapeHtml(item.id)}">Xóa</button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi tải danh sách bản sao lưu:', error.message);
+            tbody.innerHTML = `<tr><td colspan="5" class="text-center text-danger">Không thể tải danh sách sao lưu: ${escapeHtml(error.message)}</td></tr>`;
+        }
+    }
+
+    /**
+     * Mở native <dialog> yêu cầu nhập KHOI PHUC trước khi thực hiện khôi phục dữ liệu
+     * @param {string} summaryText Mô tả nguồn bản sao lưu sẽ khôi phục
+     * @param {Function} onConfirm Hàm thực thi khi người dùng xác nhận
+     */
+    function openRestoreConfirmDialog(summaryText, onConfirm) {
+        const dialog = document.getElementById('backup-restore-dialog');
+        const summaryEl = document.getElementById('backup-restore-summary');
+        const confirmInput = document.getElementById('backup-restore-confirm-input');
+        const confirmBtn = document.getElementById('btn-confirm-restore');
+        if (!dialog || !confirmInput || !confirmBtn) return;
+
+        pendingRestoreAction = onConfirm;
+        if (summaryEl) summaryEl.textContent = summaryText;
+        confirmInput.value = '';
+        confirmBtn.disabled = true;
+        dialog.returnValue = '';
+        dialog.showModal();
+    }
+
+    /**
+     * Đăng ký các sự kiện cho phân mục Sao lưu & Khôi phục dữ liệu
+     */
+    function initBackupEvents() {
+        const createBtn = document.getElementById('btn-create-backup');
+        const noteInput = document.getElementById('backup-note-input');
+        const uploadBtn = document.getElementById('btn-upload-restore');
+        const uploadInput = document.getElementById('backup-upload-input');
+        const tbody = document.getElementById('backups-tbody');
+        const dialog = document.getElementById('backup-restore-dialog');
+        const confirmInput = document.getElementById('backup-restore-confirm-input');
+        const confirmBtn = document.getElementById('btn-confirm-restore');
+
+        createBtn?.addEventListener('click', async () => {
+            if (!hasPermission('MANAGE_SYSTEM_CONFIG')) return;
+            try {
+                createBtn.disabled = true;
+                createBtn.textContent = 'Đang sao lưu...';
+                const note = (noteInput?.value || '').trim();
+                const res = await window.PortalAPI.createBackup(note);
+                if (noteInput) noteInput.value = '';
+                showToast(res.message || 'Đã tạo bản sao lưu thành công.', 'success');
+                await loadBackupsList();
+            } catch (error) {
+                console.error('[PortalApp] Lỗi tạo bản sao lưu:', error.message);
+                showToast(`Không thể tạo bản sao lưu: ${error.message}`, 'error');
+            } finally {
+                createBtn.disabled = false;
+                createBtn.textContent = 'Sao lưu ngay';
+            }
+        });
+
+        uploadBtn?.addEventListener('click', () => {
+            if (!hasPermission('MANAGE_SYSTEM_CONFIG')) return;
+            if (uploadInput) {
+                uploadInput.value = '';
+                uploadInput.click();
+            }
+        });
+
+        uploadInput?.addEventListener('change', () => {
+            const file = uploadInput.files && uploadInput.files[0];
+            if (!file) return;
+            openRestoreConfirmDialog(
+                `Khôi phục từ tệp "${file.name}" (${formatFileSize(file.size)}). Dữ liệu hiện tại sẽ bị ghi đè sau khi hệ thống tự động tạo bản dự phòng PRE_RESTORE.`,
+                async () => {
+                    const res = await window.PortalAPI.restoreBackupUpload(file);
+                    showToast(res.message || 'Khôi phục dữ liệu thành công.', 'success');
+                    await loadBackupsList();
+                }
+            );
+        });
+
+        tbody?.addEventListener('click', async (e) => {
+            const btn = e.target?.closest('button[data-backup-action]');
+            if (!btn || !hasPermission('MANAGE_SYSTEM_CONFIG')) return;
+            const action = btn.getAttribute('data-backup-action');
+            const backupId = btn.getAttribute('data-backup-id');
+            const filename = btn.getAttribute('data-backup-filename') || 'keigo-backup.json.gz';
+
+            try {
+                if (action === 'download') {
+                    await window.PortalAPI.downloadBackup(backupId, filename);
+                    showToast(`Đang tải xuống ${filename}.`, 'success');
+                } else if (action === 'restore') {
+                    openRestoreConfirmDialog(
+                        `Khôi phục hệ thống về bản sao lưu "${filename}". Hệ thống sẽ tự động tạo 1 bản dự phòng PRE_RESTORE trước khi ghi đè dữ liệu hiện tại.`,
+                        async () => {
+                            const res = await window.PortalAPI.restoreBackup(backupId);
+                            showToast(res.message || 'Khôi phục dữ liệu thành công.', 'success');
+                            await loadBackupsList();
+                        }
+                    );
+                } else if (action === 'delete') {
+                    if (!window.confirm('Bạn có chắc chắn muốn xóa bản sao lưu này khỏi máy chủ?')) return;
+                    await window.PortalAPI.deleteBackup(backupId);
+                    showToast('Đã xóa bản sao lưu.', 'success');
+                    await loadBackupsList();
+                }
+            } catch (error) {
+                console.error(`[PortalApp] Lỗi thao tác sao lưu (${action}):`, error.message);
+                showToast(`Thao tác thất bại: ${error.message}`, 'error');
+            }
+        });
+
+        confirmInput?.addEventListener('input', () => {
+            if (confirmBtn) {
+                confirmBtn.disabled = confirmInput.value.trim().toUpperCase() !== 'KHOI PHUC';
+            }
+        });
+
+        dialog?.addEventListener('close', async () => {
+            const decision = dialog.returnValue;
+            dialog.returnValue = ''; // Reset tránh rò rỉ returnValue ở lần mở sau
+            const actionToRun = pendingRestoreAction;
+            pendingRestoreAction = null;
+
+            if (decision === 'confirm' && typeof actionToRun === 'function') {
+                try {
+                    showToast('Đang tạo bản dự phòng và khôi phục dữ liệu...', 'info');
+                    await actionToRun();
+                } catch (error) {
+                    console.error('[PortalApp] Lỗi khôi phục dữ liệu:', error.message);
+                    showToast(`Khôi phục thất bại: ${error.message}`, 'error');
+                }
+            }
+        });
+    }
+
     /**
      * Đăng xuất khỏi phiên hiện tại và quay về màn hình đăng nhập
      */
@@ -7874,6 +8049,8 @@
                         loadPermissionsMatrix();
                     } else if (subTabId === 'subtab-config-devices') {
                         loadDeviceSessions();
+                    } else if (subTabId === 'subtab-config-backups') {
+                        loadBackupsList();
                     }
                 });
             });
@@ -8057,6 +8234,9 @@
                 }
             });
             window.addEventListener('portal:session-invalidated', handleSessionInvalidated);
+
+            // Sự kiện Sao lưu & Khôi phục dữ liệu (Sub-tab 4 trong Cấu hình)
+            initBackupEvents();
 
             // 11. Khởi tạo nút chuyển đổi Sáng/Tối và ẩn/hiện mật khẩu màn hình đăng nhập
             initThemeToggle();

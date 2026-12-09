@@ -125,8 +125,8 @@ router.post('/:id/validate', optionalAuthenticate, authorizePermission('CLAIMS_A
         res.json({
             success: true,
             message: updateResult.validationResult.isValid
-                ? 'Tiền kiểm tra hoàn tất: Hồ sơ hợp lệ và sẵn sàng gửi sang DNBH.'
-                : 'Tiền kiểm tra hoàn tất: Hồ sơ cần bổ sung chứng từ/thông tin.',
+                ? 'Hồ sơ hợp lệ và sẵn sàng gửi sang DNBH.'
+                : 'Hồ sơ cần bổ sung chứng từ/thông tin.',
             data: updateResult
         });
     } catch (error) {
@@ -161,7 +161,7 @@ router.post('/:id/documents', optionalAuthenticate, authorizePermission('CLAIMS_
 
         res.status(201).json({
             success: true,
-            message: 'Tải lên và xác thực mã băm chứng từ thành công.',
+            message: 'Tải lên thành công.',
             data: result.document,
             warning: result.warning
         });

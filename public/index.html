@@ -772,56 +772,33 @@
                             </div>
                         </div>
 
-                        <!-- Tầng 4C: Lưới 2 Cột Cân đối (Liên thông & Kết quả Thẩm định DNBH | Lịch sử xử lý hồ sơ) -->
-                        <div class="claim-bottom-grid">
-                            <!-- Cột Trái: Liên thông Gửi – Nhận & Kết quả Thẩm định từ DNBH -->
-                            <div class="claim-bottom-col">
-                                <div class="panel-card">
-                                    <div class="panel-header">
-                                        <div>
-                                            <h3 class="panel-title">Kết quả Thẩm định &amp; Liên thông DNBH</h3>
-                                            <p class="panel-subtitle">Tiến trình gửi hồ sơ sang DNBH (Outbound) và kết quả phản hồi thẩm định (Inbound)</p>
-                                        </div>
-                                        <div class="panel-actions">
-                                            <button type="button" id="btn-open-insurer-decision-dialog" class="btn btn-primary btn-sm">
-                                                Xác nhận kết quả DNBH
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div class="panel-body">
-                                        <!-- Thanh tiến trình 3 bước Gửi – Nhận (Pre-validation -> Outbound -> Inbound) -->
-                                        <div id="detail-insurer-flow-tracker" class="insurer-flow-tracker"></div>
-
-                                        <!-- Lịch sử lượt gửi hồ sơ sang DNBH (ClaimSubmission - Outbound) -->
-                                        <div id="detail-outbound-submissions-list" class="outbound-submissions-stack"></div>
-
-                                        <!-- Danh sách phản hồi từ DNBH (InsurerResponse) -->
-                                        <div id="detail-insurer-responses-list" class="insurer-responses-stack"></div>
-
-                                        <!-- Danh sách yêu cầu bổ sung (InfoRequest) -->
-                                        <div id="detail-info-requests-section" class="mt-12 hidden">
-                                            <h4 class="decision-box-title">Danh sách yêu cầu bổ sung chứng từ (InfoRequest)</h4>
-                                            <div id="detail-info-requests-list" class="info-requests-stack"></div>
-                                        </div>
-                                    </div>
+                        <!-- Tầng 4C: Liên thông Gửi – Nhận & Kết quả Thẩm định từ DNBH (toàn chiều rộng) -->
+                        <div class="panel-card">
+                            <div class="panel-header">
+                                <div>
+                                    <h3 class="panel-title">Kết quả Thẩm định &amp; Liên thông DNBH</h3>
+                                    <p class="panel-subtitle">Tiến trình gửi hồ sơ sang DNBH (Outbound) và kết quả phản hồi thẩm định (Inbound)</p>
+                                </div>
+                                <div class="panel-actions">
+                                    <button type="button" id="btn-open-insurer-decision-dialog" class="btn btn-primary btn-sm">
+                                        Xác nhận kết quả DNBH
+                                    </button>
                                 </div>
                             </div>
+                            <div class="panel-body">
+                                <!-- Thanh tiến trình 3 bước Gửi – Nhận (Pre-validation -> Outbound -> Inbound) -->
+                                <div id="detail-insurer-flow-tracker" class="insurer-flow-tracker"></div>
 
-                            <!-- Cột Phải: Lịch sử xử lý hồ sơ (Audit Trail Timeline) -->
-                            <div class="claim-bottom-col">
-                                <div class="panel-card">
-                                    <div class="panel-header">
-                                        <div>
-                                            <h3 class="panel-title">
-                                                Lịch sử xử lý hồ sơ
-                                                <span id="detail-history-count-badge" class="badge badge-neutral">0</span>
-                                            </h3>
-                                            <p class="panel-subtitle">Nhật ký toàn trình thay đổi trạng thái (Audit Log)</p>
-                                        </div>
-                                    </div>
-                                    <div class="panel-body">
-                                        <div id="detail-history-list" class="history-timeline"></div>
-                                    </div>
+                                <!-- Lịch sử lượt gửi hồ sơ sang DNBH (ClaimSubmission - Outbound) -->
+                                <div id="detail-outbound-submissions-list" class="outbound-submissions-stack"></div>
+
+                                <!-- Danh sách phản hồi từ DNBH (InsurerResponse) -->
+                                <div id="detail-insurer-responses-list" class="insurer-responses-stack"></div>
+
+                                <!-- Danh sách yêu cầu bổ sung (InfoRequest) -->
+                                <div id="detail-info-requests-section" class="mt-12 hidden">
+                                    <h4 class="decision-box-title">Danh sách yêu cầu bổ sung chứng từ (InfoRequest)</h4>
+                                    <div id="detail-info-requests-list" class="info-requests-stack"></div>
                                 </div>
                             </div>
                         </div>
@@ -1055,11 +1032,12 @@
                             </div>
 
                             <div class="form-section">
-                                <h3 class="form-section-title">Chứng từ đính kèm (tùy chọn)</h3>
+                                <h3 class="form-section-title">Chứng từ đính kèm <span class="required">*</span></h3>
                                 <div class="form-grid-3">
                                     <div class="form-field">
-                                        <label for="new-claim-doc-type" class="form-label">Loại chứng từ</label>
-                                        <select id="new-claim-doc-type" class="form-select">
+                                        <label for="new-claim-doc-type" class="form-label">Loại chứng từ <span
+                                                class="required">*</span></label>
+                                        <select id="new-claim-doc-type" class="form-select" required>
                                             <option value="FINANCIAL_INVOICE">Hóa đơn tài chính</option>
                                             <option value="MEDICAL_PRESCRIPTION">Toa thuốc</option>
                                             <option value="DISCHARGE_SUMMARY">Giấy ra viện</option>
@@ -1069,9 +1047,10 @@
                                     </div>
 
                                     <div class="form-field form-field-span-2">
-                                        <label for="new-claim-file" class="form-label">Chọn tệp (PDF, JPG, PNG)</label>
+                                        <label for="new-claim-file" class="form-label">Chọn tệp bắt buộc (PDF, JPG, PNG) <span
+                                                class="required">*</span></label>
                                         <input type="file" id="new-claim-file" class="form-input"
-                                            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" />
+                                            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required />
                                     </div>
                                 </div>
                             </div>
@@ -1579,6 +1558,8 @@
                             data-config-subtab="subtab-config-permissions">Phân quyền</button>
                         <button type="button" class="subtab-btn" role="tab" aria-selected="false"
                             data-config-subtab="subtab-config-devices">Giám sát thiết bị</button>
+                        <button type="button" class="subtab-btn" role="tab" aria-selected="false"
+                            data-config-subtab="subtab-config-backups">Sao lưu &amp; Khôi phục</button>
                     </div>
 
                     <!-- Sub-tab 1: Quản trị tài khoản nội bộ -->
@@ -2097,10 +2078,69 @@
                             </table>
                         </div>
                     </div>
+
+                    <!-- Sub-tab 4: Sao lưu & Khôi phục dữ liệu -->
+                    <div id="subtab-config-backups" class="subtab-pane panel-card">
+                        <div class="panel-header">
+                            <h2 id="backup-panel-title" class="panel-title">Sao lưu &amp; Khôi phục dữ liệu</h2>
+                            <div class="panel-actions backup-toolbar">
+                                <input type="text" id="backup-note-input" class="form-input backup-note-input"
+                                    maxlength="120" placeholder="Ghi chú bản sao lưu (tùy chọn)..."
+                                    aria-label="Ghi chú bản sao lưu" />
+                                <button type="button" id="btn-create-backup" class="btn btn-primary btn-sm">Sao lưu ngay</button>
+                                <button type="button" id="btn-upload-restore" class="btn btn-outline btn-sm">Khôi phục từ tệp (.gz)</button>
+                                <input type="file" id="backup-upload-input" accept=".gz,application/gzip" class="hidden"
+                                    aria-label="Chọn tệp sao lưu để khôi phục" />
+                            </div>
+                        </div>
+
+                        <div tabindex="0" role="region" aria-labelledby="backup-panel-title"
+                            class="table-wrapper backup-table-wrapper">
+                            <table class="data-table backup-table">
+                                <thead>
+                                    <tr>
+                                        <th>Thời gian</th>
+                                        <th>Nguồn</th>
+                                        <th>Dung lượng</th>
+                                        <th>Ghi chú</th>
+                                        <th class="text-right">Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="backups-tbody">
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted">Chưa có bản sao lưu nào.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </section>
             </main>
         </div>
     </div>
+
+    <!-- Hộp thoại xác nhận khôi phục dữ liệu (Native Dialog theo Modern Web Guidance) -->
+    <dialog id="backup-restore-dialog" class="backup-restore-dialog" aria-labelledby="backup-restore-dialog-title">
+        <form method="dialog" class="backup-restore-form">
+            <h1 id="backup-restore-dialog-title" class="backup-dialog-title">Xác nhận khôi phục dữ liệu</h1>
+            <p id="backup-restore-summary" class="backup-dialog-desc">
+                Thao tác này sẽ ghi đè toàn bộ dữ liệu hiện tại trong PostgreSQL và tệp chứng từ. Hệ thống sẽ tự động tạo 1 bản sao lưu dự phòng (PRE_RESTORE) trước khi ghi đè.
+            </p>
+            <div class="form-field">
+                <label for="backup-restore-confirm-input" class="form-label">
+                    Nhập chính xác <strong>KHOI PHUC</strong> để xác nhận:
+                </label>
+                <input type="text" id="backup-restore-confirm-input" class="form-input"
+                    autocomplete="off" spellcheck="false" placeholder="KHOI PHUC" />
+            </div>
+            <div class="backup-dialog-actions">
+                <button type="submit" value="cancel" class="btn btn-outline btn-sm" autofocus>Hủy</button>
+                <button type="submit" value="confirm" id="btn-confirm-restore" class="btn btn-danger btn-sm" disabled>
+                    Xác nhận khôi phục
+                </button>
+            </div>
+        </form>
+    </dialog>
 
     <!-- Hộp thoại xem trước hình ảnh & tài liệu chứng từ (Native Dialog) -->
     <dialog id="document-preview-dialog" class="doc-preview-dialog" closedby="any" aria-labelledby="doc-preview-title">

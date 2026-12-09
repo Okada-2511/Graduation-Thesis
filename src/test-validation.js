@@ -73,3 +73,21 @@ try {
     console.error('Lỗi khi chạy kịch bản kiểm thử không hợp lệ:', err);
 }
 
+console.log('\n=== CHẠY KIỂM THỬ KHI TẤT CẢ CHỨNG TỪ ĐÃ TẢI LÊN BỊ REJECTED ===');
+try {
+    const allRejectedData = {
+        ...sampleClaimData,
+        documents: [
+            { ...sampleClaimData.documents[0], VerificationStatus: 'REJECTED' }
+        ]
+    };
+    const rejectedResult = validateClaimBeforeDispatch(allRejectedData);
+    console.log('Kết quả kiểm tra:', rejectedResult);
+    if (rejectedResult.isValid || !rejectedResult.errors.some((e) => e.includes('REJECTED'))) {
+        throw new Error('Phải báo lỗi rõ ràng khi tất cả chứng từ bị REJECTED.');
+    }
+} catch (err) {
+    console.error('Lỗi khi chạy kịch bản kiểm thử REJECTED:', err);
+    process.exit(1);
+}
+

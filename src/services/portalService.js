@@ -9,8 +9,11 @@
  */
 
 const crypto = require('crypto');
+const fs = require('fs');
 const db = require('../config/database');
 const tabularFileService = require('./tabularFileService');
+const storageService = require('./storageService');
+const { isValidICD10 } = require('../preValidationService');
 
 /**
  * Chuẩn hóa tên trạng thái về định dạng chuẩn của Portal
@@ -485,7 +488,7 @@ async function getDashboardStats(filters = {}) {
  * @param {Object} payload Dữ liệu đầu vào từ Portal
  * @returns {Promise<Object>} Hồ sơ bồi thường vừa được khởi tạo
  */
-async function createClaim(payload = {}) {
+async function createClaim(payload = {}, uploadedFile = null) {
     const {
         policyId,
         PolicyID,
@@ -516,47 +519,96 @@ async function createClaim(payload = {}) {
         expenses = []
     } = payload;
 
+    const createBadRequest = (message) => {
+        const err = new Error(message);
+        err.statusCode = 400;
+        return err;
+    };
+
+    // 1. Kiểm tra bắt buộc tối thiểu 1 tệp chứng từ đính kèm hợp lệ
+    if (!uploadedFile || !Buffer.isBuffer(uploadedFile.buffer) || uploadedFile.buffer.length === 0) {
+        throw createBadRequest('Vui lòng đính kèm tối thiểu 1 tệp chứng từ khi nộp hồ sơ mới.');
+    }
+
     const resolvedPolicyId = String(policyId || PolicyID || '').trim();
     const resolvedProviderId = String(providerId || ProviderID || '').trim();
     if (!resolvedPolicyId) {
-        const err = new Error('Vui lòng chọn Hợp đồng bảo hiểm hợp lệ để tạo hồ sơ.');
-        err.statusCode = 400;
-        throw err;
+        throw createBadRequest('Vui lòng chọn Hợp đồng bảo hiểm hợp lệ để tạo hồ sơ.');
     }
     if (!resolvedProviderId) {
-        const err = new Error('Vui lòng chọn Cơ sở y tế khám/điều trị hợp lệ.');
-        err.statusCode = 400;
-        throw err;
+        throw createBadRequest('Vui lòng chọn Cơ sở y tế khám/điều trị hợp lệ.');
     }
+
+    const resolvedDiagnosisCode = String(diagnosisCode || DiagnosisCode || '').trim().toUpperCase();
+    if (!resolvedDiagnosisCode || !isValidICD10(resolvedDiagnosisCode)) {
+        throw createBadRequest(`Mã chẩn đoán bệnh (${resolvedDiagnosisCode || 'Trống'}) không đúng định dạng ICD-10.`);
+    }
+
+    const resolvedDiagnosisDesc = String(diagnosisDescription || DiagnosisDescription || '').trim();
+    if (!resolvedDiagnosisDesc) {
+        throw createBadRequest('Vui lòng nhập nội dung Chẩn đoán y khoa.');
+    }
+
+    const resolvedDescription = String(description || Description || '').trim();
+    if (!resolvedDescription) {
+        throw createBadRequest('Vui lòng nhập Ghi chú / mô tả yêu cầu bồi thường.');
+    }
+
+    const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const resolvedIncidentDate = String(incidentDate || IncidentDate || '').trim();
+    if (!resolvedIncidentDate || !isoDateRegex.test(resolvedIncidentDate)) {
+        throw createBadRequest('Vui lòng chọn Ngày khám / xảy ra sự kiện bảo hiểm hợp lệ.');
+    }
+    if (resolvedIncidentDate > todayIso) {
+        throw createBadRequest('Ngày khám / xảy ra sự kiện bảo hiểm không được lớn hơn ngày hiện tại.');
+    }
+
+    const resolvedAdmissionDate = String(admissionDate || AdmissionDate || resolvedIncidentDate).trim();
+    if (!isoDateRegex.test(resolvedAdmissionDate)) {
+        throw createBadRequest('Ngày nhập viện không đúng định dạng hợp lệ.');
+    }
+    if (resolvedAdmissionDate > todayIso) {
+        throw createBadRequest('Ngày nhập viện không được lớn hơn ngày hiện tại.');
+    }
+
+    const resolvedDischargeDate = String(dischargeDate || DischargeDate || '').trim() || null;
+    if (resolvedDischargeDate) {
+        if (!isoDateRegex.test(resolvedDischargeDate)) {
+            throw createBadRequest('Ngày xuất viện không đúng định dạng hợp lệ.');
+        }
+        if (resolvedDischargeDate < resolvedAdmissionDate) {
+            throw createBadRequest('Ngày xuất viện không được nhỏ hơn ngày nhập viện.');
+        }
+    }
+
     const resolvedClaimType = claimType || ClaimType || payload.treatmentType || 'OUTPATIENT';
-    const resolvedIncidentDate = incidentDate || IncidentDate || admissionDate || AdmissionDate || new Date().toISOString().slice(0, 10);
-    const resolvedAdmissionDate = admissionDate || AdmissionDate || resolvedIncidentDate;
-    const resolvedDischargeDate = dischargeDate || DischargeDate || null;
-    const resolvedDiagnosisCode = (diagnosisCode || DiagnosisCode || 'K29.7').trim().toUpperCase();
-    const resolvedDiagnosisDesc = diagnosisDescription || DiagnosisDescription || description || Description || 'Khám và điều trị theo chỉ định y khoa';
-    const resolvedDescription = description || Description || resolvedDiagnosisDesc;
     const resolvedChannel = receivedChannel || ReceivedChannel || 'WEB_PORTAL';
     const requestedCreatedBy = String(createdBy || CreatedBy || '').trim() || null;
     const requestedAssignedTo = String(assignedTo || AssignedTo || '').trim() || null;
 
-    const normalizedExpenses = Array.isArray(expenses) && expenses.length > 0
-        ? expenses.map((item, idx) => ({
-            ExpenseType: item.expenseType || item.ExpenseType || `Khoản mục chi phí #${idx + 1}`,
-            BenefitCode: item.benefitCode || item.BenefitCode || 'OUT_GEN',
-            RequestedAmount: Number(item.requestedAmount ?? item.RequestedAmount ?? item.amount ?? 0)
-        }))
-        : [
-            {
-                ExpenseType: 'Chi phí khám và điều trị y tế',
-                BenefitCode: 'OUT_EXAM',
-                RequestedAmount: Number(payload.claimAmount || payload.ClaimAmount || 0)
-            }
-        ];
+    const normalizedExpenses = Array.isArray(expenses)
+        ? expenses
+            .map((item, idx) => ({
+                ExpenseType: String(item.expenseType || item.ExpenseType || '').trim() || `Khoản mục chi phí #${idx + 1}`,
+                BenefitCode: item.benefitCode || item.BenefitCode || 'OUT_GEN',
+                RequestedAmount: Number(item.requestedAmount ?? item.RequestedAmount ?? item.amount ?? 0)
+            }))
+            .filter((item) => Number.isFinite(item.RequestedAmount) && item.RequestedAmount > 0)
+        : [];
+
+    if (normalizedExpenses.length === 0) {
+        throw createBadRequest('Vui lòng thêm ít nhất một khoản mục chi phí hợp lệ lớn hơn 0 đ.');
+    }
 
     const calculatedAmount = normalizedExpenses.reduce((sum, e) => sum + Number(e.RequestedAmount || 0), 0);
-    const resolvedClaimAmount = Number(payload.claimAmount || payload.ClaimAmount || calculatedAmount || 0);
+    const resolvedClaimAmount = calculatedAmount;
+    if (!Number.isFinite(resolvedClaimAmount) || resolvedClaimAmount <= 0) {
+        throw createBadRequest('Tổng số tiền yêu cầu bồi thường phải lớn hơn 0 đ.');
+    }
 
     let client = null;
+    let savedAbsoluteFilePath = null;
     try {
         client = await db.getClient();
         await client.query('BEGIN');
@@ -584,6 +636,17 @@ async function createClaim(payload = {}) {
             throw notFoundErr;
         }
         const resolvedInsurerId = String(insurerId || InsurerID || policyRow.insurer_id || policyRow.insurerid || '').trim();
+
+        // 1b. Kiểm tra tồn tại Cơ sở y tế trước khi chèn
+        const provRes = await client.query(
+            `SELECT MaCSYT FROM CoSoYTe WHERE MaCSYT = $1 LIMIT 1;`,
+            [resolvedProviderId]
+        );
+        if (provRes.rows.length === 0) {
+            const provErr = new Error(`Không tìm thấy cơ sở y tế với mã ${resolvedProviderId}`);
+            provErr.statusCode = 404;
+            throw provErr;
+        }
 
         // 2. Sinh mã định danh CHAR(6) cho ClaimID
         const maxClaimRes = await client.query(
@@ -675,7 +738,50 @@ async function createClaim(payload = {}) {
             });
         }
 
-        // 6. Ghi nhận lịch sử khởi tạo vào bảng LichSuBoiThuong
+        // 6. Lưu tệp chứng từ bắt buộc ban đầu vào kho lưu trữ và bảng ChungTuBoiThuong trong cùng Transaction
+        const fileHash = crypto.createHash('sha256').update(uploadedFile.buffer).digest('hex');
+        const relativeKey = storageService.buildRelativeKey(claimId, uploadedFile.originalname || 'document.bin');
+        const savedFile = await storageService.saveFile(relativeKey, uploadedFile.buffer);
+        savedAbsoluteFilePath = savedFile.absolutePath;
+
+        const docMaxRes = await client.query(`
+            SELECT COALESCE(
+                MAX(
+                    CASE
+                        WHEN TRIM(MaChungTu) ~ '^DOC[0-9]+$'
+                        THEN CAST(SUBSTRING(TRIM(MaChungTu) FROM 4) AS INTEGER)
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS max_num
+            FROM ChungTuBoiThuong;
+        `);
+        const documentId = `DOC${String(Number(docMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
+        const initialDocType = String(uploadedFile.documentType || 'FINANCIAL_INVOICE').trim().toUpperCase();
+        const initialDocSource = String(uploadedFile.source || 'customer').trim();
+
+        await client.query(
+            `INSERT INTO ChungTuBoiThuong (
+                MaChungTu, MaYCBT, LoaiChungTu, DuongDanTep, DinhDangTep,
+                KichThuocTep, MaBamTep, NguonTaiLen, ThoiGianTaiLen, TrangThaiXacMinh
+            ) VALUES (
+                $1, $2, $3, $4, $5,
+                $6, $7, $8, CURRENT_TIMESTAMP, 'PENDING'
+            );`,
+            [
+                documentId,
+                claimId,
+                initialDocType,
+                relativeKey,
+                uploadedFile.mimetype || 'application/octet-stream',
+                uploadedFile.size || uploadedFile.buffer.length,
+                fileHash,
+                initialDocSource
+            ]
+        );
+
+        // 7. Ghi nhận lịch sử khởi tạo vào bảng LichSuBoiThuong
         const hisMaxRes = await client.query(
             `SELECT COALESCE(MAX(CAST(SUBSTRING(MaLichSu FROM 4) AS INTEGER)), 0) AS max_num
              FROM LichSuBoiThuong WHERE MaLichSu ~ '^HIS[0-9]+$';`
@@ -727,6 +833,15 @@ async function createClaim(payload = {}) {
                 await client.query('ROLLBACK');
             } catch (rbErr) {
                 console.error('Lỗi khi ROLLBACK giao dịch tạo hồ sơ:', rbErr.message);
+            }
+        }
+        if (savedAbsoluteFilePath) {
+            try {
+                await fs.promises.unlink(savedAbsoluteFilePath);
+            } catch (unlinkErr) {
+                if (unlinkErr.code !== 'ENOENT') {
+                    console.error('Không thể dọn tệp chứng từ sau khi ROLLBACK:', unlinkErr.message);
+                }
             }
         }
         console.error('Lỗi khi tạo hồ sơ bồi thường trong PostgreSQL:', error.message);

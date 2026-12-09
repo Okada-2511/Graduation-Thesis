@@ -111,7 +111,7 @@ router.post(
             if (!req.file) {
                 return res.status(400).json({
                     success: false,
-                    error: { message: 'Vui lòng chọn tệp Excel (.xlsx) hoặc CSV (.csv) để Import.' }
+                    error: { message: 'chọn tệp Excel (.xlsx) hoặc CSV (.csv).' }
                 });
             }
             const report = await catalogService.importProvidersFromBuffer(

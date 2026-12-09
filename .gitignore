@@ -7,8 +7,9 @@ package-lock.json
 .env.local
 .env.*.local
 
-# Thư mục tải lên tệp đính kèm và file tạm
+# Thư mục tải lên tệp đính kèm, bản sao lưu và file tạm
 uploads/
+backups/
 *.log
 npm-debug.log*
 

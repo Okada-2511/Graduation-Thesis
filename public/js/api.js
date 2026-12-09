@@ -1038,11 +1038,19 @@
          * @param {Object} payload Dữ liệu biểu mẫu nộp hồ sơ mới
          * @returns {Promise<Object>}
          */
-        async createClaim(payload) {
+        async createClaim(payload, file, documentType = 'FINANCIAL_INVOICE') {
             try {
+                const formData = new FormData();
+                formData.append('payload', JSON.stringify(payload || {}));
+                if (file) {
+                    formData.append('file', file);
+                }
+                formData.append('documentType', documentType || 'FINANCIAL_INVOICE');
+                formData.append('source', 'customer');
+
                 const res = await this.request('/api/portal/claims', {
                     method: 'POST',
-                    body: JSON.stringify(payload)
+                    body: formData
                 });
                 return {
                     success: true,
@@ -1851,6 +1859,99 @@
                 `/api/catalogs/policies/export?${params.toString()}`,
                 `danh-sach-hop-dong.${fmt}`
             );
+        },
+
+        // ====================================================================
+        // SAO LƯU & KHÔI PHỤC DỮ LIỆU (/api/backups)
+        // ====================================================================
+
+        /**
+         * Lấy danh sách bản sao lưu hiện có (GET /api/backups)
+         */
+        async getBackups() {
+            try {
+                const res = await this.request('/api/backups', { method: 'GET' });
+                return Array.isArray(res.data) ? res.data : [];
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tạo bản sao lưu mới (POST /api/backups)
+         * @param {string} [note=''] Ghi chú tùy chọn
+         */
+        async createBackup(note = '') {
+            try {
+                const res = await this.request('/api/backups', {
+                    method: 'POST',
+                    body: JSON.stringify({ note })
+                });
+                return res;
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tải xuống tệp gói sao lưu .json.gz (GET /api/backups/:id/download)
+         * @param {string} backupId Mã bản sao lưu
+         * @param {string} [filename] Tên tệp mặc định
+         */
+        async downloadBackup(backupId, filename = 'keigo-backup.json.gz') {
+            try {
+                return await this.downloadFile(
+                    `/api/backups/${encodeURIComponent(backupId)}/download`,
+                    filename
+                );
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Khôi phục dữ liệu từ bản sao lưu có sẵn trên máy chủ (POST /api/backups/:id/restore)
+         * @param {string} backupId Mã bản sao lưu
+         */
+        async restoreBackup(backupId) {
+            try {
+                return await this.request(`/api/backups/${encodeURIComponent(backupId)}/restore`, {
+                    method: 'POST'
+                });
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tải lên tệp .json.gz từ máy tính để khôi phục dữ liệu (POST /api/backups/restore-upload)
+         * @param {File} file Tệp sao lưu .json.gz
+         */
+        async restoreBackupUpload(file) {
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                return await this.request('/api/backups/restore-upload', {
+                    method: 'POST',
+                    body: formData
+                });
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Xóa bản sao lưu khỏi máy chủ (DELETE /api/backups/:id)
+         * @param {string} backupId Mã bản sao lưu
+         */
+        async deleteBackup(backupId) {
+            try {
+                return await this.request(`/api/backups/${encodeURIComponent(backupId)}`, {
+                    method: 'DELETE'
+                });
+            } catch (error) {
+                throw error;
+            }
         }
     };
 

@@ -14,6 +14,7 @@ const authRoutes = require('./routes/authRoutes');
 const portalRoutes = require('./routes/portalRoutes');
 const claimRoutes = require('./routes/claimRoutes');
 const catalogRoutes = require('./routes/catalogRoutes');
+const backupRoutes = require('./routes/backupRoutes');
 const { errorHandler, notFoundHandler } = require('./middlewares/errorHandler');
 
 const app = express();
@@ -60,6 +61,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/portal', portalRoutes);
 app.use('/api/claims', claimRoutes);
 app.use('/api/catalogs', catalogRoutes);
+app.use('/api/backups', backupRoutes);
 
 // Đảm bảo route gốc '/' trả về giao diện chính của Portal
 app.get('/', (req, res, next) => {

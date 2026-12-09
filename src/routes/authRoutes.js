@@ -206,7 +206,7 @@ async function handleUpdatePermissionsMatrix(req, res, next) {
 
         res.json({
             success: true,
-            message: 'Đã lưu Ma trận phân quyền nội bộ vào PostgreSQL thành công.',
+            message: 'Đã lưu Ma trận phân quyền vào PostgreSQL thành công.',
             modules: updatedMatrix.modules,
             roles: updatedMatrix.roles,
             defaultRolePermissions: updatedMatrix.defaultRolePermissions,
@@ -603,7 +603,7 @@ router.post(
             const isSelf =
                 req.user &&
                 String(req.user.AccountID || '').trim().toUpperCase() ===
-                    String(targetAccount.AccountID || '').trim().toUpperCase();
+                String(targetAccount.AccountID || '').trim().toUpperCase();
             const reason = req.body?.reason || 'Thu hồi toàn bộ phiên tài khoản bởi Quản trị viên';
 
             const result = await sessionService.revokeSessionsByAccount(

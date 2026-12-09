@@ -13,7 +13,32 @@
 
 const express = require('express');
 const router = express.Router();
+const multer = require('multer');
 const portalService = require('../services/portalService');
+
+// Danh sách định dạng MIME được phép tải lên cho chứng từ khi nộp hồ sơ mới
+const ALLOWED_CLAIM_DOC_MIMES = new Set([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+]);
+
+const uploadInitialClaimDoc = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 25 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (!file.mimetype || ALLOWED_CLAIM_DOC_MIMES.has(file.mimetype.toLowerCase())) {
+            return cb(null, true);
+        }
+        const err = new Error('Định dạng tệp không được hỗ trợ. Vui lòng chọn ảnh (JPG, PNG, WEBP) hoặc tài liệu (PDF, DOC, DOCX).');
+        err.statusCode = 400;
+        return cb(err);
+    }
+});
 const authService = require('../services/authService');
 const db = require('../config/database');
 const { optionalAuthenticate, authorizePermission } = require('../middlewares/authMiddleware');
@@ -192,15 +217,46 @@ router.get('/claims/:id', optionalAuthenticate, authorizePermission('CLAIMS_INTA
 
 /**
  * POST /api/portal/claims
- * Tạo mới hồ sơ bồi thường trong PostgreSQL
+ * Tạo mới hồ sơ bồi thường trong PostgreSQL (bắt buộc kèm tối thiểu 1 tệp chứng từ trong cùng giao dịch)
  */
-router.post('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'CREATE'), async (req, res, next) => {
+router.post('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'CREATE'), uploadInitialClaimDoc.single('file'), async (req, res, next) => {
     try {
-        const payload = { ...(req.body || {}) };
+        if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+            return res.status(400).json({
+                success: false,
+                error: {
+                    message: 'Vui lòng đính kèm tối thiểu 1 tệp chứng từ khi nộp hồ sơ mới.',
+                    statusCode: 400
+                }
+            });
+        }
+
+        let payload = { ...(req.body || {}) };
+        if (typeof payload.payload === 'string') {
+            try {
+                const parsed = JSON.parse(payload.payload);
+                payload = { ...payload, ...parsed };
+            } catch {
+                return res.status(400).json({
+                    success: false,
+                    error: { message: 'Dữ liệu hồ sơ (payload JSON) không hợp lệ.', statusCode: 400 }
+                });
+            }
+        }
         if (!payload.createdBy && !payload.CreatedBy && req.user?.EmployeeID) {
             payload.createdBy = req.user.EmployeeID;
         }
-        const createdClaim = await portalService.createClaim(payload);
+
+        const uploadedFile = {
+            buffer: req.file.buffer,
+            originalname: req.file.originalname,
+            mimetype: req.file.mimetype,
+            size: req.file.size,
+            documentType: (req.body && req.body.documentType) || payload.documentType || 'FINANCIAL_INVOICE',
+            source: (req.body && req.body.source) || 'customer'
+        };
+
+        const createdClaim = await portalService.createClaim(payload, uploadedFile);
 
         return res.status(201).json({
             success: true,
@@ -262,8 +318,8 @@ router.post('/claims/:id/validate', optionalAuthenticate, authorizePermission('C
         return res.json({
             success: true,
             message: result.validationResult.isValid
-                ? 'Tiền kiểm tra hoàn tất: Hồ sơ hợp lệ (PreValidationOk) và sẵn sàng gửi sang DNBH.'
-                : 'Tiền kiểm tra hoàn tất: Hồ sơ cần bổ sung chứng từ/thông tin (NeedMoreInfo).',
+                ? 'Hồ sơ hợp lệ và sẵn sàng gửi sang DNBH.'
+                : 'Hồ sơ cần bổ sung chứng từ/thông tin.',
             data: result
         });
     } catch (error) {
