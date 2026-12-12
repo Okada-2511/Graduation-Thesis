@@ -183,6 +183,23 @@ router.put('/providers/:id', optionalAuthenticate, authorizePermission('CATALOGS
     }
 });
 
+/**
+ * DELETE /api/catalogs/providers/:id
+ * Xóa một cơ sở y tế / bệnh viện bảo lãnh (Yêu cầu CATALOGS = FULL)
+ */
+router.delete('/providers/:id', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const deleted = await catalogService.deleteProvider(req.params.id);
+        res.json({
+            success: true,
+            message: `Đã xóa cơ sở y tế "${deleted.ProviderName}" thành công.`,
+            data: deleted
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
 // ============================================================================
 // 3. ĐƠN VỊ BẢO HIỂM ĐỐI TÁC (INSURERS)
 // ============================================================================
@@ -302,6 +319,23 @@ router.put('/insurers/:id', optionalAuthenticate, authorizePermission('CATALOGS'
     }
 });
 
+/**
+ * DELETE /api/catalogs/insurers/:id
+ * Xóa một doanh nghiệp bảo hiểm đối tác (Yêu cầu CATALOGS = FULL)
+ */
+router.delete('/insurers/:id', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const deleted = await catalogService.deleteInsurer(req.params.id);
+        res.json({
+            success: true,
+            message: `Đã xóa đơn vị bảo hiểm "${deleted.InsurerName}" thành công.`,
+            data: deleted
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
 // ============================================================================
 // 4. HỢP ĐỒNG BẢO HIỂM THAM CHIẾU (INSURANCE POLICIES)
 // ============================================================================
@@ -415,6 +449,23 @@ router.put('/policies/:id', optionalAuthenticate, authorizePermission('CATALOGS'
             success: true,
             message: `Đã cập nhật hợp đồng "${updated.policy.PolicyNumber}" thành công.`,
             data: updated
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * DELETE /api/catalogs/policies/:id
+ * Xóa một hợp đồng bảo hiểm nếu chưa có hồ sơ bồi thường liên kết (Yêu cầu CATALOGS = FULL)
+ */
+router.delete('/policies/:id', optionalAuthenticate, authorizePermission('CATALOGS', 'FULL'), async (req, res, next) => {
+    try {
+        const deleted = await catalogService.deletePolicy(req.params.id);
+        res.json({
+            success: true,
+            message: `Đã xóa hợp đồng "${deleted.PolicyNumber}" thành công.`,
+            data: deleted
         });
     } catch (error) {
         next(error);

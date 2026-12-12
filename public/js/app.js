@@ -4778,6 +4778,36 @@
     }
 
     /**
+     * Render nút xóa dạng biểu tượng thùng rác màu đỏ gọn gàng ở cuối mỗi dòng danh mục
+     * @param {string} action Tên hành động data-action
+     * @param {string} idAttr Tên thuộc tính data-* chứa mã bản ghi
+     * @param {string} idValue Mã bản ghi đã escape
+     * @param {string} label Nhãn mô tả cho tooltip và trình đọc màn hình
+     * @returns {string}
+     */
+    function renderCatalogDeleteButton(action, idAttr, idValue, label) {
+        const safeLabel = escapeHtml(label || 'Xóa');
+        return `
+            <button
+                type="button"
+                class="btn-icon-delete"
+                data-action="${action}"
+                ${idAttr}="${idValue}"
+                title="${safeLabel}"
+                aria-label="${safeLabel}"
+            >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                    <path d="M10 11v6"></path>
+                    <path d="M14 11v6"></path>
+                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                </svg>
+            </button>
+        `;
+    }
+
+    /**
      * Render bảng Cơ sở Y tế theo trang hiện tại
      */
     function renderProvidersTable() {
@@ -4802,9 +4832,10 @@
             .map((p) => {
                 const isCashless = Boolean(p.IsCashlessNetwork);
                 const provId = escapeHtml(String(p.ProviderID || p.provider_id || '').trim());
+                const provName = String(p.ProviderName || provId);
                 const isActive = String(p.ProviderStatus || 'ACTIVE').toUpperCase() === 'ACTIVE';
                 return `
-                    <tr>
+                    <tr class="clickable-row" data-provider-row-id="${provId}" title="Nhấn để xem chi tiết cơ sở y tế">
                         <td><strong>${escapeHtml(p.ProviderName)}</strong></td>
                         <td>${escapeHtml(p.ProviderType || '-')}</td>
                         <td>${escapeHtml(p.Address || '-')}</td>
@@ -4816,10 +4847,10 @@
                     }
                         </td>
                         <td><span class="badge ${isActive ? 'badge-active' : 'badge-warning'}">${isActive ? 'Hoạt động' : escapeHtml(p.ProviderStatus || 'Tạm ngưng')}</span></td>
-                        <td class="text-right">
+                        <td class="col-action-compact">
                             ${canManageCatalogs
-                        ? `<button type="button" class="btn btn-outline btn-sm" data-action="edit-provider" data-provider-id="${provId}">Sửa</button>`
-                        : '<span class="text-muted">—</span>'
+                        ? renderCatalogDeleteButton('delete-provider', 'data-provider-id', provId, `Xóa cơ sở y tế ${provName}`)
+                        : ''
                     }
                         </td>
                     </tr>
@@ -4876,18 +4907,19 @@
         tbody.innerHTML = meta.pageItems
             .map((ins) => {
                 const insId = escapeHtml(String(ins.InsurerID || ins.insurer_id || '').trim());
+                const insName = String(ins.InsurerName || ins.InsurerCode || insId);
                 const isActive = String(ins.InsurerStatus || 'ACTIVE').toUpperCase() === 'ACTIVE';
                 return `
-                <tr>
+                <tr class="clickable-row" data-insurer-row-id="${insId}" title="Nhấn để xem chi tiết đơn vị bảo hiểm">
                     <td><span class="code-pill">${escapeHtml(ins.InsurerCode)}</span></td>
                     <td><strong>${escapeHtml(ins.InsurerName)}</strong></td>
                     <td><span class="badge badge-neutral">${escapeHtml(ins.AuthType || 'API_KEY')}</span></td>
                     <td>${escapeHtml(ins.ContactEmail || '-')}</td>
                     <td><span class="badge ${isActive ? 'badge-active' : 'badge-warning'}">${isActive ? 'Hoạt động' : escapeHtml(ins.InsurerStatus || 'Tạm ngưng')}</span></td>
-                    <td class="text-right">
+                    <td class="col-action-compact">
                         ${canManageCatalogs
-                    ? `<button type="button" class="btn btn-outline btn-sm" data-action="edit-insurer" data-insurer-id="${insId}">Sửa</button>`
-                    : '<span class="text-muted">—</span>'
+                    ? renderCatalogDeleteButton('delete-insurer', 'data-insurer-id', insId, `Xóa đơn vị bảo hiểm ${insName}`)
+                    : ''
                 }
                     </td>
                 </tr>
@@ -4962,10 +4994,10 @@
                             ${isEffective ? 'Còn hiệu lực' : escapeHtml(pol.PolicyStatus || 'Hiệu lực')}
                         </span>
                     </td>
-                    <td class="text-right">
+                    <td class="col-action-compact">
                         ${canManageCatalogs
-                    ? `<button type="button" class="btn btn-outline btn-sm" data-action="edit-policy" data-policy-id="${policyId}">Sửa</button>`
-                    : `<button type="button" class="btn btn-outline btn-sm" data-action="view-policy-detail" data-policy-id="${policyId}">Chi tiết</button>`
+                    ? renderCatalogDeleteButton('delete-policy', 'data-policy-id', policyId, `Xóa hợp đồng ${pol.PolicyNumber || policyId}`)
+                    : ''
                 }
                     </td>
                 </tr>
@@ -5341,6 +5373,187 @@
         } catch (error) {
             console.error('[PortalApp] Lỗi khi lưu chỉnh sửa hồ sơ:', error.message);
             showToast(`Không thể cập nhật hồ sơ: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Mở hộp thoại Xem chi tiết Cơ sở y tế / Bệnh viện bảo lãnh
+     * @param {string} providerId Mã cơ sở y tế
+     */
+    function openProviderDetailDialog(providerId) {
+        try {
+            const cleanId = String(providerId || '').trim();
+            if (!cleanId) return;
+            const prov = (AppState.providers || []).find(
+                (p) => String(p.ProviderID || p.provider_id || '').trim() === cleanId
+            );
+            if (!prov) {
+                showToast('Không tìm thấy thông tin cơ sở y tế.', 'warning');
+                return;
+            }
+
+            const isActive = String(prov.ProviderStatus || 'ACTIVE').toUpperCase() === 'ACTIVE';
+            const isCashless = Boolean(prov.IsCashlessNetwork);
+            const setText = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val !== null && val !== undefined && val !== '' ? String(val) : '-';
+            };
+
+            document.getElementById('prov-detail-id').value = cleanId;
+            setText('provider-detail-dialog-title', prov.ProviderName || 'Chi tiết cơ sở y tế');
+            setText('prov-detail-code', prov.ProviderID || cleanId);
+            setText('prov-detail-name', prov.ProviderName);
+            setText('prov-detail-type', prov.ProviderType);
+            setText('prov-detail-address', prov.Address);
+            setText('prov-detail-phone', prov.Phone);
+
+            const statusBadge = document.getElementById('prov-detail-status-badge');
+            if (statusBadge) {
+                statusBadge.className = `badge ${isActive ? 'badge-active' : 'badge-warning'}`;
+                statusBadge.textContent = isActive ? 'Hoạt động' : prov.ProviderStatus || 'Tạm ngưng';
+            }
+
+            const cashlessEl = document.getElementById('prov-detail-cashless');
+            if (cashlessEl) {
+                cashlessEl.innerHTML = isCashless
+                    ? '<span class="badge badge-teal">Có bảo lãnh viện phí</span>'
+                    : '<span class="badge badge-neutral">Trả sau</span>';
+            }
+
+            const statusEl = document.getElementById('prov-detail-status');
+            if (statusEl) {
+                statusEl.innerHTML = `<span class="badge ${isActive ? 'badge-active' : 'badge-warning'}">${isActive ? 'Đang hoạt động (ACTIVE)' : escapeHtml(prov.ProviderStatus || 'Ngừng hợp tác')}</span>`;
+            }
+
+            const dialog = document.getElementById('provider-detail-dialog');
+            if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi mở hộp thoại chi tiết cơ sở y tế:', error.message);
+            showToast(`Không thể xem chi tiết cơ sở y tế: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Xóa một Cơ sở y tế sau khi người dùng xác nhận
+     * @param {string} providerId Mã cơ sở y tế
+     */
+    async function handleDeleteProvider(providerId) {
+        try {
+            const cleanId = String(providerId || '').trim();
+            if (!cleanId) return;
+            const prov = (AppState.providers || []).find(
+                (p) => String(p.ProviderID || p.provider_id || '').trim() === cleanId
+            );
+            const label = prov ? `"${prov.ProviderName}" (${cleanId})` : cleanId;
+            if (!window.confirm(`Bạn có chắc chắn muốn xóa cơ sở y tế ${label}?`)) return;
+
+            const res = await window.PortalAPI.deleteProvider(cleanId);
+            showToast(res.message || 'Đã xóa cơ sở y tế thành công.', 'success');
+            await Promise.all([loadCatalogProviders(), prepareNewClaimForm()]);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi xóa cơ sở y tế:', error.message);
+            showToast(error.message || 'Không thể xóa cơ sở y tế.', 'error');
+        }
+    }
+
+    /**
+     * Mở hộp thoại Xem chi tiết Đơn vị bảo hiểm đối tác
+     * @param {string} insurerId Mã đơn vị bảo hiểm
+     */
+    function openInsurerDetailDialog(insurerId) {
+        try {
+            const cleanId = String(insurerId || '').trim();
+            if (!cleanId) return;
+            const ins = (AppState.insurers || []).find(
+                (i) => String(i.InsurerID || i.insurer_id || '').trim() === cleanId
+            );
+            if (!ins) {
+                showToast('Không tìm thấy thông tin đơn vị bảo hiểm.', 'warning');
+                return;
+            }
+
+            const isActive = String(ins.InsurerStatus || 'ACTIVE').toUpperCase() === 'ACTIVE';
+            const setText = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val !== null && val !== undefined && val !== '' ? String(val) : '-';
+            };
+
+            document.getElementById('ins-detail-id').value = cleanId;
+            setText('insurer-detail-dialog-title', ins.InsurerName || 'Chi tiết đơn vị bảo hiểm');
+            setText('ins-detail-internal-id', ins.InsurerID || cleanId);
+            setText('ins-detail-code', ins.InsurerCode);
+            setText('ins-detail-name', ins.InsurerName);
+            setText('ins-detail-api-version', ins.ApiVersion || 'v1');
+            setText('ins-detail-api-url', ins.ApiBaseUrl);
+            setText('ins-detail-email', ins.ContactEmail);
+
+            const statusBadge = document.getElementById('ins-detail-status-badge');
+            if (statusBadge) {
+                statusBadge.className = `badge ${isActive ? 'badge-active' : 'badge-warning'}`;
+                statusBadge.textContent = isActive ? 'Hoạt động' : ins.InsurerStatus || 'Tạm ngưng';
+            }
+
+            const authEl = document.getElementById('ins-detail-auth-type');
+            if (authEl) {
+                authEl.innerHTML = `<span class="badge badge-neutral">${escapeHtml(ins.AuthType || 'API_KEY')}</span>`;
+            }
+
+            const statusEl = document.getElementById('ins-detail-status');
+            if (statusEl) {
+                statusEl.innerHTML = `<span class="badge ${isActive ? 'badge-active' : 'badge-warning'}">${isActive ? 'Đang hoạt động (ACTIVE)' : escapeHtml(ins.InsurerStatus || 'Tạm ngưng')}</span>`;
+            }
+
+            const dialog = document.getElementById('insurer-detail-dialog');
+            if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi mở hộp thoại chi tiết đơn vị bảo hiểm:', error.message);
+            showToast(`Không thể xem chi tiết đơn vị bảo hiểm: ${error.message}`, 'error');
+        }
+    }
+
+    /**
+     * Xóa một Đơn vị bảo hiểm đối tác sau khi người dùng xác nhận
+     * @param {string} insurerId Mã đơn vị bảo hiểm
+     */
+    async function handleDeleteInsurer(insurerId) {
+        try {
+            const cleanId = String(insurerId || '').trim();
+            if (!cleanId) return;
+            const ins = (AppState.insurers || []).find(
+                (i) => String(i.InsurerID || i.insurer_id || '').trim() === cleanId
+            );
+            const label = ins ? `"${ins.InsurerName}" (${ins.InsurerCode || cleanId})` : cleanId;
+            if (!window.confirm(`Bạn có chắc chắn muốn xóa đơn vị bảo hiểm ${label}?`)) return;
+
+            const res = await window.PortalAPI.deleteInsurer(cleanId);
+            showToast(res.message || 'Đã xóa đơn vị bảo hiểm thành công.', 'success');
+            await loadCatalogInsurers();
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi xóa đơn vị bảo hiểm:', error.message);
+            showToast(error.message || 'Không thể xóa đơn vị bảo hiểm.', 'error');
+        }
+    }
+
+    /**
+     * Xóa một Hợp đồng bảo hiểm sau khi người dùng xác nhận
+     * @param {string} policyId Mã hợp đồng bảo hiểm
+     */
+    async function handleDeletePolicy(policyId) {
+        try {
+            const cleanId = String(policyId || '').trim();
+            if (!cleanId) return;
+            const pol = (AppState.policies || []).find(
+                (p) => String(p.PolicyID || p.policy_id || '').trim() === cleanId
+            );
+            const label = pol ? `"${pol.PolicyNumber || cleanId}" (${pol.CustomerName || ''})` : cleanId;
+            if (!window.confirm(`Bạn có chắc chắn muốn xóa hợp đồng ${label}?`)) return;
+
+            const res = await window.PortalAPI.deletePolicy(cleanId);
+            showToast(res.message || 'Đã xóa hợp đồng thành công.', 'success');
+            await Promise.all([loadCatalogPolicies(), prepareNewClaimForm()]);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi xóa hợp đồng bảo hiểm:', error.message);
+            showToast(error.message || 'Không thể xóa hợp đồng bảo hiểm.', 'error');
         }
     }
 
@@ -7914,12 +8127,21 @@
                     } else if (action === 'edit-policy') {
                         const polId = actionBtn.getAttribute('data-policy-id');
                         if (polId) openPolicyDialog(polId);
+                    } else if (action === 'delete-policy') {
+                        const polId = actionBtn.getAttribute('data-policy-id');
+                        if (polId) handleDeletePolicy(polId);
                     } else if (action === 'edit-provider') {
                         const provId = actionBtn.getAttribute('data-provider-id');
                         if (provId) openProviderDialog(provId);
+                    } else if (action === 'delete-provider') {
+                        const provId = actionBtn.getAttribute('data-provider-id');
+                        if (provId) handleDeleteProvider(provId);
                     } else if (action === 'edit-insurer') {
                         const insId = actionBtn.getAttribute('data-insurer-id');
                         if (insId) openInsurerDialog(insId);
+                    } else if (action === 'delete-insurer') {
+                        const insId = actionBtn.getAttribute('data-insurer-id');
+                        if (insId) handleDeleteInsurer(insId);
                     } else if (action === 'manage-account-permissions') {
                         const accId = actionBtn.getAttribute('data-account-id');
                         if (accId) openAccountDetailView(accId, { focusPermissions: true });
@@ -7943,6 +8165,22 @@
                 if (accountRow) {
                     const accId = accountRow.getAttribute('data-account-row-id');
                     if (accId) openAccountDetailView(accId);
+                    return;
+                }
+
+                // Nhấn trực tiếp vào dòng cơ sở y tế để xem chi tiết
+                const providerRow = e.target.closest('tr[data-provider-row-id]');
+                if (providerRow) {
+                    const provId = providerRow.getAttribute('data-provider-row-id');
+                    if (provId) openProviderDetailDialog(provId);
+                    return;
+                }
+
+                // Nhấn trực tiếp vào dòng đơn vị bảo hiểm để xem chi tiết
+                const insurerRow = e.target.closest('tr[data-insurer-row-id]');
+                if (insurerRow) {
+                    const insId = insurerRow.getAttribute('data-insurer-row-id');
+                    if (insId) openInsurerDetailDialog(insId);
                     return;
                 }
 
@@ -8243,14 +8481,19 @@
             });
             document.getElementById('claim-edit-form')?.addEventListener('submit', handleSaveEditClaim);
 
-            // Cơ sở y tế: Thêm / Import / Export
+            // Cơ sở y tế: Thêm / Sửa từ chi tiết / Import / Export
             document.getElementById('btn-open-create-provider')?.addEventListener('click', () => openProviderDialog(null));
+            document.getElementById('btn-edit-from-provider-detail')?.addEventListener('click', () => {
+                const provId = document.getElementById('prov-detail-id')?.value?.trim();
+                document.getElementById('provider-detail-dialog')?.close();
+                if (provId) openProviderDialog(provId);
+            });
             document.getElementById('btn-open-import-providers')?.addEventListener('click', () => openCatalogImportDialog('providers'));
             document.getElementById('btn-export-providers-xlsx')?.addEventListener('click', () => handleExportList('providers', 'xlsx'));
             document.getElementById('btn-export-providers-csv')?.addEventListener('click', () => handleExportList('providers', 'csv'));
             document.getElementById('provider-form')?.addEventListener('submit', handleSaveProvider);
 
-            // Đơn vị bảo hiểm: Lọc / Thêm / Import / Export
+            // Đơn vị bảo hiểm: Lọc / Thêm / Sửa từ chi tiết / Import / Export
             document.getElementById('btn-filter-insurers')?.addEventListener('click', () => renderInsurersTable());
             document.getElementById('filter-insurer-keyword')?.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
@@ -8259,6 +8502,11 @@
                 }
             });
             document.getElementById('btn-open-create-insurer')?.addEventListener('click', () => openInsurerDialog(null));
+            document.getElementById('btn-edit-from-insurer-detail')?.addEventListener('click', () => {
+                const insId = document.getElementById('ins-detail-id')?.value?.trim();
+                document.getElementById('insurer-detail-dialog')?.close();
+                if (insId) openInsurerDialog(insId);
+            });
             document.getElementById('btn-open-import-insurers')?.addEventListener('click', () => openCatalogImportDialog('insurers'));
             document.getElementById('btn-export-insurers-xlsx')?.addEventListener('click', () => handleExportList('insurers', 'xlsx'));
             document.getElementById('btn-export-insurers-csv')?.addEventListener('click', () => handleExportList('insurers', 'csv'));

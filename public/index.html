@@ -1345,7 +1345,7 @@
                                         <th>Điện thoại</th>
                                         <th>Bảo lãnh</th>
                                         <th>Trạng thái</th>
-                                        <th class="text-right">Thao tác</th>
+                                        <th class="col-action-compact" aria-label="Xóa"></th>
                                     </tr>
                                 </thead>
                                 <tbody id="catalog-providers-tbody">
@@ -1390,7 +1390,7 @@
                                         <th>Xác thực API</th>
                                         <th>Email hỗ trợ</th>
                                         <th>Trạng thái</th>
-                                        <th class="text-right">Thao tác</th>
+                                        <th class="col-action-compact" aria-label="Xóa"></th>
                                     </tr>
                                 </thead>
                                 <tbody id="catalog-insurers-tbody">
@@ -1439,7 +1439,7 @@
                                             <th scope="col">Đơn vị bảo hiểm</th>
                                             <th scope="col">Hiệu lực</th>
                                             <th scope="col">Trạng thái</th>
-                                            <th scope="col" class="text-right">Thao tác</th>
+                                            <th scope="col" class="col-action-compact" aria-label="Xóa"></th>
                                         </tr>
                                     </thead>
                                     <tbody id="catalog-policies-tbody">
@@ -2649,6 +2649,120 @@
                 <button type="submit" id="btn-save-insurer" class="btn btn-primary btn-sm">Lưu đơn vị bảo hiểm</button>
             </div>
         </form>
+    </dialog>
+
+    <!-- 4B. Hộp thoại Xem chi tiết Cơ sở y tế / Bệnh viện bảo lãnh -->
+    <dialog id="provider-detail-dialog" class="doc-preview-dialog modal-decision-dialog" closedby="any" aria-labelledby="provider-detail-dialog-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="provider-detail-dialog-title" class="doc-preview-title">Chi tiết cơ sở y tế</h2>
+                    <span id="prov-detail-status-badge" class="badge badge-active">-</span>
+                </div>
+                <p id="prov-detail-subtitle" class="doc-preview-meta">Thông tin cơ sở y tế và trạng thái mạng lưới bảo lãnh viện phí</p>
+            </div>
+            <div class="doc-preview-actions">
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng hộp thoại chi tiết cơ sở y tế">✕</button>
+                </form>
+            </div>
+        </header>
+        <div class="modal-decision-body">
+            <input type="hidden" id="prov-detail-id" />
+            <dl class="detail-dl">
+                <div class="detail-row">
+                    <dt>Mã cơ sở y tế:</dt>
+                    <dd><span id="prov-detail-code" class="code-pill">-</span></dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Tên cơ sở y tế:</dt>
+                    <dd><strong id="prov-detail-name">-</strong></dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Loại hình:</dt>
+                    <dd id="prov-detail-type">-</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Địa chỉ:</dt>
+                    <dd id="prov-detail-address">-</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Số điện thoại:</dt>
+                    <dd id="prov-detail-phone">-</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Bảo lãnh viện phí:</dt>
+                    <dd id="prov-detail-cashless">-</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Trạng thái:</dt>
+                    <dd id="prov-detail-status">-</dd>
+                </div>
+            </dl>
+            <div class="modal-decision-footer">
+                <button type="button" class="btn btn-outline btn-sm" data-close-dialog="provider-detail-dialog">Đóng</button>
+                <button type="button" id="btn-edit-from-provider-detail" class="btn btn-primary btn-sm catalog-manage-only">✎ Chỉnh sửa</button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- 4C. Hộp thoại Xem chi tiết Đơn vị bảo hiểm đối tác -->
+    <dialog id="insurer-detail-dialog" class="doc-preview-dialog modal-decision-dialog" closedby="any" aria-labelledby="insurer-detail-dialog-title">
+        <header class="doc-preview-header">
+            <div class="doc-preview-heading">
+                <div class="doc-preview-title-row">
+                    <h2 id="insurer-detail-dialog-title" class="doc-preview-title">Chi tiết đơn vị bảo hiểm</h2>
+                    <span id="ins-detail-status-badge" class="badge badge-active">-</span>
+                </div>
+                <p id="ins-detail-subtitle" class="doc-preview-meta">Thông tin đối tác bảo hiểm và cấu hình liên thông API</p>
+            </div>
+            <div class="doc-preview-actions">
+                <form method="dialog">
+                    <button type="submit" value="close" class="doc-preview-close-btn" aria-label="Đóng hộp thoại chi tiết đơn vị bảo hiểm">✕</button>
+                </form>
+            </div>
+        </header>
+        <div class="modal-decision-body">
+            <input type="hidden" id="ins-detail-id" />
+            <dl class="detail-dl">
+                <div class="detail-row">
+                    <dt>Mã nội bộ:</dt>
+                    <dd><span id="ins-detail-internal-id" class="code-pill">-</span></dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Mã đối tác:</dt>
+                    <dd><span id="ins-detail-code" class="code-pill">-</span></dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Tên doanh nghiệp:</dt>
+                    <dd><strong id="ins-detail-name">-</strong></dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Cơ chế xác thực API:</dt>
+                    <dd id="ins-detail-auth-type">-</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Phiên bản API:</dt>
+                    <dd id="ins-detail-api-version">-</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>API Base URL:</dt>
+                    <dd id="ins-detail-api-url">-</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Email hỗ trợ:</dt>
+                    <dd id="ins-detail-email">-</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Trạng thái:</dt>
+                    <dd id="ins-detail-status">-</dd>
+                </div>
+            </dl>
+            <div class="modal-decision-footer">
+                <button type="button" class="btn btn-outline btn-sm" data-close-dialog="insurer-detail-dialog">Đóng</button>
+                <button type="button" id="btn-edit-from-insurer-detail" class="btn btn-primary btn-sm catalog-manage-only">✎ Chỉnh sửa</button>
+            </div>
+        </div>
     </dialog>
 
     <!-- 5. Hộp thoại Dùng chung cho Import Excel (.xlsx) / CSV (.csv) -->

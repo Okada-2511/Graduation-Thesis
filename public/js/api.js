@@ -1702,6 +1702,24 @@
         },
 
         /**
+         * Xóa một cơ sở y tế / bệnh viện bảo lãnh (DELETE /api/catalogs/providers/:id)
+         */
+        async deleteProvider(providerId) {
+            try {
+                const res = await this.request(`/api/catalogs/providers/${encodeURIComponent(providerId)}`, {
+                    method: 'DELETE'
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã xóa cơ sở y tế thành công.',
+                    data: normalizeRecord(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
          * Import danh sách cơ sở y tế từ tệp Excel/CSV (POST /api/catalogs/providers/import)
          */
         async importProviders(file) {
@@ -1789,6 +1807,24 @@
         },
 
         /**
+         * Xóa một đơn vị bảo hiểm đối tác (DELETE /api/catalogs/insurers/:id)
+         */
+        async deleteInsurer(insurerId) {
+            try {
+                const res = await this.request(`/api/catalogs/insurers/${encodeURIComponent(insurerId)}`, {
+                    method: 'DELETE'
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã xóa đơn vị bảo hiểm thành công.',
+                    data: normalizeRecord(res.data)
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
          * Import danh sách đơn vị bảo hiểm từ tệp Excel/CSV (POST /api/catalogs/insurers/import)
          */
         async importInsurers(file) {
@@ -1866,6 +1902,24 @@
                 return {
                     success: true,
                     message: res.message || 'Đã cập nhật hợp đồng thành công.',
+                    data: res.data || null
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Xóa một hợp đồng bảo hiểm (DELETE /api/catalogs/policies/:id)
+         */
+        async deletePolicy(policyId) {
+            try {
+                const res = await this.request(`/api/catalogs/policies/${encodeURIComponent(policyId)}`, {
+                    method: 'DELETE'
+                });
+                return {
+                    success: true,
+                    message: res.message || 'Đã xóa hợp đồng thành công.',
                     data: res.data || null
                 };
             } catch (error) {

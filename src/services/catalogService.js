@@ -399,6 +399,61 @@ async function updateProvider(providerId, payload = {}) {
 }
 
 /**
+ * Xóa một Cơ sở y tế / Bệnh viện bảo lãnh nếu chưa có hồ sơ y tế tham chiếu
+ * @param {string} providerId Mã cơ sở y tế (MaCSYT)
+ * @returns {Promise<Object>} Thông tin cơ sở y tế đã xóa
+ */
+async function deleteProvider(providerId) {
+    let client = null;
+    try {
+        const cleanId = String(providerId || '').trim();
+        if (!cleanId) {
+            throw createHttpError('Thiếu mã cơ sở y tế cần xóa.', 400);
+        }
+
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        const existRes = await client.query(`SELECT * FROM CoSoYTe WHERE MaCSYT = $1 FOR UPDATE;`, [cleanId]);
+        if (existRes.rowCount === 0) {
+            throw createHttpError(`Không tìm thấy cơ sở y tế với mã ${cleanId}.`, 404);
+        }
+        const target = normalizeProviderRow(existRes.rows[0]);
+
+        const refRes = await client.query(`SELECT COUNT(*)::int AS cnt FROM HoSoYTe WHERE MaCSYT = $1;`, [cleanId]);
+        const refCount = Number(refRes.rows[0]?.cnt || 0);
+        if (refCount > 0) {
+            throw createHttpError(
+                `Không thể xóa cơ sở y tế "${target.ProviderName}" vì đang được gắn với ${refCount} hồ sơ y tế / yêu cầu bồi thường. Bạn có thể chuyển trạng thái sang Ngừng hợp tác (INACTIVE).`,
+                409
+            );
+        }
+
+        const delRes = await client.query(`DELETE FROM CoSoYTe WHERE MaCSYT = $1 RETURNING *;`, [cleanId]);
+        await client.query('COMMIT');
+        return normalizeProviderRow(delRes.rows[0]);
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi ROLLBACK deleteProvider:', rbErr.message);
+            }
+        }
+        if (error.code === '23503') {
+            throw createHttpError(
+                'Không thể xóa cơ sở y tế vì đang có dữ liệu liên kết trong hệ thống. Vui lòng chuyển trạng thái sang INACTIVE thay thế.',
+                409
+            );
+        }
+        console.error('Lỗi trong deleteProvider:', error.message);
+        throw error;
+    } finally {
+        if (client) client.release();
+    }
+}
+
+/**
  * Import hàng loạt Cơ sở y tế / Bệnh viện bảo lãnh từ tệp Excel (.xlsx) hoặc CSV (.csv)
  * Sử dụng SAVEPOINT cho từng dòng để cô lập lỗi và Upsert an toàn.
  * @param {Buffer} buffer Dữ liệu nhị phân tệp
@@ -789,6 +844,82 @@ async function updateInsurer(insurerId, payload = {}) {
     } catch (error) {
         console.error('Lỗi trong updateInsurer:', error.message);
         throw error;
+    }
+}
+
+/**
+ * Xóa một Đơn vị bảo hiểm đối tác nếu chưa có hợp đồng, hồ sơ hoặc lịch sử liên thông tham chiếu
+ * @param {string} insurerId Mã đơn vị bảo hiểm (MaNBH)
+ * @returns {Promise<Object>} Thông tin đơn vị bảo hiểm đã xóa
+ */
+async function deleteInsurer(insurerId) {
+    let client = null;
+    try {
+        const cleanId = String(insurerId || '').trim();
+        if (!cleanId) {
+            throw createHttpError('Thiếu mã đơn vị bảo hiểm cần xóa.', 400);
+        }
+
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        const existRes = await client.query(
+            `SELECT MaNBH, KyHieuNBH, TenNBH, DuongDanAPI, PhienBanAPI, LoaiXacThuc, EmailLienHe, TrangThaiNBH
+             FROM NhaBaoHiem WHERE MaNBH = $1 FOR UPDATE;`,
+            [cleanId]
+        );
+        if (existRes.rowCount === 0) {
+            throw createHttpError(`Không tìm thấy đơn vị bảo hiểm với mã ${cleanId}.`, 404);
+        }
+        const target = normalizeInsurerRow(existRes.rows[0]);
+
+        const refRes = await client.query(
+            `SELECT
+                (SELECT COUNT(*)::int FROM HopDongBaoHiem WHERE MaNBH = $1) AS policy_count,
+                (SELECT COUNT(*)::int FROM YeuCauBoiThuong WHERE MaNBH = $1) AS claim_count,
+                (SELECT COUNT(*)::int FROM LuotGuiBoiThuong WHERE MaNBH = $1) AS submission_count,
+                (SELECT COUNT(*)::int FROM NhatKyTichHop WHERE MaNBH = $1) AS log_count;`,
+            [cleanId]
+        );
+        const refs = refRes.rows[0] || {};
+        const parts = [];
+        if (Number(refs.policy_count || 0) > 0) parts.push(`${refs.policy_count} hợp đồng`);
+        if (Number(refs.claim_count || 0) > 0) parts.push(`${refs.claim_count} hồ sơ bồi thường`);
+        if (Number(refs.submission_count || 0) > 0) parts.push(`${refs.submission_count} lượt gửi API`);
+        if (Number(refs.log_count || 0) > 0) parts.push(`${refs.log_count} nhật ký tích hợp`);
+
+        if (parts.length > 0) {
+            throw createHttpError(
+                `Không thể xóa đơn vị bảo hiểm "${target.InsurerName}" vì đang liên kết với ${parts.join(', ')}. Bạn có thể chuyển trạng thái sang Tạm ngưng (INACTIVE).`,
+                409
+            );
+        }
+
+        const delRes = await client.query(
+            `DELETE FROM NhaBaoHiem WHERE MaNBH = $1
+             RETURNING MaNBH, KyHieuNBH, TenNBH, DuongDanAPI, PhienBanAPI, LoaiXacThuc, EmailLienHe, TrangThaiNBH;`,
+            [cleanId]
+        );
+        await client.query('COMMIT');
+        return normalizeInsurerRow(delRes.rows[0]);
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi ROLLBACK deleteInsurer:', rbErr.message);
+            }
+        }
+        if (error.code === '23503') {
+            throw createHttpError(
+                'Không thể xóa đơn vị bảo hiểm vì đang có dữ liệu liên kết trong hệ thống. Vui lòng chuyển trạng thái sang INACTIVE thay thế.',
+                409
+            );
+        }
+        console.error('Lỗi trong deleteInsurer:', error.message);
+        throw error;
+    } finally {
+        if (client) client.release();
     }
 }
 
@@ -1416,6 +1547,72 @@ async function updatePolicy(policyId, payload = {}) {
 }
 
 /**
+ * Xóa một Hợp đồng bảo hiểm nếu chưa phát sinh hồ sơ bồi thường liên kết
+ * (Không xóa bản ghi khách hàng trong bảng KhachHang để bảo toàn dữ liệu tham chiếu)
+ * @param {string} policyId Mã hợp đồng bảo hiểm (MaHDBH)
+ * @returns {Promise<Object>} Thông tin hợp đồng đã xóa
+ */
+async function deletePolicy(policyId) {
+    let client = null;
+    try {
+        const cleanId = String(policyId || '').trim();
+        if (!cleanId) {
+            throw createHttpError('Thiếu mã hợp đồng bảo hiểm cần xóa.', 400);
+        }
+
+        client = await db.getClient();
+        await client.query('BEGIN');
+
+        const existRes = await client.query(
+            `SELECT MaHDBH, SoHopDong, SoHopDongNBH, TrangThaiHDBH
+             FROM HopDongBaoHiem WHERE MaHDBH = $1 FOR UPDATE;`,
+            [cleanId]
+        );
+        if (existRes.rowCount === 0) {
+            throw createHttpError(`Không tìm thấy hợp đồng bảo hiểm với mã ${cleanId}.`, 404);
+        }
+        const target = existRes.rows[0];
+        const policyNumber = target.sohopdong || cleanId;
+
+        const refRes = await client.query(`SELECT COUNT(*)::int AS cnt FROM YeuCauBoiThuong WHERE MaHDBH = $1;`, [cleanId]);
+        const claimCount = Number(refRes.rows[0]?.cnt || 0);
+        if (claimCount > 0) {
+            throw createHttpError(
+                `Không thể xóa hợp đồng "${policyNumber}" vì đang có ${claimCount} hồ sơ bồi thường liên kết. Bạn có thể chuyển trạng thái sang Đã hủy (CANCELLED) hoặc Hết hạn (EXPIRED).`,
+                409
+            );
+        }
+
+        await client.query(`DELETE FROM HopDongBaoHiem WHERE MaHDBH = $1;`, [cleanId]);
+        await client.query('COMMIT');
+        return {
+            PolicyID: String(target.mahdbh || cleanId).trim(),
+            PolicyNumber: policyNumber,
+            InsurerPolicyNumber: target.sohopdongnbh || '',
+            PolicyStatus: target.trangthaihdbh || ''
+        };
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rbErr) {
+                console.error('Lỗi ROLLBACK deletePolicy:', rbErr.message);
+            }
+        }
+        if (error.code === '23503') {
+            throw createHttpError(
+                'Không thể xóa hợp đồng vì đang có hồ sơ bồi thường liên kết. Vui lòng chuyển trạng thái hợp đồng thay thế.',
+                409
+            );
+        }
+        console.error('Lỗi trong deletePolicy:', error.message);
+        throw error;
+    } finally {
+        if (client) client.release();
+    }
+}
+
+/**
  * Import hàng loạt Hợp đồng bảo hiểm (kèm tự động Upsert Khách hàng theo CCCD và ánh xạ Mã DNBH)
  * @param {Buffer} buffer Dữ liệu nhị phân tệp .xlsx / .csv
  * @param {string} originalName Tên tệp gốc
@@ -1717,12 +1914,14 @@ module.exports = {
     listProviders,
     createProvider,
     updateProvider,
+    deleteProvider,
     importProvidersFromBuffer,
     exportProviders,
     generateProviderTemplate,
     listInsurers,
     createInsurer,
     updateInsurer,
+    deleteInsurer,
     importInsurersFromBuffer,
     exportInsurers,
     generateInsurerTemplate,
@@ -1730,6 +1929,7 @@ module.exports = {
     getPolicyById,
     createPolicy,
     updatePolicy,
+    deletePolicy,
     importPoliciesFromBuffer,
     exportPolicies,
     generatePolicyTemplate
