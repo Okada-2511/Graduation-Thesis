@@ -4119,6 +4119,255 @@ p,
     text-align: center;
 }
 
+/* Reset mặc định cho fieldset/legend ngữ nghĩa trong biểu mẫu Nộp hồ sơ mới */
+fieldset.form-section {
+    min-inline-size: 0;
+}
+
+fieldset.form-section > legend.form-section-title {
+    float: left;
+    inline-size: 100%;
+    padding: 0;
+}
+
+fieldset.form-section > legend.form-section-title + * {
+    clear: both;
+}
+
+/* Phản hồi lỗi sau tương tác theo chuẩn Modern Web Guidance (:user-invalid) */
+#new-claim-form :is(.form-input, .form-select, .form-textarea):user-invalid {
+    border-color: var(--danger-text);
+}
+
+/* Khung tóm tắt gọn thông tin khách hàng / hợp đồng sau khi chọn */
+.policy-summary-card {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.875rem;
+    margin-block-start: 0.875rem;
+    padding-block: 0.75rem;
+    padding-inline: 0.95rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-card);
+}
+
+.policy-summary-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-inline-size: 0;
+}
+
+.policy-summary-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.policy-summary-value {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-main);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.policy-summary-mono {
+    font-family: var(--font-mono);
+    color: var(--brand-primary);
+}
+
+/* Thanh chip gợi ý nhanh mã ICD-10 theo nội dung chẩn đoán */
+.icd10-suggestions-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-block-start: 0.65rem;
+}
+
+.icd10-suggestions-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-inline-end: 0.15rem;
+}
+
+.icd10-suggestions-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.icd10-suggestion-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding-block: 0.3rem;
+    padding-inline: 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-card);
+    color: var(--text-main);
+    font-family: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.icd10-suggestion-chip:hover {
+    border-color: var(--brand-primary);
+    background-color: var(--brand-primary-light);
+}
+
+.icd10-suggestion-chip.is-selected {
+    border-color: var(--brand-primary);
+    background-color: var(--brand-primary-light);
+    color: var(--brand-primary);
+    font-weight: 600;
+}
+
+.icd10-suggestion-chip:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+}
+
+.icd10-chip-code {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: var(--brand-primary);
+}
+
+.icd10-chip-name {
+    max-inline-size: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Danh sách nhiều dòng chứng từ đính kèm */
+.document-rows-container {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.document-upload-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) auto;
+    gap: 0.875rem;
+    align-items: end;
+    padding-block: 0.75rem;
+    padding-inline: 0.85rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-card);
+}
+
+.document-upload-row-action {
+    display: flex;
+    align-items: center;
+    padding-block-end: 0.15rem;
+}
+
+@media (max-width: 768px) {
+    .policy-summary-card,
+    .document-upload-row,
+    .inbound-summary-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .document-upload-row-action {
+        justify-content: flex-end;
+    }
+}
+
+/* Khối tóm tắt quyết định thẩm định cố định từ DNBH trả về (Read-only Inbound) */
+.inbound-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.875rem;
+    margin: 0;
+    padding-block: 0.75rem;
+    padding-inline: 0.95rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-subtle);
+}
+
+.inbound-summary-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-inline-size: 0;
+}
+
+.inbound-summary-item dt {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.inbound-summary-item dd {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--text-main);
+}
+
+/* Ô nhập tên chứng từ tùy chỉnh khi chọn Chứng từ khác (trải đủ chiều ngang dòng) */
+.new-claim-doc-custom-wrap {
+    grid-column: 1 / -1;
+}
+
+/* Danh sách yêu cầu bổ sung & Lịch sử các lần DNBH trả kết quả trong hộp thoại */
+.inbound-inforequest-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.84rem;
+    color: var(--text-main);
+}
+
+.inbound-history-section {
+    margin-block-start: 0.85rem;
+    padding-block-start: 0.75rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.inbound-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.inbound-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-block-start: 0.65rem;
+}
+
+.inbound-history-card {
+    padding-block: 0.6rem;
+    padding-inline: 0.8rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-subtle);
+    font-size: 0.82rem;
+}
+
+.inbound-history-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-block-end: 0.3rem;
+}
+
 /* ==========================================================================
    12. HỖ TRỢ TRUY CẬP NÂNG CAO (FORCED COLORS & REDUCED MOTION)
    ========================================================================== */

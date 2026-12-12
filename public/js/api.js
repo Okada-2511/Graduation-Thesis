@@ -1034,18 +1034,33 @@
         },
 
         /**
-         * Tạo mới hồ sơ bồi thường (/api/portal/claims)
+         * Tạo mới hồ sơ bồi thường (/api/portal/claims) kèm một hoặc nhiều tệp chứng từ
          * @param {Object} payload Dữ liệu biểu mẫu nộp hồ sơ mới
+         * @param {Array<{ file: File, documentType?: string }>|File} documentsOrFile Danh sách chứng từ hoặc 1 tệp đơn
+         * @param {string} [documentType='FINANCIAL_INVOICE'] Loại chứng từ dự phòng
          * @returns {Promise<Object>}
          */
-        async createClaim(payload, file, documentType = 'FINANCIAL_INVOICE') {
+        async createClaim(payload, documentsOrFile, documentType = 'FINANCIAL_INVOICE') {
             try {
                 const formData = new FormData();
                 formData.append('payload', JSON.stringify(payload || {}));
-                if (file) {
-                    formData.append('file', file);
+
+                if (Array.isArray(documentsOrFile)) {
+                    const docTypes = [];
+                    documentsOrFile.forEach((entry) => {
+                        if (entry && entry.file) {
+                            formData.append('files', entry.file);
+                            docTypes.push(entry.documentType || documentType || 'FINANCIAL_INVOICE');
+                        }
+                    });
+                    formData.append('documentTypes', JSON.stringify(docTypes));
+                    formData.append('documentType', docTypes[0] || documentType || 'FINANCIAL_INVOICE');
+                } else if (documentsOrFile) {
+                    formData.append('files', documentsOrFile);
+                    formData.append('documentTypes', JSON.stringify([documentType || 'FINANCIAL_INVOICE']));
+                    formData.append('documentType', documentType || 'FINANCIAL_INVOICE');
                 }
-                formData.append('documentType', documentType || 'FINANCIAL_INVOICE');
+
                 formData.append('source', 'customer');
 
                 const res = await this.request('/api/portal/claims', {
@@ -1178,6 +1193,25 @@
                 return {
                     success: true,
                     message: res.message || 'Đã chuyển hồ sơ sang Doanh nghiệp bảo hiểm.',
+                    data: res.data || res
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Lấy dữ liệu kết quả thẩm định từ DNBH trả về (GET /api/portal/claims/:id/insurer-inbound)
+         * @param {string} claimId Mã hồ sơ
+         * @returns {Promise<Object>}
+         */
+        async getInsurerInboundFeedback(claimId) {
+            try {
+                const res = await this.request(`/api/portal/claims/${encodeURIComponent(claimId)}/insurer-inbound`, {
+                    method: 'GET'
+                });
+                return {
+                    success: true,
                     data: res.data || res
                 };
             } catch (error) {
@@ -1505,6 +1539,31 @@
             try {
                 const res = await this.request('/api/catalogs/insurers', { method: 'GET' });
                 const list = Array.isArray(res.data) ? res.data.map(normalizeRecord) : [];
+                return {
+                    success: true,
+                    total: list.length,
+                    data: list
+                };
+            } catch (error) {
+                throw error;
+            }
+        },
+
+        /**
+         * Tự động gợi ý danh sách mã bệnh ICD-10 khớp nhất từ nội dung chẩn đoán (/api/catalogs/icd10/suggest)
+         * @param {string} diagnosis Nội dung chẩn đoán tự do
+         * @param {number} [limit=5] Số lượng gợi ý tối đa
+         * @returns {Promise<Object>}
+         */
+        async suggestIcd10(diagnosis = '', limit = 5) {
+            try {
+                const params = new URLSearchParams();
+                if (diagnosis) params.set('diagnosis', diagnosis);
+                if (limit) params.set('limit', String(limit));
+                const qs = params.toString() ? `?${params.toString()}` : '';
+
+                const res = await this.request(`/api/catalogs/icd10/suggest${qs}`, { method: 'GET' });
+                const list = Array.isArray(res.data) ? res.data : [];
                 return {
                     success: true,
                     total: list.length,

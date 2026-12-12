@@ -217,57 +217,88 @@ router.get('/claims/:id', optionalAuthenticate, authorizePermission('CLAIMS_INTA
 
 /**
  * POST /api/portal/claims
- * Tạo mới hồ sơ bồi thường trong PostgreSQL (bắt buộc kèm tối thiểu 1 tệp chứng từ trong cùng giao dịch)
+ * Tạo mới hồ sơ bồi thường trong PostgreSQL (bắt buộc kèm tối thiểu 1 tệp chứng từ, hỗ trợ tối đa 10 tệp trong cùng giao dịch)
  */
-router.post('/claims', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'CREATE'), uploadInitialClaimDoc.single('file'), async (req, res, next) => {
-    try {
-        if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
-            return res.status(400).json({
-                success: false,
-                error: {
-                    message: 'Vui lòng đính kèm tối thiểu 1 tệp chứng từ khi nộp hồ sơ mới.',
-                    statusCode: 400
-                }
-            });
-        }
+router.post(
+    '/claims',
+    optionalAuthenticate,
+    authorizePermission('CLAIMS_INTAKE', 'CREATE'),
+    uploadInitialClaimDoc.fields([
+        { name: 'files', maxCount: 10 },
+        { name: 'file', maxCount: 1 }
+    ]),
+    async (req, res, next) => {
+        try {
+            const multiFiles = Array.isArray(req.files?.files) ? req.files.files : [];
+            const singleFiles = Array.isArray(req.files?.file) ? req.files.file : [];
+            const rawFiles = [...multiFiles, ...singleFiles].filter((f) => f && f.buffer && f.buffer.length > 0);
 
-        let payload = { ...(req.body || {}) };
-        if (typeof payload.payload === 'string') {
-            try {
-                const parsed = JSON.parse(payload.payload);
-                payload = { ...payload, ...parsed };
-            } catch {
+            if (rawFiles.length === 0) {
                 return res.status(400).json({
                     success: false,
-                    error: { message: 'Dữ liệu hồ sơ (payload JSON) không hợp lệ.', statusCode: 400 }
+                    error: {
+                        message: 'Vui lòng đính kèm tối thiểu 1 tệp chứng từ khi nộp hồ sơ mới.',
+                        statusCode: 400
+                    }
                 });
             }
+
+            let payload = { ...(req.body || {}) };
+            if (typeof payload.payload === 'string') {
+                try {
+                    const parsed = JSON.parse(payload.payload);
+                    payload = { ...payload, ...parsed };
+                } catch {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: 'Dữ liệu hồ sơ (payload JSON) không hợp lệ.', statusCode: 400 }
+                    });
+                }
+            }
+            if (!payload.createdBy && !payload.CreatedBy && req.user?.EmployeeID) {
+                payload.createdBy = req.user.EmployeeID;
+            }
+
+            // Phân giải danh sách loại chứng từ tương ứng từng tệp (ưu tiên mảng JSON documentTypes)
+            let parsedDocTypes = [];
+            if (req.body && req.body.documentTypes !== undefined) {
+                if (Array.isArray(req.body.documentTypes)) {
+                    parsedDocTypes = req.body.documentTypes;
+                } else if (typeof req.body.documentTypes === 'string') {
+                    try {
+                        const arr = JSON.parse(req.body.documentTypes);
+                        parsedDocTypes = Array.isArray(arr) ? arr : [req.body.documentTypes];
+                    } catch {
+                        parsedDocTypes = [req.body.documentTypes];
+                    }
+                }
+            }
+
+            const fallbackDocType = (req.body && req.body.documentType) || payload.documentType || 'FINANCIAL_INVOICE';
+            const docSource = (req.body && req.body.source) || 'customer';
+
+            const uploadedFiles = rawFiles.map((fileItem, index) => ({
+                buffer: fileItem.buffer,
+                originalname: fileItem.originalname,
+                mimetype: fileItem.mimetype,
+                size: fileItem.size,
+                documentType: parsedDocTypes[index] || fallbackDocType,
+                source: docSource
+            }));
+
+            const createdClaim = await portalService.createClaim(payload, uploadedFiles);
+
+            return res.status(201).json({
+                success: true,
+                message: `Khởi tạo hồ sơ bồi thường ${createdClaim.ClaimNumber} thành công (${uploadedFiles.length} chứng từ).`,
+                data: createdClaim
+            });
+        } catch (error) {
+            console.error('Lỗi tại endpoint POST /api/portal/claims:', error.message);
+            next(error);
         }
-        if (!payload.createdBy && !payload.CreatedBy && req.user?.EmployeeID) {
-            payload.createdBy = req.user.EmployeeID;
-        }
-
-        const uploadedFile = {
-            buffer: req.file.buffer,
-            originalname: req.file.originalname,
-            mimetype: req.file.mimetype,
-            size: req.file.size,
-            documentType: (req.body && req.body.documentType) || payload.documentType || 'FINANCIAL_INVOICE',
-            source: (req.body && req.body.source) || 'customer'
-        };
-
-        const createdClaim = await portalService.createClaim(payload, uploadedFile);
-
-        return res.status(201).json({
-            success: true,
-            message: `Khởi tạo hồ sơ bồi thường ${createdClaim.ClaimNumber} thành công.`,
-            data: createdClaim
-        });
-    } catch (error) {
-        console.error('Lỗi tại endpoint POST /api/portal/claims:', error.message);
-        next(error);
     }
-});
+);
 
 /**
  * Hàm xử lý chỉnh sửa hồ sơ bồi thường (PUT / PATCH)
@@ -354,6 +385,31 @@ router.post('/claims/:id/submit-insurer', optionalAuthenticate, authorizePermiss
         console.error('Lỗi tại endpoint POST /api/portal/claims/:id/submit-insurer:', error.message);
         if (error.statusCode === 404) {
             return res.status(404).json({
+                success: false,
+                error: { message: error.message }
+            });
+        }
+        next(error);
+    }
+});
+
+/**
+ * GET /api/portal/claims/:id/insurer-inbound
+ * Lấy dữ liệu kết quả thẩm định từ DNBH trả về (Inbound Read-only) để chuyên viên đối chiếu và xác nhận
+ */
+router.get('/claims/:id/insurer-inbound', optionalAuthenticate, authorizePermission('CLAIMS_INTAKE', 'VIEW'), async (req, res, next) => {
+    try {
+        const claimId = req.params.id;
+        const inboundData = await portalService.getInsurerInboundFeedback(claimId);
+
+        return res.json({
+            success: true,
+            data: inboundData
+        });
+    } catch (error) {
+        console.error('Lỗi tại endpoint GET /api/portal/claims/:id/insurer-inbound:', error.message);
+        if (error.statusCode === 400 || error.statusCode === 404) {
+            return res.status(error.statusCode).json({
                 success: false,
                 error: { message: error.message }
             });

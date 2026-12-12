@@ -457,6 +457,26 @@ router.get('/policies/:id', optionalAuthenticate, authorizePermission('CATALOGS'
 // ============================================================================
 
 /**
+ * GET /api/catalogs/icd10/suggest
+ * Tự động gợi ý mã bệnh ICD-10 phù hợp nhất từ nội dung chẩn đoán tự do
+ */
+router.get('/icd10/suggest', optionalAuthenticate, async (req, res, next) => {
+    try {
+        const diagnosis = req.query?.diagnosis || req.query?.keyword || '';
+        const limit = req.query?.limit || 5;
+        const items = icd10Catalog.suggestIcd10FromDiagnosis(diagnosis, limit);
+
+        res.json({
+            success: true,
+            total: items.length,
+            data: items
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
  * GET /api/catalogs/icd10
  * Tra cứu danh mục mã bệnh ICD-10 quy định sẵn theo mã hoặc tên bệnh tiếng Việt
  */

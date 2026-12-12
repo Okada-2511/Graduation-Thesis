@@ -556,7 +556,7 @@
                         <!-- Hộp cảnh báo Yêu cầu bổ sung chứng từ đang mở từ DNBH (InfoRequest) -->
                         <div id="detail-open-inforequest-banner" class="info-request-alert-banner hidden" role="alert">
                             <div class="info-request-alert-title">
-                                <span>⚠️ Doanh nghiệp bảo hiểm đang yêu cầu bổ sung thông tin / chứng từ</span>
+                                <span>Doanh nghiệp bảo hiểm đang yêu cầu bổ sung thông tin / chứng từ</span>
                             </div>
                             <div id="detail-open-inforequest-body" class="info-request-alert-body"></div>
                         </div>
@@ -571,13 +571,12 @@
                                     </h3>
                                 </div>
                             </div>
-                            <div class="table-responsive">
+                            <div class="table-responsive" tabindex="0" role="region" aria-label="Bảng kê các khoản mục chi phí liên quan">
                                 <table class="data-table" id="detail-expenses-table">
                                     <thead>
                                         <tr>
-                                            <th style="width: 8%;">Mã KM</th>
-                                            <th style="width: 24%;">Khoản mục chi phí</th>
-                                            <th style="width: 14%;">Mã quyền lợi</th>
+                                            <th style="width: 26%;">Khoản mục chi phí</th>
+                                            <th style="width: 16%;">Quyền lợi</th>
                                             <th style="width: 12%;" class="text-right">Tiền yêu cầu</th>
                                             <th style="width: 12%;" class="text-right">Tiền hợp lệ</th>
                                             <th style="width: 12%;" class="text-right">Từ chối</th>
@@ -587,12 +586,12 @@
                                     </thead>
                                     <tbody id="detail-expenses-tbody">
                                         <tr>
-                                            <td colspan="8" class="text-center text-muted">Không có dữ liệu khoản mục chi phí.</td>
+                                            <td colspan="7" class="text-center text-muted">Không có dữ liệu khoản mục chi phí.</td>
                                         </tr>
                                     </tbody>
                                     <tfoot>
                                         <tr class="expense-summary-foot">
-                                            <td colspan="3" class="text-right"><strong>Tổng cộng các khoản mục:</strong></td>
+                                            <td colspan="2" class="text-right"><strong>Tổng cộng các khoản mục:</strong></td>
                                             <td class="text-right"><strong id="detail-expenses-total" class="highlight-amount">0 ₫</strong></td>
                                             <td class="text-right"><strong id="detail-expenses-eligible-total" class="text-teal">0 ₫</strong></td>
                                             <td class="text-right"><strong id="detail-expenses-rejected-total" class="text-danger">0 ₫</strong></td>
@@ -714,21 +713,20 @@
                                 </div>
                             </div>
 
-                            <div class="table-responsive">
+                            <div class="table-responsive" tabindex="0" role="region" aria-label="Bảng chứng từ và tài liệu đính kèm">
                                 <table class="data-table">
                                     <thead>
                                         <tr>
                                             <th>Loại chứng từ</th>
                                             <th>Tệp đính kèm &amp; Nguồn</th>
                                             <th>Dung lượng</th>
-                                            <th>Mã băm SHA-256</th>
                                             <th>Trạng thái</th>
                                             <th class="text-right">Thao tác</th>
                                         </tr>
                                     </thead>
                                     <tbody id="detail-documents-tbody">
                                         <tr>
-                                            <td colspan="6" class="text-center text-muted">Chưa có chứng từ đính kèm.</td>
+                                            <td colspan="5" class="text-center text-muted">Chưa có chứng từ đính kèm.</td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -767,6 +765,12 @@
                                                 + Tải lên
                                             </button>
                                         </div>
+                                    </div>
+                                    <div id="upload-doc-custom-name-wrap" class="mt-8 hidden">
+                                        <label for="upload-doc-custom-name" class="form-label">Tên chứng từ khác <span class="required" aria-hidden="true">*</span></label>
+                                        <input type="text" id="upload-doc-custom-name" name="customDocumentName"
+                                            class="form-input form-input-sm" maxlength="50"
+                                            placeholder="VD: Bảng kê chi tiết thuốc, Bản sao Giấy chứng sinh, Sổ khám thai..." />
                                     </div>
                                 </form>
                             </div>
@@ -811,43 +815,65 @@
                 <section id="tab-new-claim" class="tab-pane" aria-labelledby="nav-tab-new-claim">
                     <div class="panel-card">
                         <div class="panel-header">
-                            <h2 class="panel-title">Nộp hồ sơ bồi thường mới</h2>
+                            <h2 class="panel-title" id="new-claim-panel-title">Nộp hồ sơ bồi thường mới</h2>
                         </div>
 
-                        <form id="new-claim-form" class="portal-form" novalidate>
-                            <div class="form-section">
-                                <h3 class="form-section-title">Thông tin chung</h3>
-                                <div class="form-grid-3">
-                                    <div class="form-field">
-                                        <label for="claim-policy-search" class="form-label">Hợp đồng <span
-                                                class="required">*</span></label>
-                                        <div class="searchable-select" id="claim-policy-combobox" data-field="policy">
-                                            <input type="hidden" id="claim-policy-id" name="policyId" required />
-                                            <div class="searchable-select-control">
-                                                <span class="searchable-select-icon" aria-hidden="true">
-                                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                                        <circle cx="11" cy="11" r="8" />
-                                                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                                                    </svg>
-                                                </span>
-                                                <input type="text" id="claim-policy-search"
-                                                    class="form-input searchable-select-input"
-                                                    placeholder="Tìm theo số HĐ, tên khách hàng, CCCD..."
-                                                    autocomplete="off" spellcheck="false" role="combobox"
-                                                    aria-autocomplete="list" aria-expanded="false"
-                                                    aria-controls="claim-policy-dropdown" />
-                                                <button type="button" id="claim-policy-clear"
-                                                    class="searchable-select-clear hidden" title="Xóa hợp đồng đã chọn"
-                                                    aria-label="Xóa hợp đồng đã chọn">&times;</button>
-                                            </div>
-                                            <div id="claim-policy-dropdown" class="searchable-select-dropdown hidden"
-                                                role="listbox" aria-label="Kết quả tìm kiếm hợp đồng"></div>
+                        <form id="new-claim-form" class="portal-form" aria-labelledby="new-claim-panel-title" novalidate>
+                            <fieldset class="form-section">
+                                <legend class="form-section-title">Thông tin chung</legend>
+                                <div class="form-field">
+                                    <label for="claim-policy-search" class="form-label">Tìm khách hàng / Hợp đồng <span
+                                            class="required" aria-hidden="true">*</span></label>
+                                    <div class="searchable-select" id="claim-policy-combobox" data-field="policy">
+                                        <input type="hidden" id="claim-policy-id" name="policyId" required />
+                                        <div class="searchable-select-control">
+                                            <span class="searchable-select-icon" aria-hidden="true">
+                                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                    <circle cx="11" cy="11" r="8" />
+                                                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                                </svg>
+                                            </span>
+                                            <input type="text" id="claim-policy-search"
+                                                class="form-input searchable-select-input"
+                                                placeholder="Tìm theo tên khách hàng, số hợp đồng, CCCD..."
+                                                autocomplete="off" autocorrect="off" autocapitalize="none"
+                                                spellcheck="false" role="combobox"
+                                                aria-autocomplete="list" aria-expanded="false"
+                                                aria-invalid="false"
+                                                aria-controls="claim-policy-dropdown" />
+                                            <button type="button" id="claim-policy-clear"
+                                                class="searchable-select-clear hidden" title="Xóa hợp đồng đã chọn"
+                                                aria-label="Xóa hợp đồng đã chọn">&times;</button>
                                         </div>
+                                        <div id="claim-policy-dropdown" class="searchable-select-dropdown hidden"
+                                            role="listbox" aria-label="Kết quả tìm kiếm hợp đồng"></div>
                                     </div>
+                                </div>
 
-                                    <div class="form-field">
+                                <!-- Thông tin tóm tắt gọn sau khi chọn khách hàng / hợp đồng -->
+                                <div id="new-claim-policy-summary" class="policy-summary-card hidden" aria-live="polite">
+                                    <div class="policy-summary-item">
+                                        <span class="policy-summary-label">Khách hàng</span>
+                                        <strong id="summary-customer-name" class="policy-summary-value">—</strong>
+                                    </div>
+                                    <div class="policy-summary-item">
+                                        <span class="policy-summary-label">Số hợp đồng</span>
+                                        <strong id="summary-policy-number" class="policy-summary-value policy-summary-mono">—</strong>
+                                    </div>
+                                    <div class="policy-summary-item">
+                                        <span class="policy-summary-label">Đơn vị bảo hiểm</span>
+                                        <strong id="summary-insurer-name" class="policy-summary-value">—</strong>
+                                    </div>
+                                </div>
+                            </fieldset>
+
+                            <fieldset class="form-section">
+                                <legend class="form-section-title">Thông tin y tế</legend>
+                                <div class="form-grid-3">
+                                    <!-- Hàng 1: Cơ sở y tế + Loại điều trị -->
+                                    <div class="form-field form-field-span-2">
                                         <label for="claim-provider-search" class="form-label">Cơ sở y tế <span
-                                                class="required">*</span></label>
+                                                class="required" aria-hidden="true">*</span></label>
                                         <div class="searchable-select" id="claim-provider-combobox" data-field="provider">
                                             <input type="hidden" id="claim-provider-id" name="providerId" required />
                                             <div class="searchable-select-control">
@@ -860,8 +886,10 @@
                                                 <input type="text" id="claim-provider-search"
                                                     class="form-input searchable-select-input"
                                                     placeholder="Tìm tên bệnh viện, phòng khám, địa chỉ..."
-                                                    autocomplete="off" spellcheck="false" role="combobox"
+                                                    autocomplete="off" autocorrect="off" autocapitalize="none"
+                                                    spellcheck="false" role="combobox"
                                                     aria-autocomplete="list" aria-expanded="false"
+                                                    aria-invalid="false"
                                                     aria-controls="claim-provider-dropdown" />
                                                 <button type="button" id="claim-provider-clear"
                                                     class="searchable-select-clear hidden" title="Xóa cơ sở y tế đã chọn"
@@ -874,7 +902,7 @@
 
                                     <div class="form-field">
                                         <label for="claim-type" class="form-label">Loại điều trị <span
-                                                class="required">*</span></label>
+                                                class="required" aria-hidden="true">*</span></label>
                                         <select id="claim-type" name="claimType" class="form-select" required>
                                             <option value="OUTPATIENT">Ngoại trú</option>
                                             <option value="INPATIENT">Nội trú</option>
@@ -882,15 +910,21 @@
                                             <option value="MATERNITY">Thai sản</option>
                                         </select>
                                     </div>
-                                </div>
-                            </div>
 
-                            <div class="form-section">
-                                <h3 class="form-section-title">Thông tin y tế</h3>
-                                <div class="form-grid-3">
+                                    <!-- Hàng 2: Chẩn đoán (nhập trước) + Mã bệnh ICD-10 (tự động đoán & cho phép chọn lại) -->
+                                    <div class="form-field form-field-span-2">
+                                        <label for="claim-diagnosis-desc" class="form-label">Chẩn đoán <span
+                                                class="required" aria-hidden="true">*</span></label>
+                                        <input type="text" id="claim-diagnosis-desc" name="diagnosisDescription"
+                                            class="form-input"
+                                            placeholder="Nhập chẩn đoán bệnh (VD: viêm dạ dày cấp, trào ngược, viêm họng...)..."
+                                            aria-invalid="false"
+                                            required />
+                                    </div>
+
                                     <div class="form-field">
                                         <label for="claim-diagnosis-search" class="form-label">Mã bệnh (ICD-10) <span
-                                                class="required">*</span></label>
+                                                class="required" aria-hidden="true">*</span></label>
                                         <div class="searchable-select" id="claim-diagnosis-combobox" data-field="icd10">
                                             <input type="hidden" id="claim-diagnosis-code" name="diagnosisCode" required />
                                             <div class="searchable-select-control">
@@ -902,9 +936,11 @@
                                                 </span>
                                                 <input type="text" id="claim-diagnosis-search"
                                                     class="form-input searchable-select-input"
-                                                    placeholder="Tìm mã ICD-10 hoặc tên bệnh (VD: K29.7, viêm dạ dày)..."
-                                                    autocomplete="off" spellcheck="false" role="combobox"
+                                                    placeholder="Tìm mã ICD-10 hoặc tên bệnh..."
+                                                    autocomplete="off" autocorrect="off" autocapitalize="none"
+                                                    spellcheck="false" role="combobox"
                                                     aria-autocomplete="list" aria-expanded="false"
+                                                    aria-invalid="false"
                                                     aria-controls="claim-diagnosis-dropdown" />
                                                 <button type="button" id="claim-diagnosis-clear"
                                                     class="searchable-select-clear hidden" title="Xóa mã bệnh đã chọn"
@@ -914,47 +950,49 @@
                                                 role="listbox" aria-label="Kết quả tìm kiếm mã bệnh ICD-10"></div>
                                         </div>
                                     </div>
+                                </div>
 
-                                    <div class="form-field form-field-span-2">
-                                        <label for="claim-diagnosis-desc" class="form-label">Chẩn đoán <span
-                                                class="required">*</span></label>
-                                        <input type="text" id="claim-diagnosis-desc" name="diagnosisDescription"
-                                            class="form-input"
-                                            placeholder="Tự gợi ý theo mã bệnh đã chọn hoặc nhập chẩn đoán chi tiết..."
-                                            required />
-                                    </div>
+                                <!-- Thanh chip gợi ý nhanh mã ICD-10 dựa trên Chẩn đoán -->
+                                <div id="icd10-suggestions-bar" class="icd10-suggestions-bar hidden"
+                                    role="region" aria-label="Gợi ý mã bệnh ICD-10" aria-live="polite">
+                                    <span class="icd10-suggestions-label">Gợi ý ICD-10:</span>
+                                    <div id="icd10-suggestions-list" class="icd10-suggestions-list"></div>
+                                </div>
 
+                                <div class="form-grid-3 mt-12">
+                                    <!-- Hàng 3: Ngày khám, Ngày nhập viện, Ngày xuất viện -->
                                     <div class="form-field">
                                         <label for="claim-incident-date" class="form-label">Ngày khám <span
-                                                class="required">*</span></label>
+                                                class="required" aria-hidden="true">*</span></label>
                                         <input type="date" id="claim-incident-date" name="incidentDate"
-                                            class="form-input" required />
+                                            class="form-input" aria-invalid="false" required />
                                     </div>
 
                                     <div class="form-field">
                                         <label for="claim-admission-date" class="form-label">Ngày nhập viện</label>
                                         <input type="date" id="claim-admission-date" name="admissionDate"
-                                            class="form-input" />
+                                            class="form-input" aria-invalid="false" />
                                     </div>
 
                                     <div class="form-field">
                                         <label for="claim-discharge-date" class="form-label">Ngày xuất viện</label>
                                         <input type="date" id="claim-discharge-date" name="dischargeDate"
-                                            class="form-input" />
+                                            class="form-input" aria-invalid="false" />
                                     </div>
                                 </div>
 
                                 <div class="form-field mt-12">
                                     <label for="claim-description" class="form-label">Ghi chú <span
-                                            class="required">*</span></label>
+                                            class="required" aria-hidden="true">*</span></label>
                                     <textarea id="claim-description" name="description" class="form-textarea" rows="2"
-                                        required>Khám và điều trị ngoại trú theo toa bác sĩ.</textarea>
+                                        aria-invalid="false" required>Khám và điều trị ngoại trú theo toa bác sĩ.</textarea>
                                 </div>
-                            </div>
+                            </fieldset>
 
-                            <div class="form-section">
+                            <fieldset class="form-section">
+                                <legend class="sr-only">Bảng kê chi phí</legend>
                                 <div class="section-header-inline">
-                                    <h3 class="form-section-title mb-0">Bảng kê chi phí</h3>
+                                    <h3 class="form-section-title mb-0" aria-hidden="true">Bảng kê chi phí</h3>
                                     <button type="button" id="btn-add-expense-row" class="btn btn-outline btn-sm">+ Thêm
                                         dòng</button>
                                 </div>
@@ -979,8 +1017,9 @@
                                                     <select class="form-select expense-benefit-input">
                                                         <option value="OUT_EXAM" selected>Khám ngoại trú</option>
                                                         <option value="OUT_DRUG">Thuốc theo toa</option>
-                                                        <option value="OUT_TEST">Xét nghiệm</option>
-                                                        <option value="IN_HOSP">Nội trú</option>
+                                                        <option value="OUT_TEST">Xét nghiệm / Chẩn đoán hình ảnh</option>
+                                                        <option value="IN_HOSP">Viện phí nội trú</option>
+                                                        <option value="SURGERY">Phẫu thuật</option>
                                                     </select>
                                                 </td>
                                                 <td>
@@ -991,7 +1030,7 @@
                                                 <td class="text-center">
                                                     <button type="button"
                                                         class="btn btn-danger-ghost btn-sm btn-remove-expense"
-                                                        title="Xóa">✕</button>
+                                                        title="Xóa" aria-label="Xóa dòng chi phí">✕</button>
                                                 </td>
                                             </tr>
                                             <tr class="expense-row">
@@ -1003,8 +1042,9 @@
                                                     <select class="form-select expense-benefit-input">
                                                         <option value="OUT_EXAM">Khám ngoại trú</option>
                                                         <option value="OUT_DRUG" selected>Thuốc theo toa</option>
-                                                        <option value="OUT_TEST">Xét nghiệm</option>
-                                                        <option value="IN_HOSP">Nội trú</option>
+                                                        <option value="OUT_TEST">Xét nghiệm / Chẩn đoán hình ảnh</option>
+                                                        <option value="IN_HOSP">Viện phí nội trú</option>
+                                                        <option value="SURGERY">Phẫu thuật</option>
                                                     </select>
                                                 </td>
                                                 <td>
@@ -1015,7 +1055,7 @@
                                                 <td class="text-center">
                                                     <button type="button"
                                                         class="btn btn-danger-ghost btn-sm btn-remove-expense"
-                                                        title="Xóa">✕</button>
+                                                        title="Xóa" aria-label="Xóa dòng chi phí">✕</button>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -1029,31 +1069,51 @@
                                         </tfoot>
                                     </table>
                                 </div>
-                            </div>
+                            </fieldset>
 
-                            <div class="form-section">
-                                <h3 class="form-section-title">Chứng từ đính kèm <span class="required">*</span></h3>
-                                <div class="form-grid-3">
-                                    <div class="form-field">
-                                        <label for="new-claim-doc-type" class="form-label">Loại chứng từ <span
-                                                class="required">*</span></label>
-                                        <select id="new-claim-doc-type" class="form-select" required>
-                                            <option value="FINANCIAL_INVOICE">Hóa đơn tài chính</option>
-                                            <option value="MEDICAL_PRESCRIPTION">Toa thuốc</option>
-                                            <option value="DISCHARGE_SUMMARY">Giấy ra viện</option>
-                                            <option value="TEST_RESULT">Kết quả xét nghiệm</option>
-                                            <option value="OTHER">Khác</option>
-                                        </select>
-                                    </div>
+                            <fieldset class="form-section">
+                                <legend class="sr-only">Chứng từ đính kèm</legend>
+                                <div class="section-header-inline">
+                                    <h3 class="form-section-title mb-0" aria-hidden="true">Chứng từ đính kèm <span class="required">*</span></h3>
+                                    <button type="button" id="btn-add-document-row" class="btn btn-outline btn-sm">+ Thêm chứng từ</button>
+                                </div>
 
-                                    <div class="form-field form-field-span-2">
-                                        <label for="new-claim-file" class="form-label">Chọn tệp bắt buộc (PDF, JPG, PNG) <span
-                                                class="required">*</span></label>
-                                        <input type="file" id="new-claim-file" class="form-input"
-                                            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required />
+                                <div id="document-rows-container" class="document-rows-container">
+                                    <div class="document-upload-row">
+                                        <div class="form-field">
+                                            <label for="new-claim-doc-type-1" class="form-label">Loại chứng từ <span
+                                                    class="required" aria-hidden="true">*</span></label>
+                                            <select id="new-claim-doc-type-1" class="form-select new-claim-doc-type" required>
+                                                <option value="FINANCIAL_INVOICE">Hóa đơn tài chính</option>
+                                                <option value="MEDICAL_PRESCRIPTION">Toa thuốc</option>
+                                                <option value="DISCHARGE_SUMMARY">Giấy ra viện</option>
+                                                <option value="TEST_RESULT">Kết quả xét nghiệm</option>
+                                                <option value="OTHER">Khác</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="form-field">
+                                            <label for="new-claim-file-1" class="form-label">Chọn tệp (PDF, JPG, PNG, DOC) <span
+                                                    class="required" aria-hidden="true">*</span></label>
+                                            <input type="file" id="new-claim-file-1" class="form-input new-claim-file-input"
+                                                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" aria-invalid="false" required />
+                                        </div>
+
+                                        <div class="document-upload-row-action">
+                                            <button type="button" class="btn btn-danger-ghost btn-sm btn-remove-document"
+                                                title="Xóa chứng từ" aria-label="Xóa dòng chứng từ">✕</button>
+                                        </div>
+
+                                        <div class="form-field new-claim-doc-custom-wrap hidden">
+                                            <label for="new-claim-doc-custom-1" class="form-label">Tên chứng từ khác <span
+                                                    class="required" aria-hidden="true">*</span></label>
+                                            <input type="text" id="new-claim-doc-custom-1" class="form-input new-claim-doc-custom-input"
+                                                maxlength="50"
+                                                placeholder="VD: Bảng kê chi tiết thuốc, Bản sao Giấy chứng sinh..." />
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
+                            </fieldset>
 
                             <div class="form-actions">
                                 <button type="reset" id="btn-reset-new-claim" class="btn btn-outline">Đặt lại</button>
@@ -2177,14 +2237,14 @@
         </div>
     </dialog>
 
-    <!-- Hộp thoại xác nhận thông tin phản hồi thẩm định từ DNBH (Inbound Confirmation & Đối soát chi phí) -->
+    <!-- Hộp thoại xác nhận thông tin phản hồi thẩm định từ DNBH (Inbound Read-only) -->
     <dialog id="insurer-decision-dialog" class="doc-preview-dialog modal-decision-dialog modal-decision-dialog-wide" closedby="any" aria-labelledby="insurer-decision-dialog-title">
         <header class="doc-preview-header">
             <div class="doc-preview-heading">
                 <div class="doc-preview-title-row">
                     <h2 id="insurer-decision-dialog-title" class="doc-preview-title">Xác nhận thông tin kết quả DNBH trả về (Inbound)</h2>
                 </div>
-                <p id="insurer-decision-dialog-subtitle" class="doc-preview-meta">Đối soát quyết định thẩm định, mã tham chiếu và số tiền duyệt chi trả theo từng khoản mục chi phí</p>
+                <p id="insurer-decision-dialog-subtitle" class="doc-preview-meta">Kiểm tra quyết định thẩm định, tỷ lệ đồng chi trả và số tiền duyệt chi trả do DNBH phản hồi</p>
             </div>
             <div class="doc-preview-actions">
                 <form method="dialog">
@@ -2195,64 +2255,56 @@
         <div class="modal-decision-body">
             <div id="insurer-decision-dialog-notice" class="insurer-flow-guide"></div>
 
-            <div class="decision-form-grid">
-                <div>
-                    <label for="decision-status-select" class="form-label">Quyết định thẩm định của DNBH <span class="required">*</span></label>
-                    <select id="decision-status-select" class="form-select">
-                        <option value="APPROVED">Chấp thuận toàn bộ (Approved)</option>
-                        <option value="PARTIALLY_APPROVED">Chấp thuận một phần (Partially Approved)</option>
-                        <option value="REJECTED">Từ chối bồi thường (Rejected)</option>
-                        <option value="NEED_MORE_INFO">Yêu cầu bổ sung chứng từ (Need More Info)</option>
-                    </select>
+            <!-- Khối thông tin cố định từ DNBH trả về (Read-only) -->
+            <dl class="inbound-summary-grid" aria-label="Tóm tắt phản hồi từ DNBH">
+                <div class="inbound-summary-item">
+                    <dt>Quyết định thẩm định của DNBH <span id="inbound-attempt-label" class="text-muted"></span></dt>
+                    <dd><span id="inbound-decision-badge" class="badge badge-info">-</span></dd>
                 </div>
-                <div>
-                    <label for="decision-insurer-ref" class="form-label">Mã hồ sơ tham chiếu DNBH trả về</label>
-                    <input type="text" id="decision-insurer-ref" class="form-input" placeholder="VD: BAOVIET-CLM-2026-7030" />
+                <div class="inbound-summary-item">
+                    <dt>Đơn vị bảo hiểm</dt>
+                    <dd><strong id="inbound-insurer-name">-</strong></dd>
                 </div>
-            </div>
+                <div class="inbound-summary-item">
+                    <dt>Thời điểm phản hồi</dt>
+                    <dd><span id="inbound-received-at">-</span></dd>
+                </div>
+            </dl>
 
-            <!-- Khung nhập hạn bổ sung khi DNBH yêu cầu bổ sung chứng từ -->
+            <!-- Khung thông báo yêu cầu bổ sung (chỉ hiện khi DNBH yêu cầu bổ sung chứng từ) -->
             <div id="decision-inforequest-section" class="decision-inforequest-box hidden">
-                <div class="decision-form-grid">
-                    <div>
-                        <label for="decision-due-date" class="form-label">Hạn chót bổ sung chứng từ (Due Date)</label>
-                        <input type="date" id="decision-due-date" class="form-input" />
-                    </div>
-                    <div class="decision-hint-align">
-                        <span class="text-muted" style="font-size: 12px;">Hệ thống sẽ tự động tạo phiếu <strong>InfoRequest</strong> đang mở và chuyển hồ sơ về trạng thái <strong>Cần bổ sung</strong>.</span>
-                    </div>
+                <div>
+                    <span class="text-muted" style="font-size: 12.5px;">Hạn chót bổ sung chứng từ theo yêu cầu DNBH: </span>
+                    <strong id="inbound-due-date">-</strong>
                 </div>
+                <div id="inbound-inforequest-list" class="inbound-inforequest-list mt-8"></div>
             </div>
 
-            <!-- Khung đối soát chi tiết từng khoản mục chi phí (ClaimExpense) -->
+            <!-- Bảng đối soát kết quả theo từng khoản mục chi phí (Read-only) -->
             <div id="decision-expenses-section" class="decision-expenses-section">
                 <div class="decision-expenses-header">
                     <div>
                         <h4 class="decision-box-title" style="margin: 0;">Đối soát kết quả theo từng khoản mục chi phí</h4>
-                        <span class="text-muted" style="font-size: 12px;">Nhập số tiền hợp lệ, tiền DNBH duyệt và lý do thẩm định cho từng khoản mục</span>
-                    </div>
-                    <div class="decision-quick-actions">
-                        <button type="button" id="btn-decision-fill-full" class="btn btn-outline btn-sm">Duyệt 100%</button>
-                        <button type="button" id="btn-decision-fill-80" class="btn btn-outline btn-sm">Đồng chi trả 80%</button>
-                        <button type="button" id="btn-decision-fill-zero" class="btn btn-outline btn-sm">Từ chối 100%</button>
+                        <span class="text-muted" style="font-size: 12px;">Số tiền hợp lệ, tỷ lệ chi trả (đồng chi trả) và số tiền duyệt do DNBH trả về</span>
                     </div>
                 </div>
 
-                <div class="table-responsive">
+                <div class="table-responsive" tabindex="0" role="region" aria-label="Bảng đối soát kết quả theo từng khoản mục chi phí">
                     <table class="data-table decision-expenses-table" id="decision-expenses-table">
                         <thead>
                             <tr>
                                 <th style="width: 24%;">Khoản mục chi phí</th>
-                                <th style="width: 13%;" class="text-right">Tiền yêu cầu</th>
-                                <th style="width: 15%;" class="text-right">Tiền hợp lệ (₫)</th>
-                                <th style="width: 15%;" class="text-right">Được duyệt (₫)</th>
-                                <th style="width: 13%;" class="text-right">Từ chối</th>
-                                <th style="width: 20%;">Lý do / Ghi chú thẩm định</th>
+                                <th style="width: 12%;" class="text-right">Tiền yêu cầu</th>
+                                <th style="width: 12%;" class="text-right">Tiền hợp lệ</th>
+                                <th style="width: 13%;" class="text-right">Tỷ lệ chi trả</th>
+                                <th style="width: 13%;" class="text-right">Được duyệt</th>
+                                <th style="width: 12%;" class="text-right">Từ chối / Tự trả</th>
+                                <th style="width: 14%;">Lý do thẩm định</th>
                             </tr>
                         </thead>
                         <tbody id="decision-expenses-tbody">
                             <tr>
-                                <td colspan="6" class="text-center text-muted">Không có khoản mục chi phí.</td>
+                                <td colspan="7" class="text-center text-muted">Không có khoản mục chi phí.</td>
                             </tr>
                         </tbody>
                         <tfoot>
@@ -2260,6 +2312,7 @@
                                 <td><strong>Tổng đối soát:</strong></td>
                                 <td class="text-right"><strong id="decision-sum-requested" class="highlight-amount">0 ₫</strong></td>
                                 <td class="text-right"><strong id="decision-sum-eligible" class="text-teal">0 ₫</strong></td>
+                                <td></td>
                                 <td class="text-right"><strong id="decision-sum-approved" class="text-success">0 ₫</strong></td>
                                 <td class="text-right"><strong id="decision-sum-rejected" class="text-danger">0 ₫</strong></td>
                                 <td></td>
@@ -2267,18 +2320,26 @@
                         </tfoot>
                     </table>
                 </div>
-
-                <input type="hidden" id="decision-approved-amount" value="0" />
             </div>
 
             <div class="mt-8">
-                <label for="decision-note-input" class="form-label">Lý do thẩm định chung / Nội dung DNBH phản hồi</label>
-                <textarea id="decision-note-input" class="form-textarea" rows="2"
-                    placeholder="Nhập tóm tắt phán quyết từ DNBH hoặc danh sách chứng từ DNBH yêu cầu bổ sung..."></textarea>
+                <span class="form-label">Lý do thẩm định chung / Nội dung DNBH phản hồi</span>
+                <p id="inbound-reason-text" class="text-muted" style="margin: 0.25rem 0 0; font-size: 0.875rem;">-</p>
+            </div>
+
+            <!-- Khu vực xem lịch sử các lần DNBH trả kết quả (chỉ hiện khi có lịch sử nhiều lần) -->
+            <div id="inbound-history-section" class="inbound-history-section hidden">
+                <div class="inbound-history-header">
+                    <button type="button" id="btn-toggle-inbound-history" class="btn btn-outline btn-sm"
+                        aria-expanded="false" aria-controls="inbound-history-list">
+                        Xem lịch sử các lần trả kết quả
+                    </button>
+                </div>
+                <div id="inbound-history-list" class="inbound-history-list hidden"></div>
             </div>
 
             <div class="modal-decision-footer">
-                <button type="button" id="btn-cancel-insurer-decision" class="btn btn-outline btn-sm">Hủy</button>
+                <button type="button" id="btn-cancel-insurer-decision" class="btn btn-outline btn-sm">Đóng</button>
                 <button type="button" id="btn-record-insurer-decision" class="btn btn-primary btn-sm" autofocus>Xác nhận &amp; Lưu kết quả DNBH</button>
             </div>
         </div>

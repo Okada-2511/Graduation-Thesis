@@ -35,6 +35,7 @@
         claims: [],
         selectedClaimId: null,
         selectedClaimDetail: null,
+        pendingInboundFeedback: null,
         claimHistoryList: [],
         selectedHistoryClaimId: null,
         selectedHistoryDetail: null,
@@ -2256,7 +2257,8 @@
      * @returns {string}
      */
     function formatDocTypeLabel(docType) {
-        const d = String(docType || 'OTHER').toUpperCase();
+        const raw = String(docType || 'OTHER').trim();
+        const d = raw.toUpperCase();
         const map = {
             FINANCIAL_INVOICE: 'Hóa đơn tài chính (GTGT)',
             MEDICAL_PRESCRIPTION: 'Toa thuốc bác sĩ',
@@ -2267,7 +2269,7 @@
             TEST_RESULT: 'Kết quả xét nghiệm',
             OTHER: 'Chứng từ khác'
         };
-        return map[d] || d;
+        return map[d] || raw;
     }
 
     /**
@@ -2316,9 +2318,10 @@
             ACC_DRUG: 'Thuốc điều trị tai nạn',
             ACC_EXAM: 'Khám chấn thương',
             MAT_DELV: 'Sinh con / Thai sản',
-            MAT_ROOM: 'Phòng hậu sản'
+            MAT_ROOM: 'Phòng hậu sản',
+            OUT_GEN: 'Quyền lợi chung'
         };
-        return map[c] ? `${c} · ${map[c]}` : c;
+        return map[c] || c;
     }
 
     /**
@@ -2495,7 +2498,7 @@
                 if (!expenses || expenses.length === 0) {
                     expTbody.innerHTML = `
                         <tr>
-                            <td colspan="8" class="text-center text-muted">Chưa có khoản mục chi phí nào trong hồ sơ.</td>
+                            <td colspan="7" class="text-center text-muted">Chưa có khoản mục chi phí nào trong hồ sơ.</td>
                         </tr>
                     `;
                 } else {
@@ -2517,9 +2520,8 @@
 
                             return `
                                 <tr>
-                                    <td><span class="code-pill">${escapeHtml(ex.ExpenseID || '-')}</span></td>
                                     <td><strong>${escapeHtml(ex.ExpenseType || '-')}</strong></td>
-                                    <td><span class="code-pill">${escapeHtml(formatBenefitLabel(ex.BenefitCode))}</span></td>
+                                    <td><span class="badge badge-neutral">${escapeHtml(formatBenefitLabel(ex.BenefitCode))}</span></td>
                                     <td class="text-right highlight-amount">${formatCurrency(req)}</td>
                                     <td class="text-right">${eligHtml}</td>
                                     <td class="text-right">${rejHtml}</td>
@@ -2556,7 +2558,7 @@
                 if (!documents || documents.length === 0) {
                     docTbody.innerHTML = `
                         <tr>
-                            <td colspan="6" class="text-center text-muted">
+                            <td colspan="5" class="text-center text-muted">
                                 Chưa có chứng từ đính kèm cho hồ sơ này.
                             </td>
                         </tr>
@@ -2565,8 +2567,6 @@
                     const currentClaimId = escapeHtml(claim.ClaimID || claimId);
                     docTbody.innerHTML = documents
                         .map((doc) => {
-                            const hash = doc.FileHash || '';
-                            const shortHash = hash.length > 16 ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : hash || '-';
                             const verStatus = String(doc.VerificationStatus || 'PENDING').toUpperCase();
                             const isVerified = verStatus === 'VERIFIED';
                             const isRejected = verStatus === 'REJECTED';
@@ -2624,16 +2624,12 @@
                                 <tr>
                                     <td>
                                         <div><strong>${escapeHtml(formatDocTypeLabel(doc.DocumentType))}</strong></div>
-                                        <div class="text-muted" style="font-size: 11.5px;">Mã: ${docId || '-'}</div>
                                     </td>
                                     <td title="${escapeHtml(doc.FilePath || '')}">
                                         <div><strong>${escapeHtml(fileName)}</strong></div>
                                         <div class="text-muted" style="font-size: 11.5px;">Nguồn: ${escapeHtml(sourceLabel)} · ${escapeHtml(uploadedStr)}</div>
                                     </td>
                                     <td>${formatFileSize(doc.FileSize)}</td>
-                                    <td>
-                                        <span class="hash-pill" title="SHA-256: ${escapeHtml(hash)}">${escapeHtml(shortHash)}</span>
-                                    </td>
                                     <td>
                                         ${statusBadgeHtml}
                                         ${verifiedMetaHtml}
@@ -2737,7 +2733,7 @@
             let step1Sub = 'Chờ chạy tiền kiểm';
             if (normStatus === 'PreValidationOk' || normStatus === 'Ready to Submit' || isSentToInsurer || hasFailedOnly) {
                 step1Class = 'step-done';
-                step1Sub = 'Đã đạt 5 quy tắc';
+                step1Sub = 'Đã đạt tiền kiểm tra';
             } else if (normStatus === 'NeedMoreInfo' && !isSentToInsurer) {
                 step1Class = 'step-warning';
                 step1Sub = 'Cần bổ sung hồ sơ';
@@ -2747,7 +2743,7 @@
             let step2Sub = 'Chưa gửi sang DNBH';
             if (isSentToInsurer) {
                 step2Class = 'step-done';
-                step2Sub = activeRef ? `Mã: ${escapeHtml(activeRef)}` : 'Đã chuyển giao API';
+                step2Sub = 'Đã chuyển giao API';
             } else if (hasFailedOnly || normStatus === 'FailedSubmission') {
                 step2Class = 'step-warning';
                 step2Sub = 'Lỗi kết nối, cần gửi lại';
@@ -2783,7 +2779,7 @@
             } else if (normStatus === 'FailedSubmission' || hasFailedOnly) {
                 guideHtml = '<strong>Cảnh báo gửi DNBH:</strong> Lượt gửi trước gặp lỗi kết nối API tới DNBH. Vui lòng nhấn <strong>Tiền kiểm tra</strong>; khi hồ sơ đạt tiền kiểm, nhấn <strong>Gửi lại DNBH</strong> để thử gửi lại.';
             } else if (normStatus === 'SubmittedToInsurer') {
-                guideHtml = `<strong>Bước hiện tại (3/3 - Xác nhận phản hồi Inbound):</strong> Hồ sơ đã gửi sang DNBH${activeRef ? ` (Mã tham chiếu: <code>${escapeHtml(activeRef)}</code>)` : ''}. Khi nhận được kết quả thẩm định từ DNBH, nhấn <strong>Xác nhận kết quả DNBH</strong> để đối soát chi tiết từng khoản mục chi phí.`;
+                guideHtml = '<strong>Bước hiện tại (3/3 - Xác nhận phản hồi Inbound):</strong> Hồ sơ đã gửi sang DNBH. Khi nhận được kết quả thẩm định từ DNBH, nhấn <strong>Xác nhận kết quả DNBH</strong> để đối soát chi tiết từng khoản mục chi phí.';
             } else if (normStatus === 'NeedMoreInfo') {
                 guideHtml = isSentToInsurer
                     ? '<strong>Trạng thái:</strong> DNBH yêu cầu bổ sung chứng từ / thông tin. Sau khi tải thêm chứng từ, nhấn <strong>Tiền kiểm tra</strong>; khi hồ sơ đạt tiền kiểm, nhấn <strong>Gửi lại DNBH</strong> để tiếp tục thẩm định.'
@@ -2841,17 +2837,23 @@
                 : '';
         }
 
+        const isNeedInfoAcknowledged =
+            normStatus === 'NeedMoreInfo' &&
+            ((infoRequests || []).some((req) => String(req.InfoRequestStatus || '').toUpperCase() === 'OPEN') ||
+                latestSubState === 'ACKNOWLEDGED');
+        const isViewOnlyResult = isFinalDecision || isNeedInfoAcknowledged;
+
         if (topbarConfirmBtn) {
             const shouldShowTopbarConfirm = canAssess && canDecideStatus;
             topbarConfirmBtn.classList.toggle('hidden', !shouldShowTopbarConfirm);
             topbarConfirmBtn.classList.toggle('btn-primary', normStatus === 'SubmittedToInsurer');
             topbarConfirmBtn.classList.toggle('btn-outline', normStatus !== 'SubmittedToInsurer');
-            topbarConfirmBtn.textContent = hasResponses ? 'Cập nhật kết quả DNBH' : 'Xác nhận kết quả DNBH';
+            topbarConfirmBtn.textContent = isViewOnlyResult ? 'Xem kết quả DNBH' : 'Xác nhận kết quả DNBH';
         }
 
         if (openDialogBtn) {
             openDialogBtn.classList.toggle('hidden', !(canAssess && canDecideStatus));
-            openDialogBtn.textContent = hasResponses ? 'Cập nhật kết quả DNBH' : 'Xác nhận kết quả DNBH';
+            openDialogBtn.textContent = isViewOnlyResult ? 'Xem kết quả DNBH' : 'Xác nhận kết quả DNBH';
             openDialogBtn.classList.toggle('btn-primary', normStatus === 'SubmittedToInsurer');
             openDialogBtn.classList.toggle('btn-outline', normStatus !== 'SubmittedToInsurer');
         }
@@ -2878,7 +2880,6 @@
                                 <div class="outbound-submission-header">
                                     <div>
                                         <strong>Lượt gửi #${escapeHtml(sub.AttemptNo || 1)} (Outbound)</strong>
-                                        ${sub.InsurerClaimRef ? `<span class="code-pill" style="margin-inline-start: 6px;">${escapeHtml(sub.InsurerClaimRef)}</span>` : ''}
                                     </div>
                                     ${subBadge}
                                 </div>
@@ -2901,16 +2902,25 @@
 
         if (openBanner && openBannerBody) {
             if (openRequests.length > 0) {
+                const todayIso = new Date().toISOString().slice(0, 10);
                 openBanner.classList.remove('hidden');
                 openBannerBody.innerHTML = openRequests
-                    .map(
-                        (req) => `
+                    .map((req) => {
+                        const dueIso = req.DueDate ? String(req.DueDate).slice(0, 10) : '';
+                        const isOverdue = Boolean(dueIso && dueIso < todayIso);
+                        const dueStatusBadge = isOverdue
+                            ? '<span class="badge badge-danger" style="margin-inline-start: 6px;">Quá hạn</span>'
+                            : dueIso
+                                ? '<span class="badge badge-neutral" style="margin-inline-start: 6px;">Trong hạn</span>'
+                                : '';
+                        return `
                         <div>
                             • <strong>Nội dung yêu cầu:</strong> ${escapeHtml(req.RequestContent)}
                             <span class="code-pill" style="margin-inline-start: 6px;">Hạn bổ sung: ${formatDate(req.DueDate)}</span>
+                            ${dueStatusBadge}
                         </div>
-                    `
-                    )
+                    `;
+                    })
                     .join('');
             } else {
                 openBanner.classList.add('hidden');
@@ -2924,8 +2934,8 @@
                 respContainer.innerHTML = `
                     <div class="insurer-response-card">
                         <div class="text-muted">
-                            ${claim.InsurerClaimRef
-                        ? `Đã gửi hồ sơ sang DNBH (Mã tham chiếu: <strong>${escapeHtml(claim.InsurerClaimRef)}</strong>), hiện đang chờ kết quả phản hồi thẩm định (Inbound).`
+                            ${claim.InsurerClaimRef || isSentToInsurer
+                        ? 'Đã gửi hồ sơ sang DNBH, hiện đang chờ kết quả phản hồi thẩm định (Inbound).'
                         : 'Chưa có phản hồi từ DNBH (hồ sơ cần được Tiền kiểm và Gửi DNBH trước khi nhận phán quyết).'
                     }
                         </div>
@@ -2951,10 +2961,6 @@
                                 <div class="insurer-response-header">
                                     <div>
                                         ${badgeHtml}
-                                        ${ir.InsurerClaimRef
-                                ? `<span class="code-pill" style="margin-inline-start: 4px;">${escapeHtml(ir.InsurerClaimRef)}</span>`
-                                : ''
-                            }
                                     </div>
                                     <span class="text-muted" style="font-size: 11.5px;">${formatDate(ir.ReceivedAt, true)}</span>
                                 </div>
@@ -3029,15 +3035,15 @@
         box.classList.add(isValid ? 'valid' : 'invalid');
 
         statusEl.textContent = isValid
-            ? '✅ KẾT QUẢ PRE-VALIDATION: HỒ SƠ HỢP LỆ (Sẵn sàng chuyển sang DNBH)'
-            : '⚠️ KẾT QUẢ PRE-VALIDATION: HỒ SƠ CẦN BỔ SUNG THÔNG TIN / CHỨNG TỪ';
+            ? 'KẾT QUẢ PRE-VALIDATION: HỒ SƠ HỢP LỆ (Sẵn sàng chuyển sang DNBH)'
+            : 'KẾT QUẢ PRE-VALIDATION: HỒ SƠ CẦN BỔ SUNG THÔNG TIN / CHỨNG TỪ';
 
         const messages = [];
         if (Array.isArray(validationResult.errors)) {
-            validationResult.errors.forEach((err) => messages.push(`❌ Lỗi: ${err}`));
+            validationResult.errors.forEach((err) => messages.push(`Lỗi: ${err}`));
         }
         if (Array.isArray(validationResult.warnings)) {
-            validationResult.warnings.forEach((w) => messages.push(`⚠️ Cảnh báo: ${w}`));
+            validationResult.warnings.forEach((w) => messages.push(`Cảnh báo: ${w}`));
         }
         if (messages.length === 0 && isValid) {
             messages.push(
@@ -3127,237 +3133,148 @@
     }
 
     /**
-     * Đồng bộ ẩn/hiện bảng đối soát khoản mục chi phí và khung yêu cầu bổ sung trong hộp thoại xác nhận kết quả DNBH
+     * Lấy badge hiển thị quyết định thẩm định cố định từ DNBH
+     * @param {string} decision Mã quyết định (APPROVED | PARTIALLY_APPROVED | REJECTED | NEED_MORE_INFO)
+     * @param {string} [label] Nhãn tiếng Việt trả về từ API
+     * @returns {{ text: string, className: string }}
      */
-    function syncDecisionDialogSections() {
-        try {
-            const decisionSelect = document.getElementById('decision-status-select');
-            const expensesSection = document.getElementById('decision-expenses-section');
-            const infoReqSection = document.getElementById('decision-inforequest-section');
-            const decision = decisionSelect ? decisionSelect.value : 'APPROVED';
-
-            const isNeedInfo = decision === 'NEED_MORE_INFO';
-            if (expensesSection) expensesSection.classList.toggle('hidden', isNeedInfo);
-            if (infoReqSection) infoReqSection.classList.toggle('hidden', !isNeedInfo);
-
-            if (decision === 'APPROVED') {
-                applyDecisionQuickFill(1, false);
-            } else if (decision === 'REJECTED') {
-                applyDecisionQuickFill(0, false);
-            } else if (!isNeedInfo) {
-                recalculateDecisionTotals();
-            }
-        } catch (error) {
-            console.error('[PortalApp] Lỗi đồng bộ khung xác nhận phản hồi DNBH:', error.message);
+    function getInboundDecisionBadgeMeta(decision, label = '') {
+        const d = String(decision || '').toUpperCase();
+        if (d === 'APPROVED') {
+            return { text: label || 'Chấp thuận toàn bộ (Approved)', className: 'badge badge-success' };
         }
+        if (d === 'PARTIALLY_APPROVED') {
+            return { text: label || 'Chấp thuận một phần (Partially Approved)', className: 'badge badge-teal' };
+        }
+        if (d === 'REJECTED') {
+            return { text: label || 'Từ chối bồi thường (Rejected)', className: 'badge badge-danger' };
+        }
+        if (d === 'NEED_MORE_INFO') {
+            return { text: label || 'Yêu cầu bổ sung chứng từ (Need More Info)', className: 'badge badge-warning' };
+        }
+        return { text: label || d || '-', className: 'badge badge-info' };
     }
 
     /**
-     * Điền nhanh tỷ lệ duyệt chi trả (100% / 80% / 0%) cho tất cả các khoản mục trong bảng đối soát DNBH
-     * @param {number} ratio Tỷ lệ phê duyệt (1, 0.8, 0)
-     * @param {boolean} [syncSelect=true] Có tự động cập nhật dropdown quyết định hay không
+     * Mở hộp thoại xem và xác nhận thông tin kết quả phản hồi thẩm định từ DNBH (Inbound Read-only)
      */
-    function applyDecisionQuickFill(ratio, syncSelect = true) {
-        try {
-            const rows = document.querySelectorAll('#decision-expenses-tbody tr[data-expense-id]');
-            rows.forEach((row) => {
-                const reqAmt = Number(row.getAttribute('data-requested-amount') || 0);
-                const computed = Math.round((reqAmt * ratio) / 1000) * 1000;
-                const clamped = Math.min(reqAmt, Math.max(0, ratio === 1 ? reqAmt : ratio === 0 ? 0 : computed));
-
-                const eligInput = row.querySelector('.decision-exp-eligible');
-                const appInput = row.querySelector('.decision-exp-approved');
-                const reasonInput = row.querySelector('.decision-exp-reason');
-
-                if (eligInput) eligInput.value = String(ratio === 0 ? 0 : reqAmt);
-                if (appInput) appInput.value = String(clamped);
-                if (reasonInput && !reasonInput.value.trim()) {
-                    if (ratio === 1) reasonInput.value = 'Được DNBH phê duyệt chi trả 100%';
-                    else if (ratio === 0) reasonInput.value = 'Bị DNBH từ chối chi trả';
-                    else reasonInput.value = `DNBH duyệt chi trả ${Math.round(ratio * 100)}% theo điều khoản đồng chi trả`;
-                }
-            });
-
-            if (syncSelect) {
-                const decisionSelect = document.getElementById('decision-status-select');
-                if (decisionSelect) {
-                    if (ratio === 1) decisionSelect.value = 'APPROVED';
-                    else if (ratio === 0) decisionSelect.value = 'REJECTED';
-                    else decisionSelect.value = 'PARTIALLY_APPROVED';
-                }
-            }
-
-            recalculateDecisionTotals();
-        } catch (error) {
-            console.error('[PortalApp] Lỗi khi điền nhanh tỷ lệ duyệt chi phí:', error.message);
-        }
-    }
-
-    /**
-     * Tính toán lại tự động tiền từ chối của từng dòng và tổng số tiền đối soát trong hộp thoại xác nhận DNBH
-     */
-    function recalculateDecisionTotals() {
-        try {
-            const rows = document.querySelectorAll('#decision-expenses-tbody tr[data-expense-id]');
-            let sumReq = 0;
-            let sumElig = 0;
-            let sumApp = 0;
-            let sumRej = 0;
-
-            rows.forEach((row) => {
-                const reqAmt = Number(row.getAttribute('data-requested-amount') || 0);
-                const eligInput = row.querySelector('.decision-exp-eligible');
-                const appInput = row.querySelector('.decision-exp-approved');
-                const rejCell = row.querySelector('.decision-exp-rejected-display');
-
-                const eligAmt = Math.max(0, Number(eligInput ? eligInput.value : 0) || 0);
-                const appAmt = Math.max(0, Number(appInput ? appInput.value : 0) || 0);
-                const rejAmt = Math.max(0, reqAmt - appAmt);
-
-                if (rejCell) {
-                    rejCell.textContent = formatCurrency(rejAmt);
-                    rejCell.classList.toggle('text-danger', rejAmt > 0);
-                }
-
-                sumReq += reqAmt;
-                sumElig += eligAmt;
-                sumApp += appAmt;
-                sumRej += rejAmt;
-            });
-
-            const setText = (id, val) => {
-                const el = document.getElementById(id);
-                if (el) el.textContent = val;
-            };
-            setText('decision-sum-requested', formatCurrency(sumReq));
-            setText('decision-sum-eligible', formatCurrency(sumElig));
-            setText('decision-sum-approved', formatCurrency(sumApp));
-            setText('decision-sum-rejected', formatCurrency(sumRej));
-
-            const hiddenApprovedInput = document.getElementById('decision-approved-amount');
-            if (hiddenApprovedInput) {
-                hiddenApprovedInput.value = String(sumApp);
-            }
-        } catch (error) {
-            console.error('[PortalApp] Lỗi tính tổng đối soát khoản mục chi phí:', error.message);
-        }
-    }
-
-    /**
-     * Mở hộp thoại xác nhận thông tin kết quả phản hồi thẩm định từ DNBH (Inbound)
-     */
-    function openInsurerDecisionDialog() {
+    async function openInsurerDecisionDialog() {
         try {
             if (!hasPermission('ASSESS_CLAIMS')) {
                 showToast('Tài khoản của bạn không có quyền xác nhận kết quả thẩm định từ DNBH.', 'error');
                 return;
             }
+            const claimId = AppState.selectedClaimId;
+            if (!claimId) return;
+
             const dialog = document.getElementById('insurer-decision-dialog');
             const noticeEl = document.getElementById('insurer-decision-dialog-notice');
-            const refInput = document.getElementById('decision-insurer-ref');
-            const decisionSelect = document.getElementById('decision-status-select');
-            const dueDateInput = document.getElementById('decision-due-date');
-            const noteInput = document.getElementById('decision-note-input');
+            const attemptLabelEl = document.getElementById('inbound-attempt-label');
+            const decisionBadgeEl = document.getElementById('inbound-decision-badge');
+            const insurerNameEl = document.getElementById('inbound-insurer-name');
+            const receivedAtEl = document.getElementById('inbound-received-at');
+            const infoReqSection = document.getElementById('decision-inforequest-section');
+            const dueDateEl = document.getElementById('inbound-due-date');
+            const infoReqListEl = document.getElementById('inbound-inforequest-list');
+            const expensesSection = document.getElementById('decision-expenses-section');
             const expTbody = document.getElementById('decision-expenses-tbody');
+            const reasonTextEl = document.getElementById('inbound-reason-text');
+            const historySection = document.getElementById('inbound-history-section');
+            const historyToggleBtn = document.getElementById('btn-toggle-inbound-history');
+            const historyListEl = document.getElementById('inbound-history-list');
+            const recordBtn = document.getElementById('btn-record-insurer-decision');
             if (!dialog) return;
 
-            const detail = AppState.selectedClaimDetail || {};
-            const claim = detail.claim || {};
-            const insurer = detail.insurer || {};
-            const expenses = Array.isArray(detail.expenses) ? detail.expenses : [];
-            const submissions = Array.isArray(detail.claimSubmissions) ? detail.claimSubmissions : [];
-            const latestSub = submissions[0] || null;
-            const normStatus = String(claim.ClaimStatus || 'Received');
-            const activeRef = claim.InsurerClaimRef || (latestSub && latestSub.InsurerClaimRef) || '';
-            const insurerName = escapeHtml(insurer.InsurerName || claim.InsurerName || 'Doanh nghiệp bảo hiểm');
+            const res = await window.PortalAPI.getInsurerInboundFeedback(claimId);
+            const inbound = res.data || {};
+            AppState.pendingInboundFeedback = inbound;
 
-            // Chỉ xác nhận kết quả khi hồ sơ đã được gửi thành công sang DNBH (đồng bộ với kiểm tra phía server)
-            const latestSubState = String(latestSub?.SubmissionStatus || '').toUpperCase();
-            const canDecideNow =
-                ['SubmittedToInsurer', 'NeedMoreInfo', 'Approved', 'PartiallyApproved', 'Rejected'].includes(normStatus) &&
-                (latestSubState === 'SENT' || latestSubState === 'ACKNOWLEDGED');
-            if (!canDecideNow) {
-                showToast('Hồ sơ chưa được gửi sang DNBH hoặc đang chờ gửi lại, chưa thể xác nhận kết quả DNBH.', 'warning');
-                return;
+            const insurerName = escapeHtml(inbound.insurerName || 'Doanh nghiệp bảo hiểm');
+            const isNeedInfo = String(inbound.decision || '').toUpperCase() === 'NEED_MORE_INFO';
+            const isConfirmed = Boolean(inbound.alreadyConfirmed);
+            const attemptNo = Number(inbound.attemptNo || 1);
+
+            if (attemptLabelEl) {
+                attemptLabelEl.textContent = attemptNo > 1 ? `(Lần #${attemptNo} - Mới nhất)` : `(Lần #${attemptNo})`;
             }
 
             if (noticeEl) {
-                noticeEl.innerHTML = `Đang xác nhận thông tin phản hồi (Inbound) từ <strong>${insurerName}</strong> cho lượt gửi mã tham chiếu <code>${escapeHtml(activeRef || claim.ClaimID)}</code>.`;
+                if (isNeedInfo && isConfirmed) {
+                    noticeEl.innerHTML = `<strong>${insurerName}</strong> đã yêu cầu bổ sung chứng từ cho lượt gửi #${attemptNo}. Vui lòng tải chứng từ bổ sung, chạy <strong>Tiền kiểm tra</strong> rồi bấm <strong>Gửi lại DNBH</strong> để nhận kết quả lần tiếp theo.`;
+                } else if (isConfirmed) {
+                    noticeEl.innerHTML = `Kết quả thẩm định mới nhất (Lần #${attemptNo}) từ <strong>${insurerName}</strong> đã được xác nhận và lưu đối soát trên hệ thống.`;
+                } else {
+                    noticeEl.innerHTML = `Dữ liệu phản hồi (Inbound - Lần #${attemptNo}) trả về từ <strong>${insurerName}</strong>. Vui lòng đối chiếu và bấm xác nhận để lưu kết quả.`;
+                }
             }
 
-            if (refInput) {
-                refInput.value = activeRef;
+            if (decisionBadgeEl) {
+                const badgeMeta = getInboundDecisionBadgeMeta(inbound.decision, inbound.decisionLabel);
+                decisionBadgeEl.className = badgeMeta.className;
+                decisionBadgeEl.textContent = badgeMeta.text;
+            }
+            if (insurerNameEl) insurerNameEl.textContent = inbound.insurerName || '-';
+            if (receivedAtEl) receivedAtEl.textContent = inbound.receivedAt ? formatDate(inbound.receivedAt, true) : '-';
+
+            if (infoReqSection) {
+                infoReqSection.classList.toggle('hidden', !isNeedInfo);
+            }
+            if (dueDateEl) {
+                dueDateEl.textContent = inbound.dueDate ? formatDate(inbound.dueDate) : '-';
+            }
+            if (infoReqListEl) {
+                const openReqs = Array.isArray(inbound.openInfoRequests) ? inbound.openInfoRequests : [];
+                if (isNeedInfo && openReqs.length > 0) {
+                    infoReqListEl.innerHTML = openReqs
+                        .map((req) => {
+                            const dueText = req.dueDate ? formatDate(req.dueDate) : '-';
+                            const overdueBadge = req.isOverdue
+                                ? '<span class="badge badge-danger" style="margin-inline-start: 6px;">Quá hạn</span>'
+                                : '';
+                            return `<div>• ${escapeHtml(req.requestContent || '-')} <span class="text-muted">(Hạn: ${dueText})</span>${overdueBadge}</div>`;
+                        })
+                        .join('');
+                } else {
+                    infoReqListEl.innerHTML = '';
+                }
             }
 
-            if (dueDateInput) {
-                const defaultDue = new Date();
-                defaultDue.setDate(defaultDue.getDate() + 14);
-                dueDateInput.value = defaultDue.toISOString().slice(0, 10);
+            if (expensesSection) {
+                expensesSection.classList.toggle('hidden', isNeedInfo);
             }
 
-            if (decisionSelect) {
-                if (normStatus === 'PartiallyApproved') decisionSelect.value = 'PARTIALLY_APPROVED';
-                else if (normStatus === 'Rejected') decisionSelect.value = 'REJECTED';
-                else if (normStatus === 'NeedMoreInfo') decisionSelect.value = 'NEED_MORE_INFO';
-                else decisionSelect.value = 'APPROVED';
-            }
-
-            if (noteInput) {
-                noteInput.value = '';
-            }
-
-            // Render bảng đối soát chi tiết các khoản mục chi phí (ClaimExpense)
-            if (expTbody) {
+            const expenses = Array.isArray(inbound.expenses) ? inbound.expenses : [];
+            if (expTbody && !isNeedInfo) {
                 if (expenses.length === 0) {
                     expTbody.innerHTML = `
                         <tr>
-                            <td colspan="6" class="text-center text-muted">Hồ sơ không có khoản mục chi phí chi tiết.</td>
+                            <td colspan="7" class="text-center text-muted">Hồ sơ không có khoản mục chi phí chi tiết.</td>
                         </tr>
                     `;
                 } else {
                     expTbody.innerHTML = expenses
                         .map((ex) => {
-                            const expId = escapeHtml(ex.ExpenseID || '');
-                            const reqAmt = Number(ex.RequestedAmount || 0);
-                            const initElig =
-                                ex.EligibleAmount !== null && ex.EligibleAmount !== undefined
-                                    ? Number(ex.EligibleAmount)
-                                    : reqAmt;
-                            const initApp =
-                                ex.ApprovedAmount !== null && ex.ApprovedAmount !== undefined
-                                    ? Number(ex.ApprovedAmount)
-                                    : reqAmt;
-                            const initRej = Math.max(0, reqAmt - initApp);
-                            const initReason =
-                                ex.Reason && !String(ex.Reason).includes('chờ phân công')
-                                    ? ex.Reason
-                                    : '';
+                            const reqAmt = Number(ex.requestedAmount || 0);
+                            const eligAmt = Number(ex.eligibleAmount || 0);
+                            const appAmt = Number(ex.approvedAmount || 0);
+                            const rejAmt = Number(ex.rejectedAmount || 0);
+                            const covPct = Number(ex.coveragePercent ?? 0);
+                            const covText = covPct > 0 && covPct < 100
+                                ? `${covPct}% (đồng chi trả ${100 - covPct}%)`
+                                : `${covPct}%`;
 
                             return `
-                                <tr data-expense-id="${expId}" data-requested-amount="${reqAmt}">
+                                <tr>
                                     <td>
-                                        <div><strong>${escapeHtml(ex.ExpenseType || '-')}</strong></div>
-                                        <div class="text-muted" style="font-size: 11.5px;">${expId} · ${escapeHtml(formatBenefitLabel(ex.BenefitCode))}</div>
+                                        <div><strong>${escapeHtml(ex.expenseType || '-')}</strong></div>
+                                        <div class="text-muted" style="font-size: 11.5px;">${escapeHtml(formatBenefitLabel(ex.benefitCode))}</div>
                                     </td>
                                     <td class="text-right highlight-amount">${formatCurrency(reqAmt)}</td>
-                                    <td>
-                                        <input type="number" class="form-input text-right decision-exp-eligible"
-                                            min="0" max="${reqAmt}" step="1000" value="${initElig}"
-                                            aria-label="Tiền hợp lệ cho ${escapeHtml(ex.ExpenseType || expId)}" />
-                                    </td>
-                                    <td>
-                                        <input type="number" class="form-input text-right decision-exp-approved"
-                                            min="0" max="${reqAmt}" step="1000" value="${initApp}"
-                                            aria-label="Tiền được duyệt cho ${escapeHtml(ex.ExpenseType || expId)}" />
-                                    </td>
-                                    <td class="text-right">
-                                        <span class="decision-exp-rejected-display ${initRej > 0 ? 'text-danger' : ''}">${formatCurrency(initRej)}</span>
-                                    </td>
-                                    <td>
-                                        <input type="text" class="form-input decision-exp-reason"
-                                            value="${escapeHtml(initReason)}"
-                                            placeholder="Lý do duyệt / từ chối..." />
-                                    </td>
+                                    <td class="text-right text-teal">${formatCurrency(eligAmt)}</td>
+                                    <td class="text-right text-muted">${escapeHtml(covText)}</td>
+                                    <td class="text-right"><strong class="text-success">${formatCurrency(appAmt)}</strong></td>
+                                    <td class="text-right"><span class="${rejAmt > 0 ? 'text-danger' : ''}">${formatCurrency(rejAmt)}</span></td>
+                                    <td>${escapeHtml(ex.reason || '-')}</td>
                                 </tr>
                             `;
                         })
@@ -3365,99 +3282,124 @@
                 }
             }
 
-            syncDecisionDialogSections();
-            recalculateDecisionTotals();
+            const totals = inbound.totals || { requested: 0, eligible: 0, approved: 0, rejected: 0 };
+            const setText = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val;
+            };
+            setText('decision-sum-requested', formatCurrency(totals.requested || 0));
+            setText('decision-sum-eligible', formatCurrency(totals.eligible || 0));
+            setText('decision-sum-approved', formatCurrency(totals.approved || 0));
+            setText('decision-sum-rejected', formatCurrency(totals.rejected || 0));
+
+            if (reasonTextEl) {
+                reasonTextEl.textContent = inbound.reason || '-';
+            }
+
+            // Hiển thị chức năng xem lịch sử các lần DNBH trả kết quả (khi có từ 2 lần hoặc đã có lịch sử trước đó)
+            const responseHistory = Array.isArray(inbound.responseHistory) ? inbound.responseHistory : [];
+            const hasHistoryToShow = isConfirmed ? responseHistory.length > 1 : responseHistory.length > 0;
+            if (historySection && historyToggleBtn && historyListEl) {
+                historySection.classList.toggle('hidden', !hasHistoryToShow);
+                historyListEl.classList.add('hidden');
+                historyToggleBtn.setAttribute('aria-expanded', 'false');
+                if (hasHistoryToShow) {
+                    historyToggleBtn.textContent = `Xem lịch sử các lần trả kết quả (${responseHistory.length})`;
+                    historyListEl.innerHTML = responseHistory
+                        .map((item, idx) => {
+                            const bMeta = getInboundDecisionBadgeMeta(item.decision, item.decisionLabel);
+                            const isLatestSaved = idx === 0 && isConfirmed;
+                            const amtLine =
+                                item.decision === 'NEED_MORE_INFO'
+                                    ? ''
+                                    : `<div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 2px;">
+                                           <span>Duyệt chi trả: <strong class="text-success">${formatCurrency(item.approvedAmount || 0)}</strong></span>
+                                           <span>Từ chối: <strong class="text-danger">${formatCurrency(item.rejectedAmount || 0)}</strong></span>
+                                       </div>`;
+                            return `
+                                <div class="inbound-history-card">
+                                    <div class="inbound-history-card-head">
+                                        <div>
+                                            <strong>Lần #${escapeHtml(item.attemptNo || 1)}${isLatestSaved ? ' (Mới nhất)' : ''}</strong>
+                                            <span class="${bMeta.className}" style="margin-inline-start: 6px;">${escapeHtml(bMeta.text)}</span>
+                                        </div>
+                                        <span class="text-muted">${item.receivedAt ? formatDate(item.receivedAt, true) : '-'}</span>
+                                    </div>
+                                    ${amtLine}
+                                    <div class="text-muted" style="margin-top: 2px;">${escapeHtml(item.reason || '-')}</div>
+                                </div>
+                            `;
+                        })
+                        .join('');
+                } else {
+                    historyListEl.innerHTML = '';
+                }
+            }
+
+            if (recordBtn) {
+                recordBtn.classList.toggle('hidden', isConfirmed);
+            }
 
             if (!dialog.open) {
                 dialog.showModal();
             }
         } catch (error) {
             console.error('[PortalApp] Lỗi khi mở hộp thoại xác nhận phán quyết DNBH:', error.message);
+            showToast(`Không thể tải kết quả DNBH trả về: ${error.message}`, 'error');
         }
     }
 
     /**
-     * Xác nhận và lưu phán quyết bồi thường từ Doanh nghiệp bảo hiểm (Approved / PartiallyApproved / Rejected / NeedMoreInfo)
+     * Xác nhận và lưu nguyên trạng phán quyết bồi thường từ Doanh nghiệp bảo hiểm trả về (Read-only Inbound)
      */
     async function handleRecordInsurerDecision() {
+        const recordBtn = document.getElementById('btn-record-insurer-decision');
+        if (recordBtn) {
+            recordBtn.disabled = true;
+            recordBtn.dataset.originalText = recordBtn.textContent;
+            recordBtn.textContent = 'Đang lưu...';
+        }
+
         try {
             if (!hasPermission('ASSESS_CLAIMS')) {
                 showToast('Tài khoản của bạn không có quyền lưu kết quả thẩm định từ DNBH.', 'error');
                 return;
             }
             const claimId = AppState.selectedClaimId;
-            if (!claimId) return;
-
-            const decisionSelect = document.getElementById('decision-status-select');
-            const refInput = document.getElementById('decision-insurer-ref');
-            const dueDateInput = document.getElementById('decision-due-date');
-            const approvedAmtInput = document.getElementById('decision-approved-amount');
-            const noteInput = document.getElementById('decision-note-input');
-
-            const decision = decisionSelect ? decisionSelect.value : 'APPROVED';
-            const insurerClaimRef = refInput ? refInput.value.trim() : '';
-            const dueDate = dueDateInput ? dueDateInput.value : '';
-            const note = noteInput ? noteInput.value.trim() : '';
-
-            if (decision === 'NEED_MORE_INFO' && !note) {
-                showToast('Vui lòng nhập nội dung chứng từ / thông tin mà DNBH yêu cầu bổ sung.', 'warning');
-                noteInput?.focus();
+            const inbound = AppState.pendingInboundFeedback;
+            if (!claimId || !inbound) {
+                showToast('Không có dữ liệu kết quả DNBH để xác nhận.', 'warning');
                 return;
             }
 
-            if (decision === 'REJECTED' && !note) {
-                showToast('Vui lòng nhập lý do DNBH từ chối bồi thường.', 'warning');
-                noteInput?.focus();
+            if (inbound.alreadyConfirmed) {
+                showToast('Kết quả thẩm định này đã được xác nhận trước đó.', 'info');
                 return;
             }
 
-            // Thu thập dữ liệu đối soát từng khoản mục chi phí (nếu không phải Yêu cầu bổ sung)
-            const expensesPayload = [];
-            let totalApproved = 0;
+            const decision = String(inbound.decision || 'APPROVED').toUpperCase();
+            const isNeedInfo = decision === 'NEED_MORE_INFO';
+            const expensesPayload = isNeedInfo
+                ? []
+                : (Array.isArray(inbound.expenses) ? inbound.expenses : []).map((ex) => ({
+                    expenseId: ex.expenseId,
+                    eligibleAmount: Number(ex.eligibleAmount || 0),
+                    approvedAmount: Number(ex.approvedAmount || 0),
+                    rejectedAmount: Number(ex.rejectedAmount || 0),
+                    reason: ex.reason || ''
+                }));
 
-            if (decision !== 'NEED_MORE_INFO') {
-                const rows = document.querySelectorAll('#decision-expenses-tbody tr[data-expense-id]');
-                for (const row of rows) {
-                    const expenseId = row.getAttribute('data-expense-id');
-                    const reqAmt = Number(row.getAttribute('data-requested-amount') || 0);
-                    const eligAmt = Number(row.querySelector('.decision-exp-eligible')?.value || 0);
-                    const appAmt = Number(row.querySelector('.decision-exp-approved')?.value || 0);
-                    const expReason = row.querySelector('.decision-exp-reason')?.value.trim() || '';
-
-                    if (appAmt < 0 || appAmt > reqAmt) {
-                        showToast(`Số tiền được duyệt của khoản mục ${expenseId} phải nằm trong khoảng 0 đến ${formatCurrency(reqAmt)}.`, 'warning');
-                        return;
-                    }
-                    if (eligAmt < 0 || eligAmt > reqAmt) {
-                        showToast(`Số tiền hợp lệ của khoản mục ${expenseId} phải nằm trong khoảng 0 đến ${formatCurrency(reqAmt)}.`, 'warning');
-                        return;
-                    }
-
-                    totalApproved += appAmt;
-                    expensesPayload.push({
-                        expenseId,
-                        eligibleAmount: eligAmt,
-                        approvedAmount: appAmt,
-                        rejectedAmount: Math.max(0, reqAmt - appAmt),
-                        reason: expReason
-                    });
-                }
-            }
-
-            const approvedAmount =
-                expensesPayload.length > 0
-                    ? totalApproved
-                    : approvedAmtInput
-                        ? Number(approvedAmtInput.value || 0)
-                        : 0;
+            const approvedAmount = isNeedInfo
+                ? 0
+                : Number(inbound.totals?.approved ?? expensesPayload.reduce((s, e) => s + e.approvedAmount, 0));
 
             const res = await window.PortalAPI.recordInsurerDecision(claimId, {
                 decision,
-                insurerClaimRef,
-                dueDate: decision === 'NEED_MORE_INFO' ? dueDate : undefined,
+                insurerClaimRef: inbound.insurerClaimRef || '',
+                dueDate: isNeedInfo ? inbound.dueDate : undefined,
                 approvedAmount,
-                reason: note,
-                note,
+                reason: inbound.reason || '',
+                note: inbound.reason || '',
                 expenses: expensesPayload
             });
 
@@ -3465,16 +3407,21 @@
             if (dialog && dialog.open) {
                 dialog.close();
             }
+            AppState.pendingInboundFeedback = null;
 
             showToast(res.message || 'Đã xác nhận và lưu kết quả thẩm định từ DNBH thành công!', 'success');
-            if (noteInput) noteInput.value = '';
 
             await openClaimDetailModal(claimId);
             await loadClaimsList();
             await loadDashboard();
         } catch (error) {
             console.error('[PortalApp] Lỗi khi xác nhận phán quyết DNBH:', error.message);
-            showToast(`Lỗi lưu phán quyết DNBH: ${error.message}`, 'error');
+            showToast(`Không thể lưu kết quả DNBH: ${error.message}`, 'error');
+        } finally {
+            if (recordBtn) {
+                recordBtn.disabled = false;
+                recordBtn.textContent = recordBtn.dataset.originalText || 'Xác nhận & Lưu kết quả DNBH';
+            }
         }
     }
 
@@ -3493,8 +3440,19 @@
             if (!claimId) return;
 
             const docTypeEl = document.getElementById('upload-doc-type');
+            const customNameWrap = document.getElementById('upload-doc-custom-name-wrap');
+            const customNameEl = document.getElementById('upload-doc-custom-name');
             const sourceEl = document.getElementById('upload-doc-source');
             const fileEl = document.getElementById('upload-doc-file');
+
+            const selectedDocType = docTypeEl ? docTypeEl.value : 'FINANCIAL_INVOICE';
+            const customDocName = customNameEl ? customNameEl.value.trim() : '';
+
+            if (selectedDocType === 'OTHER' && !customDocName) {
+                showToast('Vui lòng nhập tên chứng từ khi chọn "Chứng từ khác".', 'warning');
+                customNameEl?.focus();
+                return;
+            }
 
             if (!fileEl || !fileEl.files || fileEl.files.length === 0) {
                 showToast('Vui lòng chọn một tệp chứng từ (PDF, JPG, PNG) để tải lên.', 'warning');
@@ -3504,7 +3462,10 @@
             const file = fileEl.files[0];
             const formData = new FormData();
             formData.append('file', file);
-            formData.append('documentType', docTypeEl ? docTypeEl.value : 'FINANCIAL_INVOICE');
+            formData.append('documentType', selectedDocType);
+            if (selectedDocType === 'OTHER' && customDocName) {
+                formData.append('customDocumentName', customDocName);
+            }
             formData.append('source', sourceEl ? sourceEl.value : 'customer');
 
             const res = await window.PortalAPI.uploadClaimDocument(claimId, formData);
@@ -3514,6 +3475,13 @@
             }
 
             fileEl.value = '';
+            if (customNameEl) {
+                customNameEl.value = '';
+                customNameEl.required = false;
+            }
+            if (customNameWrap && selectedDocType !== 'OTHER') {
+                customNameWrap.classList.add('hidden');
+            }
             await openClaimDetailModal(claimId);
         } catch (error) {
             console.error('[PortalApp] Lỗi tải lên chứng từ:', error.message);
@@ -3799,7 +3767,12 @@
         policy: null,
         provider: null,
         diagnosis: null,
-        lastAutoFilledDiagnosis: ''
+        lastAutoFilledDiagnosis: '',
+        isDiagnosisCodeManual: false,
+        diagnosisSuggestTimer: null,
+        diagnosisSuggestSeq: 0,
+        currentIcd10Suggestions: [],
+        documentRowSeq: 1
     };
 
     /**
@@ -3849,6 +3822,7 @@
             rootEl.classList.toggle('is-selected', hasValue);
             if (hasValue) {
                 rootEl.classList.remove('is-invalid');
+                searchInput.setAttribute('aria-invalid', 'false');
             }
             if (clearBtn) {
                 clearBtn.classList.toggle('hidden', !hasValue && !hasText);
@@ -3889,8 +3863,9 @@
         /**
          * Chọn một mục từ danh sách kết quả
          * @param {Object} item Mục được chọn
+         * @param {Object} [opts={}] Tùy chọn ({ silent: boolean })
          */
-        function selectItem(item) {
+        function selectItem(item, opts = {}) {
             if (!item) return;
             selectedItem = item;
             const val = String(config.getValue(item) || '').trim();
@@ -3900,7 +3875,7 @@
             searchInput.value = label;
             syncVisualState();
             closeDropdown();
-            if (typeof config.onSelect === 'function') {
+            if (!opts.silent && typeof config.onSelect === 'function') {
                 config.onSelect(item);
             }
         }
@@ -3915,6 +3890,7 @@
             hiddenInput.value = '';
             searchInput.value = '';
             rootEl.classList.remove('is-invalid');
+            searchInput.setAttribute('aria-invalid', 'false');
             syncVisualState();
             closeDropdown();
             if (!opts.silent && typeof config.onClear === 'function') {
@@ -4053,6 +4029,7 @@
                 activeIndex = (activeIndex - 1 + currentItems.length) % currentItems.length;
                 updateActiveOption();
             } else if (e.key === 'Enter') {
+                if (e.isComposing) return;
                 if (isOpen && activeIndex >= 0 && currentItems[activeIndex]) {
                     e.preventDefault();
                     selectItem(currentItems[activeIndex]);
@@ -4100,20 +4077,154 @@
             getSelectedItem: () => selectedItem,
             markInvalid: () => {
                 rootEl.classList.add('is-invalid');
+                searchInput.setAttribute('aria-invalid', 'true');
                 searchInput.focus();
                 triggerSearch(searchInput.value.trim(), true);
             },
             clearInvalid: () => {
                 rootEl.classList.remove('is-invalid');
+                searchInput.setAttribute('aria-invalid', 'false');
             }
         };
+    }
+
+    /**
+     * Cập nhật khung tóm tắt gọn thông tin khách hàng / hợp đồng tại mục Thông tin chung
+     * @param {Object|null} policy Bản ghi hợp đồng đã chọn (hoặc null để ẩn khung)
+     */
+    function updateNewClaimPolicySummary(policy) {
+        try {
+            const summaryCard = document.getElementById('new-claim-policy-summary');
+            const nameEl = document.getElementById('summary-customer-name');
+            const numberEl = document.getElementById('summary-policy-number');
+            const insurerEl = document.getElementById('summary-insurer-name');
+            if (!summaryCard) return;
+
+            if (!policy) {
+                summaryCard.classList.add('hidden');
+                if (nameEl) nameEl.textContent = '—';
+                if (numberEl) numberEl.textContent = '—';
+                if (insurerEl) insurerEl.textContent = '—';
+                return;
+            }
+
+            if (nameEl) nameEl.textContent = policy.CustomerName || '—';
+            if (numberEl) numberEl.textContent = policy.PolicyNumber || policy.PolicyID || '—';
+            if (insurerEl) insurerEl.textContent = policy.InsurerName || '—';
+            summaryCard.classList.remove('hidden');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi cập nhật khung tóm tắt hợp đồng:', error.message);
+        }
+    }
+
+    /**
+     * Hiển thị hàng chip gợi ý nhanh mã ICD-10 dựa trên nội dung chẩn đoán
+     * @param {Array<Object>} items Danh sách mã ICD-10 gợi ý
+     */
+    function renderIcd10Suggestions(items) {
+        try {
+            const barEl = document.getElementById('icd10-suggestions-bar');
+            const listEl = document.getElementById('icd10-suggestions-list');
+            if (!barEl || !listEl) return;
+
+            const safeItems = Array.isArray(items) ? items : [];
+            NewClaimComboboxes.currentIcd10Suggestions = safeItems;
+
+            if (safeItems.length === 0) {
+                listEl.innerHTML = '';
+                barEl.classList.add('hidden');
+                return;
+            }
+
+            const selectedCode = document.getElementById('claim-diagnosis-code')?.value.trim().toUpperCase() || '';
+            listEl.innerHTML = safeItems
+                .slice(0, 4)
+                .map((item, idx) => {
+                    const isSelected = Boolean(selectedCode && item.code.toUpperCase() === selectedCode);
+                    return `
+                        <button type="button"
+                            class="icd10-suggestion-chip ${isSelected ? 'is-selected' : ''}"
+                            data-suggestion-index="${idx}"
+                            title="${escapeHtml(`${item.code} - ${item.name}`)}">
+                            <span class="icd10-chip-code">${escapeHtml(item.code)}</span>
+                            <span class="icd10-chip-name">${escapeHtml(item.name)}</span>
+                        </button>
+                    `;
+                })
+                .join('');
+            barEl.classList.remove('hidden');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi hiển thị chip gợi ý ICD-10:', error.message);
+        }
+    }
+
+    /**
+     * Xóa và ẩn thanh gợi ý nhanh mã ICD-10
+     */
+    function clearIcd10Suggestions() {
+        try {
+            if (NewClaimComboboxes.diagnosisSuggestTimer) {
+                window.clearTimeout(NewClaimComboboxes.diagnosisSuggestTimer);
+                NewClaimComboboxes.diagnosisSuggestTimer = null;
+            }
+            NewClaimComboboxes.diagnosisSuggestSeq += 1;
+            NewClaimComboboxes.currentIcd10Suggestions = [];
+            renderIcd10Suggestions([]);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi xóa thanh gợi ý ICD-10:', error.message);
+        }
+    }
+
+    /**
+     * Tự động dự đoán và gợi ý mã bệnh ICD-10 khi người dùng nhập Chẩn đoán
+     * @param {string} diagnosisText Nội dung chẩn đoán người dùng nhập
+     */
+    function scheduleIcd10SuggestionFromDiagnosis(diagnosisText) {
+        try {
+            if (NewClaimComboboxes.diagnosisSuggestTimer) {
+                window.clearTimeout(NewClaimComboboxes.diagnosisSuggestTimer);
+                NewClaimComboboxes.diagnosisSuggestTimer = null;
+            }
+
+            const trimmed = String(diagnosisText || '').trim();
+            if (trimmed.length < 2) {
+                clearIcd10Suggestions();
+                if (!NewClaimComboboxes.isDiagnosisCodeManual) {
+                    NewClaimComboboxes.diagnosis?.clear({ silent: true });
+                }
+                return;
+            }
+
+            const seq = ++NewClaimComboboxes.diagnosisSuggestSeq;
+            NewClaimComboboxes.diagnosisSuggestTimer = window.setTimeout(async () => {
+                try {
+                    const res = await window.PortalAPI.suggestIcd10(trimmed, 5);
+                    if (seq !== NewClaimComboboxes.diagnosisSuggestSeq) return;
+
+                    const suggestions = Array.isArray(res.data) ? res.data : [];
+                    if (
+                        suggestions.length > 0 &&
+                        !NewClaimComboboxes.isDiagnosisCodeManual &&
+                        (suggestions[0].confidence === 'high' || suggestions[0].confidence === 'medium')
+                    ) {
+                        NewClaimComboboxes.diagnosis?.selectItem(suggestions[0], { silent: true });
+                    }
+                    renderIcd10Suggestions(suggestions);
+                } catch (err) {
+                    if (seq !== NewClaimComboboxes.diagnosisSuggestSeq) return;
+                    console.warn('[PortalApp] Không thể tự gợi ý mã ICD-10:', err.message);
+                }
+            }, 300);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi lập lịch gợi ý ICD-10:', error.message);
+        }
     }
 
     /**
      * Khởi tạo 3 bộ Tìm kiếm & Chọn cho Biểu mẫu Nộp hồ sơ mới (Hợp đồng, Cơ sở y tế, Mã bệnh ICD-10)
      */
     function initNewClaimComboboxes() {
-        // 1. Combobox Hợp đồng
+        // 1. Combobox Hợp đồng (tối giản, bỏ thông tin trạng thái)
         if (!NewClaimComboboxes.policy) {
             NewClaimComboboxes.policy = createSearchableSelect({
                 rootId: 'claim-policy-combobox',
@@ -4122,19 +4233,14 @@
                 clearId: 'claim-policy-clear',
                 dropdownId: 'claim-policy-dropdown',
                 debounceMs: 180,
-                hintText: 'Gõ số hợp đồng, tên khách hàng, CCCD hoặc DNBH để tìm kiếm',
                 emptyText: 'Không tìm thấy hợp đồng bảo hiểm phù hợp.',
                 getValue: (p) => p.PolicyID,
-                getDisplayLabel: (p) => `${p.PolicyNumber || p.PolicyID} - ${p.CustomerName || ''}`.trim(),
+                getDisplayLabel: (p) => `${p.CustomerName || ''} — ${p.PolicyNumber || p.PolicyID}`.trim(),
                 renderOption: (p) => {
-                    const isEffective = String(p.PolicyStatus || '').toUpperCase() === 'EFFECTIVE';
-                    const statusLabel = isEffective ? 'Hiệu lực' : (p.PolicyStatus || 'Khác');
-                    const tagClass = isEffective ? 'tag-success' : 'tag-warning';
                     const subParts = [p.InsurerName, p.IdentityNumber ? `CCCD: ${p.IdentityNumber}` : ''].filter(Boolean);
                     return `
                         <div class="searchable-select-option-head">
-                            <span class="searchable-select-option-title">${escapeHtml(p.PolicyNumber || p.PolicyID)} — ${escapeHtml(p.CustomerName || '')}</span>
-                            <span class="searchable-select-tag ${tagClass}">${escapeHtml(statusLabel)}</span>
+                            <span class="searchable-select-option-title">${escapeHtml(p.CustomerName || '')} — ${escapeHtml(p.PolicyNumber || p.PolicyID)}</span>
                         </div>
                         <div class="searchable-select-option-sub">${escapeHtml(subParts.join(' • '))}</div>
                     `;
@@ -4162,6 +4268,12 @@
                         console.error('[PortalApp] Lỗi tìm kiếm hợp đồng:', error.message);
                         throw error;
                     }
+                },
+                onSelect: (policy) => {
+                    updateNewClaimPolicySummary(policy);
+                },
+                onClear: () => {
+                    updateNewClaimPolicySummary(null);
                 }
             });
         }
@@ -4175,19 +4287,14 @@
                 clearId: 'claim-provider-clear',
                 dropdownId: 'claim-provider-dropdown',
                 debounceMs: 180,
-                hintText: 'Gõ tên bệnh viện, phòng khám hoặc địa chỉ để tìm kiếm',
                 emptyText: 'Không tìm thấy cơ sở y tế phù hợp.',
                 getValue: (pr) => pr.ProviderID,
-                getDisplayLabel: (pr) =>
-                    `${pr.ProviderName || pr.ProviderID} ${pr.IsCashlessNetwork ? '(Bảo lãnh viện phí)' : '(Thanh toán trả sau)'}`,
+                getDisplayLabel: (pr) => pr.ProviderName || pr.ProviderID,
                 renderOption: (pr) => {
-                    const cashlessText = pr.IsCashlessNetwork ? 'Bảo lãnh VP' : 'Trả sau';
-                    const tagClass = pr.IsCashlessNetwork ? 'tag-teal' : '';
                     const subParts = [pr.ProviderType, pr.Address].filter(Boolean);
                     return `
                         <div class="searchable-select-option-head">
                             <span class="searchable-select-option-title">${escapeHtml(pr.ProviderName || pr.ProviderID)}</span>
-                            <span class="searchable-select-tag ${tagClass}">${escapeHtml(cashlessText)}</span>
                         </div>
                         <div class="searchable-select-option-sub">${escapeHtml(subParts.join(' • '))}</div>
                     `;
@@ -4227,7 +4334,6 @@
                 clearId: 'claim-diagnosis-clear',
                 dropdownId: 'claim-diagnosis-dropdown',
                 debounceMs: 200,
-                hintText: 'Gõ mã ICD-10 (VD: K29.7, J06.9) hoặc tên bệnh để tra cứu',
                 emptyText: 'Không tìm thấy mã bệnh ICD-10 phù hợp trong danh mục quy định.',
                 getValue: (item) => item.code,
                 getDisplayLabel: (item) => `${item.code} - ${item.name}`,
@@ -4248,6 +4354,8 @@
                     }
                 },
                 onSelect: (item) => {
+                    // Đánh dấu người dùng đã chủ động chọn mã ICD-10 để không bị tự động ghi đè
+                    NewClaimComboboxes.isDiagnosisCodeManual = true;
                     // Tự động gợi ý điền ô Chẩn đoán nếu đang trống hoặc đang giữ gợi ý cũ (vẫn cho phép người dùng sửa tự do)
                     const descInput = document.getElementById('claim-diagnosis-desc');
                     if (descInput && item && item.name) {
@@ -4256,6 +4364,15 @@
                             descInput.value = item.name;
                             NewClaimComboboxes.lastAutoFilledDiagnosis = item.name;
                         }
+                    }
+                    if (NewClaimComboboxes.currentIcd10Suggestions.length > 0) {
+                        renderIcd10Suggestions(NewClaimComboboxes.currentIcd10Suggestions);
+                    }
+                },
+                onClear: () => {
+                    NewClaimComboboxes.isDiagnosisCodeManual = false;
+                    if (NewClaimComboboxes.currentIcd10Suggestions.length > 0) {
+                        renderIcd10Suggestions(NewClaimComboboxes.currentIcd10Suggestions);
                     }
                 }
             });
@@ -4311,11 +4428,11 @@
                 </td>
                 <td>
                     <select class="form-select expense-benefit-input">
-                        <option value="OUT_EXAM">OUT_EXAM - Khám ngoại trú</option>
-                        <option value="OUT_DRUG">OUT_DRUG - Thuốc theo toa</option>
-                        <option value="OUT_TEST" selected>OUT_TEST - Xét nghiệm / Chẩn đoán hình ảnh</option>
-                        <option value="IN_HOSP">IN_HOSP - Viện phí nội trú</option>
-                        <option value="SURGERY">SURGERY - Phẫu thuật</option>
+                        <option value="OUT_EXAM">Khám ngoại trú</option>
+                        <option value="OUT_DRUG">Thuốc theo toa</option>
+                        <option value="OUT_TEST" selected>Xét nghiệm / Chẩn đoán hình ảnh</option>
+                        <option value="IN_HOSP">Viện phí nội trú</option>
+                        <option value="SURGERY">Phẫu thuật</option>
                     </select>
                 </td>
                 <td>
@@ -4336,6 +4453,76 @@
             recalculateNewClaimTotal();
         } catch (error) {
             console.error('[PortalApp] Lỗi khi thêm dòng chi phí:', error.message);
+        }
+    }
+
+    /**
+     * Thêm một dòng chứng từ đính kèm mới vào biểu mẫu nộp hồ sơ (tối đa 10 tệp)
+     * @param {string} [defaultDocType='MEDICAL_PRESCRIPTION'] Loại chứng từ mặc định của dòng mới
+     */
+    function addDocumentRow(defaultDocType = 'MEDICAL_PRESCRIPTION') {
+        try {
+            const container = document.getElementById('document-rows-container');
+            if (!container) return;
+
+            const currentRows = container.querySelectorAll('.document-upload-row');
+            if (currentRows.length >= 10) {
+                showToast('Mỗi hồ sơ chỉ hỗ trợ đính kèm tối đa 10 tệp chứng từ trong một lần nộp.', 'warning');
+                return;
+            }
+
+            NewClaimComboboxes.documentRowSeq += 1;
+            const seq = NewClaimComboboxes.documentRowSeq;
+            const typeId = `new-claim-doc-type-${seq}`;
+            const fileId = `new-claim-file-${seq}`;
+            const customId = `new-claim-doc-custom-${seq}`;
+
+            const rowEl = document.createElement('div');
+            rowEl.className = 'document-upload-row';
+            rowEl.innerHTML = `
+                <div class="form-field">
+                    <label for="${typeId}" class="form-label">Loại chứng từ <span class="required" aria-hidden="true">*</span></label>
+                    <select id="${typeId}" class="form-select new-claim-doc-type" required>
+                        <option value="FINANCIAL_INVOICE" ${defaultDocType === 'FINANCIAL_INVOICE' ? 'selected' : ''}>Hóa đơn tài chính</option>
+                        <option value="MEDICAL_PRESCRIPTION" ${defaultDocType === 'MEDICAL_PRESCRIPTION' ? 'selected' : ''}>Toa thuốc</option>
+                        <option value="DISCHARGE_SUMMARY" ${defaultDocType === 'DISCHARGE_SUMMARY' ? 'selected' : ''}>Giấy ra viện</option>
+                        <option value="TEST_RESULT" ${defaultDocType === 'TEST_RESULT' ? 'selected' : ''}>Kết quả xét nghiệm</option>
+                        <option value="OTHER" ${defaultDocType === 'OTHER' ? 'selected' : ''}>Khác</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="${fileId}" class="form-label">Chọn tệp (PDF, JPG, PNG, DOC) <span class="required" aria-hidden="true">*</span></label>
+                    <input type="file" id="${fileId}" class="form-input new-claim-file-input"
+                        accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" aria-invalid="false" required />
+                </div>
+                <div class="document-upload-row-action">
+                    <button type="button" class="btn btn-danger-ghost btn-sm btn-remove-document"
+                        title="Xóa chứng từ" aria-label="Xóa dòng chứng từ">✕</button>
+                </div>
+                <div class="form-field new-claim-doc-custom-wrap ${defaultDocType === 'OTHER' ? '' : 'hidden'}">
+                    <label for="${customId}" class="form-label">Tên chứng từ khác <span class="required" aria-hidden="true">*</span></label>
+                    <input type="text" id="${customId}" class="form-input new-claim-doc-custom-input"
+                        maxlength="50" placeholder="VD: Bảng kê chi tiết thuốc, Bản sao Giấy chứng sinh..." />
+                </div>
+            `;
+            container.appendChild(rowEl);
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi thêm dòng chứng từ:', error.message);
+        }
+    }
+
+    /**
+     * Đặt lại khu vực chứng từ đính kèm về 1 dòng mặc định sạch sẽ
+     */
+    function resetDocumentRows() {
+        try {
+            const container = document.getElementById('document-rows-container');
+            if (!container) return;
+            container.innerHTML = '';
+            NewClaimComboboxes.documentRowSeq = 0;
+            addDocumentRow('FINANCIAL_INVOICE');
+        } catch (error) {
+            console.error('[PortalApp] Lỗi khi đặt lại danh sách chứng từ:', error.message);
         }
     }
 
@@ -4429,12 +4616,40 @@
                 return;
             }
 
-            const fileInput = document.getElementById('new-claim-file');
-            const docTypeInput = document.getElementById('new-claim-doc-type');
-            const initialFile = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
-            if (!initialFile) {
+            // Thu thập toàn bộ danh sách tệp chứng từ đính kèm (tối thiểu 1 tệp, hỗ trợ nhiều tệp)
+            const documentRowEls = document.querySelectorAll('#document-rows-container .document-upload-row');
+            const documents = [];
+            for (const rowEl of documentRowEls) {
+                const fileInput = rowEl.querySelector('.new-claim-file-input');
+                const docTypeEl = rowEl.querySelector('.new-claim-doc-type');
+                const customInput = rowEl.querySelector('.new-claim-doc-custom-input');
+                const selectedType = docTypeEl ? docTypeEl.value : 'FINANCIAL_INVOICE';
+                const customName = customInput ? customInput.value.trim() : '';
+
+                if (selectedType === 'OTHER' && !customName) {
+                    showToast('Vui lòng nhập tên chứng từ khi chọn "Khác".', 'warning');
+                    customInput?.focus();
+                    return;
+                }
+
+                const pickedFile = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+                if (!pickedFile) {
+                    if (fileInput) {
+                        fileInput.setAttribute('aria-invalid', 'true');
+                        fileInput.focus();
+                    }
+                    showToast('Vui lòng chọn tệp cho tất cả dòng chứng từ (hoặc xóa dòng chưa dùng).', 'warning');
+                    return;
+                }
+                if (fileInput) fileInput.setAttribute('aria-invalid', 'false');
+                documents.push({
+                    file: pickedFile,
+                    documentType: selectedType === 'OTHER' && customName ? customName : selectedType
+                });
+            }
+
+            if (documents.length === 0) {
                 showToast('Vui lòng đính kèm tối thiểu 1 tệp chứng từ trước khi nộp hồ sơ mới.', 'warning');
-                fileInput?.focus();
                 return;
             }
 
@@ -4483,26 +4698,43 @@
                 expenses
             };
 
-            const initialDocType = docTypeInput ? docTypeInput.value : 'FINANCIAL_INVOICE';
-            const res = await window.PortalAPI.createClaim(payload, initialFile, initialDocType);
-            const createdClaim = res.data || {};
-            const newClaimId = createdClaim.ClaimID || createdClaim.claimId;
-            if (fileInput) fileInput.value = '';
+            const submitBtn = document.getElementById('btn-submit-new-claim');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.dataset.originalText = submitBtn.textContent;
+                submitBtn.textContent = 'Đang nộp...';
+            }
 
-            showToast(res.message || 'Nộp hồ sơ bồi thường mới thành công!', 'success');
+            try {
+                const res = await window.PortalAPI.createClaim(payload, documents);
+                const createdClaim = res.data || {};
+                const newClaimId = createdClaim.ClaimID || createdClaim.claimId;
 
-            // Đặt lại lựa chọn tìm kiếm để lần nộp tiếp theo luôn sạch sẽ
-            NewClaimComboboxes.policy?.clear({ silent: true });
-            NewClaimComboboxes.provider?.clear({ silent: true });
-            NewClaimComboboxes.diagnosis?.clear({ silent: true });
-            NewClaimComboboxes.lastAutoFilledDiagnosis = '';
-            const descElAfterSubmit = document.getElementById('claim-diagnosis-desc');
-            if (descElAfterSubmit) descElAfterSubmit.value = '';
+                showToast(res.message || 'Nộp hồ sơ bồi thường mới thành công!', 'success');
 
-            // Chuyển sang phân hệ Quản lý Hồ sơ và mở ngay Modal chi tiết hồ sơ vừa tạo
-            await switchTab('tab-claims');
-            if (newClaimId) {
-                await openClaimDetailModal(newClaimId);
+                // Đặt lại lựa chọn tìm kiếm và danh sách chứng từ để lần nộp tiếp theo luôn sạch sẽ
+                NewClaimComboboxes.policy?.clear({ silent: true });
+                NewClaimComboboxes.provider?.clear({ silent: true });
+                NewClaimComboboxes.diagnosis?.clear({ silent: true });
+                NewClaimComboboxes.lastAutoFilledDiagnosis = '';
+                NewClaimComboboxes.isDiagnosisCodeManual = false;
+                updateNewClaimPolicySummary(null);
+                clearIcd10Suggestions();
+                resetDocumentRows();
+
+                const descElAfterSubmit = document.getElementById('claim-diagnosis-desc');
+                if (descElAfterSubmit) descElAfterSubmit.value = '';
+
+                // Chuyển sang phân hệ Quản lý Hồ sơ và mở ngay Modal chi tiết hồ sơ vừa tạo
+                await switchTab('tab-claims');
+                if (newClaimId) {
+                    await openClaimDetailModal(newClaimId);
+                }
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = submitBtn.dataset.originalText || 'Nộp hồ sơ';
+                }
             }
         } catch (error) {
             console.error('[PortalApp] Lỗi khi nộp hồ sơ bồi thường mới:', error.message);
@@ -7765,26 +7997,6 @@
             document.getElementById('btn-open-insurer-decision-dialog')?.addEventListener('click', () => {
                 openInsurerDecisionDialog();
             });
-            document.getElementById('decision-status-select')?.addEventListener('change', () => {
-                syncDecisionDialogSections();
-            });
-            document.getElementById('btn-decision-fill-full')?.addEventListener('click', () => {
-                applyDecisionQuickFill(1);
-            });
-            document.getElementById('btn-decision-fill-80')?.addEventListener('click', () => {
-                applyDecisionQuickFill(0.8);
-            });
-            document.getElementById('btn-decision-fill-zero')?.addEventListener('click', () => {
-                applyDecisionQuickFill(0);
-            });
-            document.getElementById('decision-expenses-tbody')?.addEventListener('input', (e) => {
-                if (
-                    e.target.classList.contains('decision-exp-approved') ||
-                    e.target.classList.contains('decision-exp-eligible')
-                ) {
-                    recalculateDecisionTotals();
-                }
-            });
             document.getElementById('btn-cancel-insurer-decision')?.addEventListener('click', () => {
                 const dlg = document.getElementById('insurer-decision-dialog');
                 if (dlg && dlg.open) dlg.close();
@@ -7795,6 +8007,28 @@
             document
                 .getElementById('claim-document-upload-form')
                 ?.addEventListener('submit', handleUploadClaimDocument);
+
+            // Ẩn/hiện ô nhập tên chứng từ khi chọn "Chứng từ khác" trong phần bổ sung chứng từ
+            document.getElementById('upload-doc-type')?.addEventListener('change', (e) => {
+                const isOther = e.target.value === 'OTHER';
+                const wrap = document.getElementById('upload-doc-custom-name-wrap');
+                const input = document.getElementById('upload-doc-custom-name');
+                if (wrap) wrap.classList.toggle('hidden', !isOther);
+                if (input) {
+                    input.required = isOther;
+                    if (isOther) input.focus();
+                    else input.value = '';
+                }
+            });
+
+            // Nút bật/tắt lịch sử các lần DNBH trả kết quả trong hộp thoại
+            document.getElementById('btn-toggle-inbound-history')?.addEventListener('click', (e) => {
+                const listEl = document.getElementById('inbound-history-list');
+                if (!listEl) return;
+                const willOpen = listEl.classList.contains('hidden');
+                listEl.classList.toggle('hidden', !willOpen);
+                e.currentTarget.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            });
 
             // 6b. Hộp thoại xem trước chứng từ & Hộp thoại ghi nhận phản hồi DNBH (Native <dialog> + fallback light-dismiss)
             const docPreviewDialog = document.getElementById('document-preview-dialog');
@@ -7873,6 +8107,58 @@
                 addExpenseRow();
             });
 
+            document.getElementById('btn-add-document-row')?.addEventListener('click', () => {
+                addDocumentRow();
+            });
+
+            const documentRowsContainer = document.getElementById('document-rows-container');
+            if (documentRowsContainer) {
+                documentRowsContainer.addEventListener('click', (e) => {
+                    const removeBtn = e.target.closest('.btn-remove-document');
+                    if (!removeBtn) return;
+                    const rows = documentRowsContainer.querySelectorAll('.document-upload-row');
+                    if (rows.length <= 1) {
+                        showToast('Hồ sơ bắt buộc phải có tối thiểu 1 chứng từ đính kèm.', 'warning');
+                        return;
+                    }
+                    const row = removeBtn.closest('.document-upload-row');
+                    if (row) row.remove();
+                });
+                documentRowsContainer.addEventListener('change', (e) => {
+                    if (e.target.classList.contains('new-claim-file-input')) {
+                        e.target.setAttribute('aria-invalid', 'false');
+                    } else if (e.target.classList.contains('new-claim-doc-type')) {
+                        const row = e.target.closest('.document-upload-row');
+                        const wrap = row?.querySelector('.new-claim-doc-custom-wrap');
+                        const input = row?.querySelector('.new-claim-doc-custom-input');
+                        const isOther = e.target.value === 'OTHER';
+                        if (wrap) wrap.classList.toggle('hidden', !isOther);
+                        if (input) {
+                            input.required = isOther;
+                            if (isOther) input.focus();
+                            else input.value = '';
+                        }
+                    }
+                });
+            }
+
+            // Tự động đoán / gợi ý mã ICD-10 khi người dùng nhập nội dung Chẩn đoán
+            document.getElementById('claim-diagnosis-desc')?.addEventListener('input', (e) => {
+                NewClaimComboboxes.isDiagnosisCodeManual = false;
+                scheduleIcd10SuggestionFromDiagnosis(e.target.value);
+            });
+
+            document.getElementById('icd10-suggestions-list')?.addEventListener('click', (e) => {
+                const chipBtn = e.target.closest('.icd10-suggestion-chip');
+                if (!chipBtn) return;
+                const idx = Number(chipBtn.getAttribute('data-suggestion-index'));
+                const chosen = NewClaimComboboxes.currentIcd10Suggestions[idx];
+                if (!chosen) return;
+                NewClaimComboboxes.isDiagnosisCodeManual = true;
+                NewClaimComboboxes.diagnosis?.selectItem(chosen, { silent: true });
+                renderIcd10Suggestions(NewClaimComboboxes.currentIcd10Suggestions);
+            });
+
             const expenseTbody = document.getElementById('expense-rows-tbody');
             if (expenseTbody) {
                 expenseTbody.addEventListener('input', (e) => {
@@ -7900,6 +8186,10 @@
                 NewClaimComboboxes.provider?.clear({ silent: true });
                 NewClaimComboboxes.diagnosis?.clear({ silent: true });
                 NewClaimComboboxes.lastAutoFilledDiagnosis = '';
+                NewClaimComboboxes.isDiagnosisCodeManual = false;
+                updateNewClaimPolicySummary(null);
+                clearIcd10Suggestions();
+                resetDocumentRows();
                 window.setTimeout(() => {
                     const today = new Date().toISOString().slice(0, 10);
                     const incidentDateInput = document.getElementById('claim-incident-date');

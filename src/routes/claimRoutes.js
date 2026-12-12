@@ -149,9 +149,16 @@ router.post('/:id/documents', optionalAuthenticate, authorizePermission('CLAIMS_
             });
         }
 
+        const rawDocType = String(req.body.documentType || 'OTHER').trim();
+        const customDocName = String(req.body.customDocumentName || '').trim();
+        const resolvedDocType =
+            rawDocType.toUpperCase() === 'OTHER' && customDocName
+                ? customDocName.slice(0, 50)
+                : rawDocType.slice(0, 50);
+
         const docData = {
             claimId,
-            documentType: req.body.documentType || 'OTHER',
+            documentType: resolvedDocType || 'OTHER',
             originalName: req.file.originalname,
             mimeType: req.file.mimetype,
             source: req.body.source || 'customer'

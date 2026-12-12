@@ -488,7 +488,7 @@ async function getDashboardStats(filters = {}) {
  * @param {Object} payload Dữ liệu đầu vào từ Portal
  * @returns {Promise<Object>} Hồ sơ bồi thường vừa được khởi tạo
  */
-async function createClaim(payload = {}, uploadedFile = null) {
+async function createClaim(payload = {}, uploadedFilesInput = null) {
     const {
         policyId,
         PolicyID,
@@ -525,8 +525,10 @@ async function createClaim(payload = {}, uploadedFile = null) {
         return err;
     };
 
-    // 1. Kiểm tra bắt buộc tối thiểu 1 tệp chứng từ đính kèm hợp lệ
-    if (!uploadedFile || !Buffer.isBuffer(uploadedFile.buffer) || uploadedFile.buffer.length === 0) {
+    // 1. Kiểm tra bắt buộc tối thiểu 1 tệp chứng từ đính kèm hợp lệ (hỗ trợ cả 1 tệp lẫn nhiều tệp)
+    const normalizedUploadedFiles = (Array.isArray(uploadedFilesInput) ? uploadedFilesInput : [uploadedFilesInput])
+        .filter((f) => f && Buffer.isBuffer(f.buffer) && f.buffer.length > 0);
+    if (normalizedUploadedFiles.length === 0) {
         throw createBadRequest('Vui lòng đính kèm tối thiểu 1 tệp chứng từ khi nộp hồ sơ mới.');
     }
 
@@ -608,7 +610,7 @@ async function createClaim(payload = {}, uploadedFile = null) {
     }
 
     let client = null;
-    let savedAbsoluteFilePath = null;
+    const savedAbsoluteFilePaths = [];
     try {
         client = await db.getClient();
         await client.query('BEGIN');
@@ -738,12 +740,7 @@ async function createClaim(payload = {}, uploadedFile = null) {
             });
         }
 
-        // 6. Lưu tệp chứng từ bắt buộc ban đầu vào kho lưu trữ và bảng ChungTuBoiThuong trong cùng Transaction
-        const fileHash = crypto.createHash('sha256').update(uploadedFile.buffer).digest('hex');
-        const relativeKey = storageService.buildRelativeKey(claimId, uploadedFile.originalname || 'document.bin');
-        const savedFile = await storageService.saveFile(relativeKey, uploadedFile.buffer);
-        savedAbsoluteFilePath = savedFile.absolutePath;
-
+        // 6. Lưu toàn bộ danh sách tệp chứng từ ban đầu vào kho lưu trữ và bảng ChungTuBoiThuong trong cùng Transaction
         const docMaxRes = await client.query(`
             SELECT COALESCE(
                 MAX(
@@ -757,29 +754,54 @@ async function createClaim(payload = {}, uploadedFile = null) {
             ) AS max_num
             FROM ChungTuBoiThuong;
         `);
-        const documentId = `DOC${String(Number(docMaxRes.rows[0]?.max_num || 0) + 1).padStart(3, '0')}`;
-        const initialDocType = String(uploadedFile.documentType || 'FINANCIAL_INVOICE').trim().toUpperCase();
-        const initialDocSource = String(uploadedFile.source || 'customer').trim();
+        let docBase = Number(docMaxRes.rows[0]?.max_num || 0);
+        const insertedDocuments = [];
 
-        await client.query(
-            `INSERT INTO ChungTuBoiThuong (
-                MaChungTu, MaYCBT, LoaiChungTu, DuongDanTep, DinhDangTep,
-                KichThuocTep, MaBamTep, NguonTaiLen, ThoiGianTaiLen, TrangThaiXacMinh
-            ) VALUES (
-                $1, $2, $3, $4, $5,
-                $6, $7, $8, CURRENT_TIMESTAMP, 'PENDING'
-            );`,
-            [
-                documentId,
-                claimId,
-                initialDocType,
-                relativeKey,
-                uploadedFile.mimetype || 'application/octet-stream',
-                uploadedFile.size || uploadedFile.buffer.length,
-                fileHash,
-                initialDocSource
-            ]
-        );
+        for (const fileItem of normalizedUploadedFiles) {
+            docBase += 1;
+            const documentId = `DOC${String(docBase).padStart(3, '0')}`;
+            const fileHash = crypto.createHash('sha256').update(fileItem.buffer).digest('hex');
+            const relativeKey = storageService.buildRelativeKey(claimId, fileItem.originalname || 'document.bin');
+            const savedFile = await storageService.saveFile(relativeKey, fileItem.buffer);
+            savedAbsoluteFilePaths.push(savedFile.absolutePath);
+
+            const rawDocType = String(fileItem.documentType || 'FINANCIAL_INVOICE').trim();
+            const isStandardCode = /^[A-Z0-9_]+$/i.test(rawDocType);
+            const docType = (isStandardCode ? rawDocType.toUpperCase() : rawDocType).slice(0, 50) || 'FINANCIAL_INVOICE';
+            const docSource = String(fileItem.source || 'customer').trim();
+
+            await client.query(
+                `INSERT INTO ChungTuBoiThuong (
+                    MaChungTu, MaYCBT, LoaiChungTu, DuongDanTep, DinhDangTep,
+                    KichThuocTep, MaBamTep, NguonTaiLen, ThoiGianTaiLen, TrangThaiXacMinh
+                ) VALUES (
+                    $1, $2, $3, $4, $5,
+                    $6, $7, $8, CURRENT_TIMESTAMP, 'PENDING'
+                );`,
+                [
+                    documentId,
+                    claimId,
+                    docType,
+                    relativeKey,
+                    fileItem.mimetype || 'application/octet-stream',
+                    fileItem.size || fileItem.buffer.length,
+                    fileHash,
+                    docSource
+                ]
+            );
+
+            insertedDocuments.push({
+                DocumentID: documentId,
+                ClaimID: claimId,
+                DocumentType: docType,
+                FilePath: relativeKey,
+                MimeType: fileItem.mimetype || 'application/octet-stream',
+                FileSize: fileItem.size || fileItem.buffer.length,
+                FileHash: fileHash,
+                Source: docSource,
+                VerificationStatus: 'PENDING'
+            });
+        }
 
         // 7. Ghi nhận lịch sử khởi tạo vào bảng LichSuBoiThuong
         const hisMaxRes = await client.query(
@@ -825,7 +847,8 @@ async function createClaim(payload = {}, uploadedFile = null) {
                 DischargeDate: resolvedDischargeDate,
                 TreatmentType: resolvedClaimType
             },
-            expenses: insertedExpenses
+            expenses: insertedExpenses,
+            documents: insertedDocuments
         };
     } catch (error) {
         if (client) {
@@ -835,9 +858,9 @@ async function createClaim(payload = {}, uploadedFile = null) {
                 console.error('Lỗi khi ROLLBACK giao dịch tạo hồ sơ:', rbErr.message);
             }
         }
-        if (savedAbsoluteFilePath) {
+        for (const filePathToClean of savedAbsoluteFilePaths) {
             try {
-                await fs.promises.unlink(savedAbsoluteFilePath);
+                await fs.promises.unlink(filePathToClean);
             } catch (unlinkErr) {
                 if (unlinkErr.code !== 'ENOENT') {
                     console.error('Không thể dọn tệp chứng từ sau khi ROLLBACK:', unlinkErr.message);
@@ -941,7 +964,7 @@ async function submitClaimToInsurer(claimId, options = {}) {
         if (normOldStatus !== 'PreValidationOk') {
             const notReadyErr = new Error(
                 `Hồ sơ ${claimId} chưa đạt tiền kiểm (trạng thái hiện tại: "${getClaimStatusLabelVi(normOldStatus)}"). ` +
-                    'Vui lòng chạy Tiền kiểm tra và chỉ gửi DNBH khi hồ sơ ở trạng thái "Đạt tiền kiểm".'
+                'Vui lòng chạy Tiền kiểm tra và chỉ gửi DNBH khi hồ sơ ở trạng thái "Đạt tiền kiểm".'
             );
             notReadyErr.statusCode = 400;
             throw notReadyErr;
@@ -1167,7 +1190,7 @@ async function recordInsurerDecision(claimId, decisionData = {}) {
         ) {
             const notSentErr = new Error(
                 `Hồ sơ ${claimId} chưa được gửi sang DNBH hoặc đang chờ gửi lại (trạng thái hiện tại: "${getClaimStatusLabelVi(normOldStatus)}"). ` +
-                    'Chỉ ghi nhận kết quả DNBH sau khi hồ sơ đã được gửi thành công.'
+                'Chỉ ghi nhận kết quả DNBH sau khi hồ sơ đã được gửi thành công.'
             );
             notSentErr.statusCode = 400;
             throw notSentErr;
@@ -1472,6 +1495,70 @@ async function validatePortalClaim(claimId, actorId = null) {
         const resolvedActorId =
             (await resolveActiveEmployeeId(db, actorId, false)) || 'System';
         const res = await claimService.validateAndUpdateClaimStatus(claimId, resolvedActorId);
+
+        // Kiểm tra thêm hạn bổ sung & chứng từ mới đối với các yêu cầu bổ sung (YeuCauBoSungThongTin) đang OPEN
+        try {
+            const openReqRes = await db.query(
+                `SELECT MaYCBS AS request_id, NoiDungYeuCau AS requestcontent,
+                        ThoiGianYeuCau AS requestedat, HanHoanThanh AS duedate
+                 FROM YeuCauBoSungThongTin
+                 WHERE MaYCBT = $1 AND UPPER(TrangThaiYCBS) = 'OPEN'
+                 ORDER BY HanHoanThanh ASC NULLS LAST, MaYCBS ASC;`,
+                [claimId]
+            );
+            const openReqs = openReqRes.rows || [];
+            if (openReqs.length > 0) {
+                const todayIso = new Date().toISOString().slice(0, 10);
+                const overdueList = openReqs.filter((r) => {
+                    if (!r.duedate) return false;
+                    const dueIso = r.duedate instanceof Date
+                        ? r.duedate.toISOString().slice(0, 10)
+                        : String(r.duedate).slice(0, 10);
+                    return dueIso < todayIso;
+                });
+
+                if (overdueList.length > 0) {
+                    const fmtDate = (raw) => {
+                        const iso = raw instanceof Date ? raw.toISOString().slice(0, 10) : String(raw).slice(0, 10);
+                        const [y, m, d] = iso.split('-');
+                        return `${d}/${m}/${y}`;
+                    };
+                    const earliestDue = fmtDate(overdueList[0].duedate);
+                    res.validationResult.warnings = Array.isArray(res.validationResult.warnings)
+                        ? res.validationResult.warnings
+                        : [];
+                    res.validationResult.warnings.push(
+                        `Hồ sơ có ${overdueList.length} yêu cầu bổ sung đã quá hạn nộp (hạn sớm nhất: ${earliestDue}). Vẫn cho phép gửi lại DNBH để xem xét.`
+                    );
+                }
+
+                // Kiểm tra đã có chứng từ mới tải lên sau thời điểm yêu cầu bổ sung chưa
+                const latestReqTime = openReqs.reduce((maxT, r) => {
+                    const t = r.requestedat ? new Date(r.requestedat).getTime() : 0;
+                    return Math.max(maxT, t);
+                }, 0);
+                if (latestReqTime > 0) {
+                    const newDocsRes = await db.query(
+                        `SELECT COUNT(*)::int AS cnt
+                         FROM ChungTuBoiThuong
+                         WHERE MaYCBT = $1 AND ThoiGianTaiLen > to_timestamp($2 / 1000.0);`,
+                        [claimId, latestReqTime]
+                    );
+                    const newDocsCount = Number(newDocsRes.rows[0]?.cnt || 0);
+                    if (newDocsCount === 0) {
+                        res.validationResult.warnings = Array.isArray(res.validationResult.warnings)
+                            ? res.validationResult.warnings
+                            : [];
+                        res.validationResult.warnings.push(
+                            'Chưa phát hiện tệp chứng từ mới nào được tải lên kể từ lúc DNBH yêu cầu bổ sung. Khuyến nghị tải thêm chứng từ bổ sung trước khi gửi lại DNBH.'
+                        );
+                    }
+                }
+            }
+        } catch (infoErr) {
+            console.warn(`Cảnh báo khi kiểm tra hạn bổ sung cho hồ sơ ${claimId}:`, infoErr.message);
+        }
+
         const mappedStatus = res.validationResult.isValid ? 'PreValidationOk' : 'NeedMoreInfo';
         await db.query(`UPDATE YeuCauBoiThuong SET TrangThaiYCBT = $1 WHERE MaYCBT = $2;`, [mappedStatus, claimId]);
 
@@ -1962,8 +2049,8 @@ async function updateClaim(claimId, payload = {}, actorId = null) {
             payload.assignedTo !== undefined || payload.AssignedTo !== undefined
                 ? String(payload.assignedTo ?? payload.AssignedTo ?? '').trim() || null
                 : curClaim.assignedto
-                  ? String(curClaim.assignedto).trim()
-                  : null;
+                    ? String(curClaim.assignedto).trim()
+                    : null;
 
         // 3. Đồng bộ bảng kê chi phí ChiPhiBoiThuong & tính tổng số tiền yêu cầu mới
         let nextClaimAmount = Number(curClaim.claimamount || 0);
@@ -2101,9 +2188,9 @@ async function updateClaim(claimId, payload = {}, actorId = null) {
             rawDischarge === '' || rawDischarge === null
                 ? null
                 : tabularFileService.parseDateInput(rawDischarge) ||
-                  (curMed?.dischargedate instanceof Date
-                      ? curMed.dischargedate.toISOString().slice(0, 10)
-                      : curMed?.dischargedate
+                (curMed?.dischargedate instanceof Date
+                    ? curMed.dischargedate.toISOString().slice(0, 10)
+                    : curMed?.dischargedate
                         ? String(curMed.dischargedate).slice(0, 10)
                         : null);
 
@@ -2319,6 +2406,450 @@ async function exportClaims(filters = {}, format = 'xlsx') {
     }
 }
 
+/**
+ * Tính mã băm số nguyên ổn định (deterministic) từ chuỗi hạt giống để mô phỏng phản hồi DNBH nhất quán
+ * @param {string} seedStr Chuỗi hạt giống (VD: ClaimID + AttemptNo)
+ * @returns {number}
+ */
+function deterministicSeedNumber(seedStr) {
+    const digest = crypto.createHash('sha256').update(String(seedStr || '')).digest();
+    return digest.readUInt32BE(0);
+}
+
+/**
+ * Lấy hoặc mô phỏng dữ liệu phản hồi thẩm định cố định từ DNBH trả về (Inbound Read-only)
+ * @param {string} claimId Mã hồ sơ bồi thường
+ * @returns {Promise<Object>} Dữ liệu phản hồi DNBH để chuyên viên kiểm tra và xác nhận
+ */
+async function getInsurerInboundFeedback(claimId) {
+    try {
+        const claimRes = await db.query(
+            `SELECT
+                c.MaYCBT AS claim_id, c.SoYCBT AS claimnumber, c.LoaiYCBT AS claimtype,
+                c.SoTienYeuCau AS claimamount, c.TrangThaiYCBT AS claimstatus,
+                c.MaThamChieuNBH AS insurerclaimref,
+                ins.MaNBH AS insurer_id, ins.TenNBH AS insurername
+             FROM YeuCauBoiThuong c
+             JOIN NhaBaoHiem ins ON c.MaNBH = ins.MaNBH
+             WHERE c.MaYCBT = $1
+             LIMIT 1;`,
+            [claimId]
+        );
+
+        if (claimRes.rows.length === 0) {
+            const notFoundErr = new Error(`Không tìm thấy hồ sơ bồi thường với mã ${claimId}`);
+            notFoundErr.statusCode = 404;
+            throw notFoundErr;
+        }
+
+        const claimRow = claimRes.rows[0];
+        const normStatus = normalizeClaimStatus(claimRow.claimstatus || claimRow.ClaimStatus);
+        const insurerName = claimRow.insurername || 'Doanh nghiệp bảo hiểm';
+
+        const subRes = await db.query(
+            `SELECT MaLuotGui AS submission_id, MaThamChieuNBH AS insurerclaimref,
+                    LanThu AS attemptno, TrangThaiGui AS submissionstatus, ThoiGianGui AS submittedat
+             FROM LuotGuiBoiThuong
+             WHERE MaYCBT = $1
+             ORDER BY LanThu DESC, MaLuotGui DESC
+             LIMIT 1;`,
+            [claimId]
+        );
+        const latestSub = subRes.rows[0] || null;
+        const latestSubState = String(latestSub?.submissionstatus || '').toUpperCase();
+        const attemptNo = Number(latestSub?.attemptno || 1);
+        const activeRef = claimRow.insurerclaimref || latestSub?.insurerclaimref || `REF-${claimId}`;
+
+        const ALLOWED_STATUSES = new Set(['SubmittedToInsurer', 'NeedMoreInfo', 'Approved', 'PartiallyApproved', 'Rejected']);
+        if (!latestSub || (latestSubState !== 'SENT' && latestSubState !== 'ACKNOWLEDGED') || !ALLOWED_STATUSES.has(normStatus)) {
+            const notSentErr = new Error(
+                `Hồ sơ ${claimId} chưa được gửi sang DNBH hoặc đang chờ gửi lại (trạng thái: "${getClaimStatusLabelVi(normStatus)}").`
+            );
+            notSentErr.statusCode = 400;
+            throw notSentErr;
+        }
+
+        const expRes = await db.query(
+            `SELECT MaChiPhi AS expense_id, LoaiChiPhi AS expensetype, MaQuyenLoi AS benefitcode,
+                    SoTienYeuCau AS requestedamount, SoTienHopLe AS eligibleamount,
+                    SoTienTuChoi AS rejectedamount, SoTienDuyet AS approvedamount, LyDo AS reason
+             FROM ChiPhiBoiThuong
+             WHERE MaYCBT = $1
+             ORDER BY MaChiPhi ASC;`,
+            [claimId]
+        );
+        const expenseRows = expRes.rows;
+
+        const DECISION_LABELS = {
+            APPROVED: 'Chấp thuận toàn bộ (Approved)',
+            PARTIALLY_APPROVED: 'Chấp thuận một phần (Partially Approved)',
+            REJECTED: 'Từ chối bồi thường (Rejected)',
+            NEED_MORE_INFO: 'Yêu cầu bổ sung chứng từ (Need More Info)'
+        };
+
+        const normalizeDecisionKey = (raw) => {
+            const u = String(raw || '').trim().toUpperCase();
+            if (u.includes('PARTIAL')) return 'PARTIALLY_APPROVED';
+            if (u.includes('APPROV')) return 'APPROVED';
+            if (u.includes('REJECT')) return 'REJECTED';
+            if (u.includes('NEED') || u.includes('INFO')) return 'NEED_MORE_INFO';
+            return 'APPROVED';
+        };
+
+        // Truy vấn toàn bộ lịch sử phản hồi của DNBH (mới nhất trước) & danh sách yêu cầu bổ sung của hồ sơ
+        const [allRespRes, allInfoReqRes] = await Promise.all([
+            db.query(
+                `SELECT ir.MaPhanHoi AS response_id, ir.MaLuotGui AS submission_id,
+                        ir.QuyetDinh AS decision, ir.SoTienDuyet AS approvedamount,
+                        ir.SoTienTuChoi AS rejectedamount, ir.LyDo AS reason,
+                        ir.ThoiGianNhan AS receivedat, ir.DuLieuGoc AS rawpayload,
+                        cs.LanThu AS attemptno
+                 FROM PhanHoiNhaBaoHiem ir
+                 JOIN LuotGuiBoiThuong cs ON ir.MaLuotGui = cs.MaLuotGui
+                 WHERE cs.MaYCBT = $1
+                 ORDER BY cs.LanThu DESC, ir.ThoiGianNhan DESC, ir.MaPhanHoi DESC;`,
+                [claimId]
+            ),
+            db.query(
+                `SELECT MaYCBS AS request_id, MaLuotGui AS submission_id,
+                        NoiDungYeuCau AS requestcontent, ThoiGianYeuCau AS requestedat,
+                        HanHoanThanh AS duedate, TrangThaiYCBS AS inforequeststatus,
+                        ThoiGianHoanThanh AS resolvedat
+                 FROM YeuCauBoSungThongTin
+                 WHERE MaYCBT = $1
+                 ORDER BY ThoiGianYeuCau DESC, MaYCBS DESC;`,
+                [claimId]
+            )
+        ]);
+
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const allInfoRequests = (allInfoReqRes.rows || []).map((r) => {
+            const dueIso = r.duedate
+                ? (r.duedate instanceof Date ? r.duedate.toISOString().slice(0, 10) : String(r.duedate).slice(0, 10))
+                : null;
+            const statusUpper = String(r.inforequeststatus || 'OPEN').toUpperCase();
+            const isOverdue = Boolean(dueIso && statusUpper === 'OPEN' && dueIso < todayIso);
+            return {
+                requestId: r.request_id,
+                submissionId: r.submission_id,
+                requestContent: r.requestcontent || '',
+                requestedAt: r.requestedat,
+                dueDate: dueIso,
+                status: statusUpper,
+                resolvedAt: r.resolvedat,
+                isOverdue
+            };
+        });
+        const openInfoRequests = allInfoRequests.filter((r) => r.status === 'OPEN');
+
+        const expenseMetaById = new Map(
+            expenseRows.map((row) => [
+                String(row.expense_id || '').trim(),
+                {
+                    expenseType: row.expensetype,
+                    benefitCode: row.benefitcode,
+                    requestedAmount: Number(row.requestedamount || 0)
+                }
+            ])
+        );
+
+        const responseHistory = (allRespRes.rows || []).map((r) => {
+            const decKey = normalizeDecisionKey(r.decision);
+            const raw = r.rawpayload && typeof r.rawpayload === 'object' ? r.rawpayload : {};
+            const rawExpenses = Array.isArray(raw.expenses) ? raw.expenses : [];
+            const mappedExpenses = rawExpenses.map((ex) => {
+                const expId = String(ex.expenseId || ex.ExpenseID || '').trim();
+                const meta = expenseMetaById.get(expId) || {};
+                const reqAmt = Number(ex.requestedAmount ?? meta.requestedAmount ?? 0);
+                const eligAmt = Number(ex.eligibleAmount ?? reqAmt);
+                const appAmt = Number(ex.approvedAmount ?? 0);
+                const rejAmt = Number(ex.rejectedAmount ?? Math.max(0, reqAmt - appAmt));
+                const covPct = eligAmt > 0 ? Math.round((appAmt / eligAmt) * 100) : 0;
+                return {
+                    expenseId: expId,
+                    expenseType: ex.expenseType || meta.expenseType || '-',
+                    benefitCode: ex.benefitCode || meta.benefitCode || 'OUT_GEN',
+                    requestedAmount: reqAmt,
+                    eligibleAmount: eligAmt,
+                    coveragePercent: covPct,
+                    copayPercent: Math.max(0, 100 - covPct),
+                    approvedAmount: appAmt,
+                    rejectedAmount: rejAmt,
+                    reason: ex.reason || '-'
+                };
+            });
+
+            const linkedReqs = allInfoRequests.filter(
+                (req) => req.submissionId && Number(req.submissionId) === Number(r.submission_id)
+            );
+
+            return {
+                responseId: r.response_id,
+                submissionId: r.submission_id,
+                attemptNo: Number(r.attemptno || 1),
+                decision: decKey,
+                decisionLabel: DECISION_LABELS[decKey],
+                approvedAmount: r.approvedamount !== null && r.approvedamount !== undefined ? Number(r.approvedamount) : 0,
+                rejectedAmount: r.rejectedamount !== null && r.rejectedamount !== undefined ? Number(r.rejectedamount) : 0,
+                reason: r.reason || '',
+                receivedAt: r.receivedat,
+                expenses: mappedExpenses,
+                infoRequests: linkedReqs
+            };
+        });
+
+        // 1. Nếu hồ sơ đang ở trạng thái Cần bổ sung (NeedMoreInfo) và có yêu cầu bổ sung đang mở từ DNBH
+        //    -> PHẢI trả về đúng quyết định Yêu cầu bổ sung chứng từ (chỉ xem), không sinh duyệt 1 phần mâu thuẫn
+        const latestSavedResp = responseHistory[0] || null;
+        if (
+            normStatus === 'NeedMoreInfo' &&
+            (openInfoRequests.length > 0 || (latestSubState === 'ACKNOWLEDGED' && latestSavedResp?.decision === 'NEED_MORE_INFO'))
+        ) {
+            const earliestDue = openInfoRequests
+                .map((r) => r.dueDate)
+                .filter(Boolean)
+                .sort()[0] || null;
+            const combinedReason =
+                openInfoRequests.length > 0
+                    ? openInfoRequests.map((r) => r.requestContent).filter(Boolean).join('; ')
+                    : (latestSavedResp?.reason || 'DNBH yêu cầu bổ sung chứng từ / thông tin trước khi tiếp tục thẩm định.');
+
+            return {
+                claimId,
+                claimNumber: claimRow.claimnumber,
+                insurerName,
+                insurerClaimRef: activeRef,
+                attemptNo,
+                decision: 'NEED_MORE_INFO',
+                decisionLabel: DECISION_LABELS.NEED_MORE_INFO,
+                receivedAt: latestSavedResp?.receivedAt || openInfoRequests[0]?.requestedAt || new Date().toISOString(),
+                dueDate: earliestDue,
+                openInfoRequests,
+                reason: combinedReason,
+                expenses: [],
+                totals: { requested: 0, eligible: 0, approved: 0, rejected: 0 },
+                responseHistory,
+                alreadyConfirmed: true
+            };
+        }
+
+        // 2. Nếu hồ sơ đã có quyết định cuối cùng trong CSDL -> trả về nguyên trạng lần mới nhất (chế độ chỉ xem)
+        const isFinalDecision = ['Approved', 'PartiallyApproved', 'Rejected'].includes(normStatus);
+        if (isFinalDecision) {
+            const decision =
+                normStatus === 'Approved'
+                    ? 'APPROVED'
+                    : normStatus === 'PartiallyApproved'
+                        ? 'PARTIALLY_APPROVED'
+                        : 'REJECTED';
+
+            const expenses = expenseRows.map((row) => {
+                const reqAmt = Number(row.requestedamount || 0);
+                const eligAmt = row.eligibleamount !== null && row.eligibleamount !== undefined ? Number(row.eligibleamount) : reqAmt;
+                const appAmt = row.approvedamount !== null && row.approvedamount !== undefined ? Number(row.approvedamount) : 0;
+                const rejAmt = row.rejectedamount !== null && row.rejectedamount !== undefined ? Number(row.rejectedamount) : Math.max(0, reqAmt - appAmt);
+                const coveragePercent = eligAmt > 0 ? Math.round((appAmt / eligAmt) * 100) : 0;
+
+                return {
+                    expenseId: row.expense_id,
+                    expenseType: row.expensetype,
+                    benefitCode: row.benefitcode,
+                    requestedAmount: reqAmt,
+                    eligibleAmount: eligAmt,
+                    coveragePercent,
+                    copayPercent: Math.max(0, 100 - coveragePercent),
+                    approvedAmount: appAmt,
+                    rejectedAmount: rejAmt,
+                    reason: row.reason || 'Đã được DNBH thẩm định'
+                };
+            });
+
+            const totals = expenses.reduce(
+                (acc, item) => ({
+                    requested: acc.requested + item.requestedAmount,
+                    eligible: acc.eligible + item.eligibleAmount,
+                    approved: acc.approved + item.approvedAmount,
+                    rejected: acc.rejected + item.rejectedAmount
+                }),
+                { requested: 0, eligible: 0, approved: 0, rejected: 0 }
+            );
+
+            return {
+                claimId,
+                claimNumber: claimRow.claimnumber,
+                insurerName,
+                insurerClaimRef: activeRef,
+                attemptNo: latestSavedResp?.attemptNo || attemptNo,
+                decision,
+                decisionLabel: DECISION_LABELS[decision],
+                receivedAt: latestSavedResp?.receivedAt || new Date().toISOString(),
+                dueDate: null,
+                openInfoRequests: [],
+                reason: latestSavedResp?.reason || 'Quyết định thẩm định chính thức từ Doanh nghiệp bảo hiểm.',
+                expenses,
+                totals,
+                responseHistory,
+                alreadyConfirmed: true
+            };
+        }
+
+        // 3. Mô phỏng payload Inbound cố định (deterministic) từ DNBH cho lượt gửi mới đang chờ xác nhận (SubmittedToInsurer)
+        const docRes = await db.query(
+            `SELECT TrangThaiXacMinh AS verificationstatus FROM ChungTuBoiThuong WHERE MaYCBT = $1;`,
+            [claimId]
+        );
+        const docs = docRes.rows;
+        const hasRejectedOrNoDoc =
+            docs.length === 0 || docs.some((d) => String(d.verificationstatus || '').toUpperCase() === 'REJECTED');
+
+        const seed = deterministicSeedNumber(`${claimId}-${attemptNo}`);
+        const bucket = seed % 10; // 0..9
+
+        let decision = 'PARTIALLY_APPROVED';
+        let dueDate = null;
+        let generalReason = '';
+
+        if (hasRejectedOrNoDoc) {
+            decision = 'NEED_MORE_INFO';
+            const due = new Date();
+            due.setDate(due.getDate() + 14);
+            dueDate = due.toISOString().slice(0, 10);
+            generalReason = 'DNBH yêu cầu bổ sung hóa đơn tài chính / bảng kê chi tiết hợp lệ để hoàn tất thẩm định.';
+        } else if (attemptNo >= 2) {
+            // Sau khi đã bổ sung chứng từ và gửi lại lượt 2+, DNBH hoàn tất thẩm định chi trả (100% hoặc đồng chi trả)
+            if (bucket <= 4) {
+                decision = 'APPROVED';
+                generalReason = `Sau khi tiếp nhận chứng từ bổ sung (Lần #${attemptNo}), DNBH xác nhận đầy đủ và chấp thuận chi trả 100%.`;
+            } else {
+                decision = 'PARTIALLY_APPROVED';
+                generalReason = `Sau khi tiếp nhận chứng từ bổ sung (Lần #${attemptNo}), DNBH chấp thuận chi trả theo tỷ lệ đồng chi trả quy định trong hợp đồng.`;
+            }
+        } else if (bucket <= 3) {
+            decision = 'APPROVED';
+            generalReason = 'Hồ sơ đầy đủ chứng từ hợp lệ và thuộc phạm vi bảo hiểm. DNBH chấp thuận chi trả 100%.';
+        } else if (bucket <= 8) {
+            decision = 'PARTIALLY_APPROVED';
+            generalReason = 'DNBH chấp thuận chi trả theo tỷ lệ đồng chi trả / hạn mức quyền lợi quy định trong hợp đồng.';
+        } else {
+            decision = 'REJECTED';
+            generalReason = 'Chi phí điều trị không thuộc phạm vi quyền lợi bảo hiểm hoặc nằm ngoài thời hạn hiệu lực hợp đồng.';
+        }
+
+        const expenses = expenseRows.map((row, idx) => {
+            const reqAmt = Number(row.requestedamount || 0);
+            const benefit = String(row.benefitcode || 'OUT_GEN').toUpperCase();
+            const itemSeed = deterministicSeedNumber(`${claimId}-${attemptNo}-${row.expense_id}-${idx}`);
+
+            if (decision === 'NEED_MORE_INFO') {
+                return {
+                    expenseId: row.expense_id,
+                    expenseType: row.expensetype,
+                    benefitCode: row.benefitcode,
+                    requestedAmount: reqAmt,
+                    eligibleAmount: reqAmt,
+                    coveragePercent: 0,
+                    copayPercent: 100,
+                    approvedAmount: 0,
+                    rejectedAmount: 0,
+                    reason: 'Đang chờ bổ sung chứng từ theo yêu cầu DNBH'
+                };
+            }
+
+            if (decision === 'REJECTED') {
+                return {
+                    expenseId: row.expense_id,
+                    expenseType: row.expensetype,
+                    benefitCode: row.benefitcode,
+                    requestedAmount: reqAmt,
+                    eligibleAmount: 0,
+                    coveragePercent: 0,
+                    copayPercent: 100,
+                    approvedAmount: 0,
+                    rejectedAmount: reqAmt,
+                    reason: 'Không thuộc phạm vi chi trả theo điều khoản hợp đồng'
+                };
+            }
+
+            if (decision === 'APPROVED') {
+                return {
+                    expenseId: row.expense_id,
+                    expenseType: row.expensetype,
+                    benefitCode: row.benefitcode,
+                    requestedAmount: reqAmt,
+                    eligibleAmount: reqAmt,
+                    coveragePercent: 100,
+                    copayPercent: 0,
+                    approvedAmount: reqAmt,
+                    rejectedAmount: 0,
+                    reason: 'Được DNBH phê duyệt chi trả 100%'
+                };
+            }
+
+            // PARTIALLY_APPROVED: áp dụng tỷ lệ DNBH chi trả linh hoạt trên Tiền hợp lệ (70%, 80%, 90% hoặc 100%)
+            const eligAmt = reqAmt;
+            let coverageOptions = [70, 80, 90];
+            if (benefit.startsWith('IN') || benefit === 'SURGERY') {
+                coverageOptions = [80, 90, 100];
+            } else if (benefit === 'OUT_EXAM' || benefit === 'OUT_TEST') {
+                coverageOptions = [80, 90];
+            }
+            const coveragePercent = coverageOptions[itemSeed % coverageOptions.length];
+            const copayPercent = 100 - coveragePercent;
+            const appAmt = coveragePercent === 100
+                ? eligAmt
+                : Math.min(eligAmt, Math.round((eligAmt * coveragePercent) / 100 / 1000) * 1000);
+            const rejAmt = Math.max(0, reqAmt - appAmt);
+
+            return {
+                expenseId: row.expense_id,
+                expenseType: row.expensetype,
+                benefitCode: row.benefitcode,
+                requestedAmount: reqAmt,
+                eligibleAmount: eligAmt,
+                coveragePercent,
+                copayPercent,
+                approvedAmount: appAmt,
+                rejectedAmount: rejAmt,
+                reason:
+                    coveragePercent === 100
+                        ? 'Được DNBH phê duyệt chi trả 100%'
+                        : `DNBH chi trả ${coveragePercent}% (đồng chi trả ${copayPercent}%) theo quy tắc quyền lợi`
+            };
+        });
+
+        const totals = expenses.reduce(
+            (acc, item) => ({
+                requested: acc.requested + item.requestedAmount,
+                eligible: acc.eligible + item.eligibleAmount,
+                approved: acc.approved + item.approvedAmount,
+                rejected: acc.rejected + item.rejectedAmount
+            }),
+            { requested: 0, eligible: 0, approved: 0, rejected: 0 }
+        );
+
+        return {
+            claimId,
+            claimNumber: claimRow.claimnumber,
+            insurerName,
+            insurerClaimRef: activeRef,
+            attemptNo,
+            decision,
+            decisionLabel: DECISION_LABELS[decision],
+            receivedAt: new Date().toISOString(),
+            dueDate,
+            openInfoRequests: [],
+            reason: generalReason,
+            expenses,
+            totals,
+            responseHistory,
+            alreadyConfirmed: false
+        };
+    } catch (error) {
+        console.error('Lỗi trong getInsurerInboundFeedback:', error.message);
+        throw error;
+    }
+}
+
 module.exports = {
     normalizeClaimStatus,
     getClaimStatusLabelVi,
@@ -2328,6 +2859,7 @@ module.exports = {
     updateClaim,
     exportClaims,
     submitClaimToInsurer,
+    getInsurerInboundFeedback,
     recordInsurerDecision,
     getPortalClaimById,
     validatePortalClaim,

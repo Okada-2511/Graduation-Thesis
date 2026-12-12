@@ -129,10 +129,11 @@ async function saveClaimDocument(docData, fileBuffer) {
                 ThoiGianTaiLen AS uploadedat,
                 TrangThaiXacMinh AS verificationstatus;
         `;
+        const resolvedDocType = String(docData.documentType || 'OTHER').trim().slice(0, 50) || 'OTHER';
         const values = [
             documentId,
             docData.claimId,
-            docData.documentType,
+            resolvedDocType,
             relativeKey,
             docData.mimeType || 'application/octet-stream',
             fileBuffer.length,
