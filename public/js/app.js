@@ -211,6 +211,47 @@
     }
 
     /**
+     * Ánh xạ trạng thái lượt gửi hồ sơ sang DNBH sang nhãn tiếng Việt và lớp badge
+     * @param {string} status Trạng thái lượt gửi (Sent | Acknowledged | Pending | Failed)
+     * @returns {{ cls: string, label: string }}
+     */
+    function getSubmissionStatusMeta(status) {
+        const st = String(status || '').trim().toUpperCase();
+        if (st === 'ACKNOWLEDGED') return { cls: 'badge-success', label: 'Đã tiếp nhận' };
+        if (st === 'SENT') return { cls: 'badge-info', label: 'Đã gửi' };
+        if (st === 'PENDING') return { cls: 'badge-warning', label: 'Đang chờ gửi' };
+        if (st === 'FAILED') return { cls: 'badge-danger', label: 'Gửi thất bại' };
+        return { cls: 'badge-info', label: status || 'Đang chờ gửi' };
+    }
+
+    /**
+     * Ánh xạ quyết định phản hồi từ DNBH sang nhãn tiếng Việt và lớp badge
+     * @param {string} decision Quyết định từ DNBH (Approved | Partially approved | Rejected | Need more info)
+     * @returns {{ cls: string, label: string }}
+     */
+    function getInsurerDecisionMeta(decision) {
+        const dec = String(decision || '').trim().toUpperCase();
+        if (dec.includes('REJECT')) return { cls: 'badge-danger', label: 'Từ chối' };
+        if (dec.includes('PARTIAL')) return { cls: 'badge-partial', label: 'Duyệt một phần' };
+        if (dec.includes('NEED') || dec.includes('INFO')) return { cls: 'badge-warning', label: 'Yêu cầu bổ sung' };
+        if (dec.includes('APPROV')) return { cls: 'badge-success', label: 'Chấp thuận' };
+        return { cls: 'badge-info', label: decision || '-' };
+    }
+
+    /**
+     * Ánh xạ trạng thái yêu cầu bổ sung sang nhãn tiếng Việt và lớp badge
+     * @param {string} status Trạng thái yêu cầu bổ sung (Open | Resolved | Expired)
+     * @returns {{ cls: string, label: string }}
+     */
+    function getInfoRequestStatusMeta(status) {
+        const st = String(status || '').trim().toUpperCase();
+        if (st === 'RESOLVED') return { cls: 'badge-success', label: 'Đã bổ sung' };
+        if (st === 'EXPIRED') return { cls: 'badge-danger', label: 'Quá hạn' };
+        if (st === 'OPEN' || !st) return { cls: 'badge-warning', label: 'Đang chờ bổ sung' };
+        return { cls: 'badge-warning', label: status };
+    }
+
+    /**
      * Tạo mã HTML huy hiệu cho trạng thái tài khoản (ACTIVE / LOCKED / INACTIVE)
      * @param {string} status Trạng thái tài khoản
      * @returns {string}
@@ -1946,12 +1987,15 @@
             if (r.RejectedAmount !== null && r.RejectedAmount !== undefined && r.RejectedAmount > 0) {
                 metaItems.push(`Từ chối: ${formatCurrency(r.RejectedAmount)}`);
             }
+            const decMeta = r.Decision
+                ? getInsurerDecisionMeta(r.Decision)
+                : { cls: 'badge-success', label: 'Phản hồi DNBH' };
             events.push({
                 time: r.ReceivedAt,
                 actorGroup: 'Insurer',
                 typeClass: 'timeline-type-response',
-                badgeText: r.Decision || 'Phản hồi DNBH',
-                badgeClass: 'badge-success',
+                badgeText: decMeta.label,
+                badgeClass: decMeta.cls,
                 title: r.Reason || 'Đã nhận kết quả thẩm định từ DNBH',
                 meta: metaItems
             });
@@ -2033,12 +2077,8 @@
             } else {
                 subTbody.innerHTML = submissions
                     .map((s) => {
-                        const stUpper = String(s.SubmissionStatus || '').toUpperCase();
-                        const stBadge = stUpper === 'FAILED'
-                            ? `<span class="badge badge-danger">${escapeHtml(s.SubmissionStatus)}</span>`
-                            : stUpper === 'ACKNOWLEDGED'
-                                ? `<span class="badge badge-success">${escapeHtml(s.SubmissionStatus)}</span>`
-                                : `<span class="badge badge-info">${escapeHtml(s.SubmissionStatus || 'Pending')}</span>`;
+                        const subMeta = getSubmissionStatusMeta(s.SubmissionStatus);
+                        const stBadge = `<span class="badge ${subMeta.cls}">${escapeHtml(subMeta.label)}</span>`;
 
                         return `
                             <tr>
@@ -2064,19 +2104,12 @@
             } else {
                 respList.innerHTML = responses
                     .map((r) => {
-                        const decUpper = String(r.Decision || '').toUpperCase();
-                        const badgeClass = decUpper.includes('REJECT')
-                            ? 'badge-danger'
-                            : decUpper.includes('PARTIAL')
-                                ? 'badge-partial'
-                                : decUpper.includes('NEED')
-                                    ? 'badge-warning'
-                                    : 'badge-success';
+                        const decMeta = getInsurerDecisionMeta(r.Decision);
 
                         return `
                             <div class="history-item" style="flex-direction: column; align-items: stretch; gap: 0.4rem;">
                                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
-                                    <span class="badge ${badgeClass}">${escapeHtml(r.Decision || '-')}</span>
+                                    <span class="badge ${decMeta.cls}">${escapeHtml(decMeta.label)}</span>
                                     <span class="text-muted" style="font-size: 12px;">${escapeHtml(formatDate(r.ReceivedAt, true))}</span>
                                 </div>
                                 <div>${escapeHtml(r.Reason || '-')}</div>
@@ -2101,17 +2134,12 @@
                 infoCard.classList.remove('hidden');
                 infoList.innerHTML = infoRequests
                     .map((ir) => {
-                        const stUpper = String(ir.InfoRequestStatus || '').toUpperCase();
-                        const badgeClass = stUpper === 'RESOLVED'
-                            ? 'badge-success'
-                            : stUpper === 'EXPIRED'
-                                ? 'badge-danger'
-                                : 'badge-warning';
+                        const infoMeta = getInfoRequestStatusMeta(ir.InfoRequestStatus);
 
                         return `
                             <div class="history-item">
                                 <div>
-                                    <span class="badge ${badgeClass}">${escapeHtml(ir.InfoRequestStatus || 'Open')}</span>
+                                    <span class="badge ${infoMeta.cls}">${escapeHtml(infoMeta.label)}</span>
                                     <span style="margin-left: 8px;">${escapeHtml(ir.RequestContent || '-')}</span>
                                 </div>
                                 <div class="text-muted" style="font-size: 11.5px; white-space: nowrap;">
